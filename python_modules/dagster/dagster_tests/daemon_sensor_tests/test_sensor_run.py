@@ -535,6 +535,11 @@ def my_job_started_sensor(context):
     assert isinstance(context.instance, dg.DagsterInstance)
 
 
+@dg.run_status_sensor(run_status=[DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE])
+def my_job_success_or_failure_sensor(context):
+    assert context.dagster_run.status in (DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE)
+
+
 @sensor(jobs=[the_job, config_job])
 def two_job_sensor(context):
     counter = int(context.cursor) if context.cursor else 0
@@ -872,6 +877,7 @@ def the_repo():
         my_run_failure_sensor_that_itself_fails,
         my_job_success_sensor,
         my_job_started_sensor,
+        my_job_success_or_failure_sensor,
         failure_job,
         failure_job_2,
         hanging_job,
