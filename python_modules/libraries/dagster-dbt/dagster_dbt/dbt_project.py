@@ -51,6 +51,7 @@ class DagsterDbtProjectPreparer(DbtProjectPreparer):
         self,
         prepare_project_cli_args: Sequence[str] | None = None,
         install_deps: bool = True,
+        guard_timeout_seconds: float = 120,
     ):
         """The default DbtProjectPreparer, this handler provides an experience of:
             * During development, reload the manifest at run time to pick up any changes.
@@ -65,9 +66,14 @@ class DagsterDbtProjectPreparer(DbtProjectPreparer):
                 dependencies are installed by some other means (e.g. behind a proxy that is not
                 available at preparation time).
                 Default: True
+            guard_timeout_seconds (float):
+                The maximum time to wait for another process to finish preparing the project.
+                The default preserves the former 60-second wait budget for each of the
+                dependency-installation and manifest-generation stages.
         """
         self._prepare_project_cli_args = prepare_project_cli_args or ["parse", "--quiet"]
         self._install_deps = install_deps
+        self._guard_timeout_seconds = guard_timeout_seconds
 
     @public
     def prepare_if_dev(self, project: "DbtProject"):
@@ -106,6 +112,7 @@ class DagsterDbtProjectPreparer(DbtProjectPreparer):
         run_with_concurrent_update_guard(
             project.manifest_path,
             self._prepare,
+            guard_timeout_seconds=self._guard_timeout_seconds,
             project=project,
         )
 
