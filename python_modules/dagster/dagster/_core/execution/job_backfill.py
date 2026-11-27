@@ -138,7 +138,7 @@ def execute_job_backfill_iteration(
             )
             time.sleep(CHECKPOINT_INTERVAL)
         else:
-            unfinished_runs = instance.get_runs(
+            unfinished_runs = instance.get_run_ids(
                 RunsFilter(
                     tags=DagsterRun.tags_for_backfill_id(backfill.backfill_id),
                     statuses=NOT_FINISHED_STATUSES,
