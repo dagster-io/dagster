@@ -296,11 +296,10 @@ class EventMethods:
                 self._run_storage_impl.handle_run_event(
                     run_id, event.get_dagster_event(), datetime_from_timestamp(event.timestamp)
                 )
-                run = self._instance.get_run_by_id(run_id)
                 if (
-                    run
-                    and event.get_dagster_event().is_run_failure
+                    event.get_dagster_event().is_run_failure
                     and self._instance.run_retries_enabled
+                    and (run := self._instance.get_run_by_id(run_id)) is not None
                 ):
                     # Note that this tag is only applied to runs that fail. Successful runs will not
                     # have a WILL_RETRY_TAG tag.

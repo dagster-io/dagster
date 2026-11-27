@@ -18,10 +18,12 @@ from dagster._core.definitions.assets.definition.asset_spec import AssetExecutio
 from dagster._core.definitions.partitions.partition_key_range import PartitionKeyRange
 from dagster._core.definitions.partitions.subset import KeyRangesPartitionsSubset
 from dagster._core.errors import DagsterHomeNotSetError
+from dagster._core.events import PIPELINE_EVENTS
 from dagster._core.execution.api import create_execution_plan
 from dagster._core.instance import DagsterInstance, InstanceRef
 from dagster._core.instance.config import DEFAULT_LOCAL_CODE_SERVER_STARTUP_TIMEOUT
 from dagster._core.launcher import LaunchRunContext, RunLauncher
+from dagster._core.remote_origin import RegisteredCodeLocationOrigin, RemoteRepositoryOrigin
 from dagster._core.remote_representation.external_data import PartitionsSnap
 from dagster._core.secrets.env_file import PerProjectEnvFileLoader
 from dagster._core.snap import create_execution_plan_snapshot_id, snapshot_from_execution_plan
@@ -1037,6 +1039,31 @@ def test_get_status_by_partition(mock_get_and_update):
             dg.DailyPartitionsDefinition(start_date="2023-06-01"),
         )
         assert partition_status == {"2023-07-01": AssetPartitionStatus.IN_PROGRESS}
+
+
+@pytest.mark.parametrize("retries_enabled", [False, True])
+@pytest.mark.parametrize(
+    "event_type", sorted(PIPELINE_EVENTS, key=lambda event_type: event_type.name)
+)
+def test_run_event_reload_count(event_type: dg.DagsterEventType, retries_enabled: bool) -> None:
+    with DagsterInstance.ephemeral(
+        settings={"run_retries": {"enabled": retries_enabled}}
+    ) as instance:
+        run = create_run_for_test(
+            instance,
+            remote_job_origin=RemoteRepositoryOrigin(
+                RegisteredCodeLocationOrigin("test-location"), "test-repository"
+            ).get_job_origin("test-job"),
+        )
+        event = dg.DagsterEvent(event_type_value=event_type.value, job_name=run.job_name)
+        with patch.object(instance, "get_run_by_id", wraps=instance.get_run_by_id) as reload_run:
+            instance.report_dagster_event(event, run_id=run.run_id)
+
+        if event_type == dg.DagsterEventType.RUN_FAILURE and retries_enabled:
+            # The retry decision uses the updated run to set WILL_RETRY_TAG.
+            reload_run.assert_called_once_with(run.run_id)
+        else:
+            reload_run.assert_not_called()
 
 
 def test_report_runless_asset_event() -> None:
