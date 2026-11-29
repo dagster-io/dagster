@@ -55,3 +55,15 @@ def test_realistic():
     }
 
     assert deep_merge_dicts(onto_dict, from_dict) == result_dict
+
+
+def test_result_does_not_share_mutable_values_with_inputs():
+    from_dict = {"only_in_from": {"nested": 1}, "shared": {"nested": 2}}
+    onto_dict = {"shared": {"other": 3}}
+
+    result = deep_merge_dicts(onto_dict, from_dict)
+    result["only_in_from"]["nested"] = 10
+    result["shared"]["nested"] = 20
+
+    assert from_dict == {"only_in_from": {"nested": 1}, "shared": {"nested": 2}}
+    assert onto_dict == {"shared": {"other": 3}}

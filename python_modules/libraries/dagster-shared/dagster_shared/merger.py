@@ -43,4 +43,5 @@ def deep_merge_dicts(
     dictionaries, the returned dictionary contains the value from from_dict.
     """
     onto_dict = copy.deepcopy(onto_dict if isinstance(onto_dict, dict) else dict(onto_dict))
+    from_dict = copy.deepcopy(from_dict if isinstance(from_dict, dict) else dict(from_dict))
     return _deep_merge_dicts(onto_dict, from_dict)
