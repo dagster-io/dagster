@@ -73,6 +73,16 @@ class AndAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
             if merged_timing and not true_subset.is_empty
             else None
         )
+        if timing_metadata is not None:
+            empty = context.get_empty_subset()
+            untimed_subset = true_subset
+            for child_result in child_results:
+                untimed_subset = untimed_subset.compute_intersection(
+                    TimingMetadata.get_untimed_subset_for_result(
+                        child_result.timing_metadata, child_result.true_subset, empty=empty
+                    )
+                )
+            timing_metadata = timing_metadata.with_untimed_subset(untimed_subset)
         return AutomationResult(
             context, true_subset, child_results=child_results, timing_metadata=timing_metadata
         )
@@ -213,6 +223,18 @@ class OrAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
             if merged_timing and not true_subset.is_empty
             else None
         )
+        if timing_metadata is not None:
+            empty = context.get_empty_subset()
+            untimed_subset = empty
+            for child_result in child_results:
+                untimed_subset = untimed_subset.compute_union(
+                    TimingMetadata.get_untimed_subset_for_result(
+                        child_result.timing_metadata, child_result.true_subset, empty=empty
+                    )
+                )
+            timing_metadata = timing_metadata.with_untimed_subset(
+                untimed_subset.compute_intersection(true_subset)
+            )
         return AutomationResult(
             context, true_subset, child_results=child_results, timing_metadata=timing_metadata
         )

@@ -8,7 +8,6 @@ from typing_extensions import Self
 
 import dagster._check as check
 from dagster._annotations import public
-from dagster._core.asset_graph_view.entity_subset import EntitySubset
 from dagster._core.definitions.asset_key import EntityKey, T_EntityKey
 from dagster._core.definitions.declarative_automation.automation_condition import (
     AutomationCondition,
@@ -27,32 +26,6 @@ from dagster._record import copy, record
 
 if TYPE_CHECKING:
     from dagster._core.definitions.asset_selection import AssetSelection
-
-
-def _get_untimed_reset_subset(
-    result: AutomationResult[T_EntityKey],
-    empty: EntitySubset[T_EntityKey],
-) -> EntitySubset[T_EntityKey]:
-    """Returns entities where a reset branch fired without timing metadata.
-
-    For OR-type resets (e.g. ``newly_updated() | custom_reset``), an entity matched by an
-    untimed child must conservatively let reset win even if another child also matched it
-    with a timestamp.
-    """
-    if result.true_subset.is_empty:
-        return empty
-    if (
-        result.condition.operator_type == "or"
-        and result.child_results
-        and all(child.key == result.key for child in result.child_results)
-    ):
-        untimed = empty
-        for child in result.child_results:
-            untimed = untimed.compute_union(_get_untimed_reset_subset(child, empty))
-        return untimed
-    if result.timing_metadata is None:
-        return result.true_subset
-    return result.true_subset.compute_difference(result.timing_metadata.get_covered_subset(empty))
 
 
 @record
@@ -173,7 +146,7 @@ class SinceCondition(BuiltinAutomationCondition[T_EntityKey]):
         both = trigger_result.true_subset.compute_intersection(reset_result.true_subset)
         if not both.is_empty and trigger_timing and reset_timing:
             empty = context.get_empty_subset()
-            untimed_reset = _get_untimed_reset_subset(reset_result, empty=empty)
+            untimed_reset = reset_timing.get_untimed_subset(reset_result.true_subset, empty=empty)
             comparable = both.compute_difference(untimed_reset)
             if not comparable.is_empty:
                 trigger_wins = trigger_timing.subset_with_later_timestamps_than(

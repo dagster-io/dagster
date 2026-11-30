@@ -11,11 +11,13 @@ class TimingMetadata(Generic[T_EntityKey]):
     """Encapsulates per-timestamp entity subsets from an AutomationResult.
 
     Stores a mapping from event timestamp to the EntitySubset that occurred at that
-    timestamp. Used by SinceCondition to make timestamp-precise decisions when both
+    timestamp, plus an optional subset of entities that also matched an untimed
+    branch. Used by SinceCondition to make timestamp-precise decisions when both
     trigger and reset conditions fire on the same evaluation tick.
     """
 
     timestamps: Mapping[float, EntitySubset[T_EntityKey]]
+    untimed_subset: EntitySubset | None = None
 
     @classmethod
     def merge(
@@ -24,6 +26,7 @@ class TimingMetadata(Generic[T_EntityKey]):
     ) -> "TimingMetadata[T_EntityKey] | None":
         """Merge multiple TimingMetadata objects by unioning subsets per timestamp."""
         merged: dict[float, EntitySubset[T_EntityKey]] = {}
+        merged_untimed: EntitySubset[T_EntityKey] | None = None
         for timing in timings:
             if not timing:
                 continue
@@ -31,7 +34,22 @@ class TimingMetadata(Generic[T_EntityKey]):
                 if sub.is_empty:
                     continue
                 merged[ts] = merged[ts].compute_union(sub) if ts in merged else sub
-        return cls(timestamps=merged) if merged else None
+            if timing.untimed_subset is not None and not timing.untimed_subset.is_empty:
+                merged_untimed = (
+                    merged_untimed.compute_union(timing.untimed_subset)
+                    if merged_untimed is not None
+                    else timing.untimed_subset
+                )
+        return cls(timestamps=merged, untimed_subset=merged_untimed) if merged else None
+
+    def with_untimed_subset(
+        self, untimed_subset: EntitySubset[T_EntityKey] | None
+    ) -> "TimingMetadata[T_EntityKey]":
+        """Returns a copy with ``untimed_subset`` set (normalized to None when empty)."""
+        normalized = (
+            untimed_subset if untimed_subset is not None and not untimed_subset.is_empty else None
+        )
+        return TimingMetadata(timestamps=self.timestamps, untimed_subset=normalized)
 
     def restrict_to_subset(
         self, subset: EntitySubset[T_EntityKey]
@@ -44,7 +62,16 @@ class TimingMetadata(Generic[T_EntityKey]):
             intersected = sub.compute_intersection(subset)
             if not intersected.is_empty:
                 restricted[ts] = intersected
-        return TimingMetadata(timestamps=restricted) if restricted else None
+        if not restricted:
+            return None
+        restricted_untimed = (
+            self.untimed_subset.compute_intersection(subset)
+            if self.untimed_subset is not None
+            else None
+        )
+        if restricted_untimed is not None and restricted_untimed.is_empty:
+            restricted_untimed = None
+        return TimingMetadata(timestamps=restricted, untimed_subset=restricted_untimed)
 
     def get_covered_subset(self, empty: EntitySubset[T_EntityKey]) -> EntitySubset[T_EntityKey]:
         """Returns the union of all entity subsets that have at least one timestamp."""
@@ -52,6 +79,33 @@ class TimingMetadata(Generic[T_EntityKey]):
         for sub in self.timestamps.values():
             covered = covered.compute_union(sub)
         return covered
+
+    def get_untimed_subset(
+        self,
+        true_subset: EntitySubset[T_EntityKey],
+        empty: EntitySubset[T_EntityKey],
+    ) -> EntitySubset[T_EntityKey]:
+        """Returns entities in ``true_subset`` that lack a timestamp or also matched an untimed branch."""
+        if true_subset.is_empty:
+            return empty
+        uncovered = true_subset.compute_difference(self.get_covered_subset(empty))
+        if self.untimed_subset is None:
+            return uncovered
+        return uncovered.compute_union(self.untimed_subset.compute_intersection(true_subset))
+
+    @classmethod
+    def get_untimed_subset_for_result(
+        cls,
+        timing: "TimingMetadata[T_EntityKey] | None",
+        true_subset: EntitySubset[T_EntityKey],
+        empty: EntitySubset[T_EntityKey],
+    ) -> EntitySubset[T_EntityKey]:
+        """Returns entities in ``true_subset`` with no timing metadata or an untimed branch match."""
+        if true_subset.is_empty:
+            return empty
+        if timing is None:
+            return true_subset
+        return timing.get_untimed_subset(true_subset, empty=empty)
 
     def subset_with_later_timestamps_than(
         self,

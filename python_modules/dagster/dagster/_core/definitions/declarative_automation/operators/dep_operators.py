@@ -80,9 +80,21 @@ class EntityMatchesCondition(
                 mapped = sub.compute_mapped_subset(context.key, direction=from_direction)
                 if not mapped.is_empty:
                     mapped_timestamps[ts] = mapped
-            mapped_timing = (
-                TimingMetadata(timestamps=mapped_timestamps) if mapped_timestamps else None
-            )
+            if mapped_timestamps:
+                child_untimed = child_timing.get_untimed_subset(
+                    to_result.true_subset, empty=to_context.get_empty_subset()
+                )
+                mapped_untimed = (
+                    child_untimed.compute_mapped_subset(context.key, direction=from_direction)
+                    if not child_untimed.is_empty
+                    else None
+                )
+                if mapped_untimed is not None and mapped_untimed.is_empty:
+                    mapped_untimed = None
+                mapped_timing = TimingMetadata(
+                    timestamps=mapped_timestamps,
+                    untimed_subset=mapped_untimed,
+                )
 
         return AutomationResult(
             context=context,
@@ -206,12 +218,23 @@ class DepsAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
         self,
         results: Sequence[AutomationResult[T_EntityKey]],
         true_subset: "EntitySubset[T_EntityKey]",
+        empty: "EntitySubset[T_EntityKey]",
     ) -> TimingMetadata[T_EntityKey] | None:
         """Merge timing metadata across multiple dep results and restrict to true_subset."""
         if true_subset.is_empty:
             return None
         merged = TimingMetadata.merge([result.timing_metadata for result in results])
-        return merged.restrict_to_subset(true_subset) if merged else None
+        restricted = merged.restrict_to_subset(true_subset) if merged else None
+        if restricted is None:
+            return None
+        untimed = empty
+        for result in results:
+            untimed = untimed.compute_union(
+                TimingMetadata.get_untimed_subset_for_result(
+                    result.timing_metadata, result.true_subset, empty=empty
+                )
+            )
+        return restricted.with_untimed_subset(untimed.compute_intersection(true_subset))
 
     @public
     def replace(
@@ -267,7 +290,9 @@ class AnyDepsCondition(DepsAutomationCondition[T_EntityKey]):
             context,
             true_subset=true_subset,  # ty: ignore[invalid-argument-type]
             child_results=dep_results,
-            timing_metadata=self._merge_timing_metadata(dep_results, true_subset),  # ty: ignore[invalid-argument-type]
+            timing_metadata=self._merge_timing_metadata(
+                dep_results, true_subset, empty=context.get_empty_subset()
+            ),  # ty: ignore[invalid-argument-type]
         )
 
 
@@ -303,5 +328,7 @@ class AllDepsCondition(DepsAutomationCondition[T_EntityKey]):
             context,
             true_subset=true_subset,
             child_results=dep_results,
-            timing_metadata=self._merge_timing_metadata(dep_results, true_subset),
+            timing_metadata=self._merge_timing_metadata(
+                dep_results, true_subset, empty=context.get_empty_subset()
+            ),
         )

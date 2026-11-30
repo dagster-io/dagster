@@ -523,6 +523,124 @@ def test_and_condition_propagates_and_restricts_timing_metadata() -> None:
     )
     assert result.get_requested_partitions(dg.AssetKey("A")) == {"p1"}
 
+    and_result = result.results[0].child_results[0]
+    assert and_result.condition.operator_type == "and"
+    assert and_result.timing_metadata is not None
+    covered_partitions = {
+        apk.partition_key
+        for sub in and_result.timing_metadata.timestamps.values()
+        for apk in sub.expensively_compute_asset_partitions()
+    }
+    assert covered_partitions == {"p1"}
+
+
+def test_wrapped_or_reset_in_and_preserves_untimed_reset_wins() -> None:
+    """When an OR reset with an untimed branch is wrapped in AND (e.g. with ~missing()),
+    an entity matching both the timed and untimed branches must still fall back to reset-wins.
+    """
+    untimed_reset, true_set_untimed = get_hardcoded_condition()
+    partitions_def = dg.StaticPartitionsDefinition(["p1", "p2", "p3"])
+
+    condition = AutomationCondition.any_deps_updated().since(
+        (AutomationCondition.newly_updated() | untimed_reset) & ~AutomationCondition.missing()
+    )
+
+    @dg.asset(partitions_def=partitions_def)
+    def upstream() -> None: ...
+
+    @dg.asset(deps=[upstream], partitions_def=partitions_def, automation_condition=condition)
+    def downstream() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(assets=[upstream, downstream])
+
+    # Baseline so ~missing() is true for all partitions
+    for pk in ["p1", "p2", "p3"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("upstream", partition=pk))
+        instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition=pk))
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+    assert result.total_requested == 0
+
+    # p1: timed reset only (earlier than upstream update) & ~missing -> trigger wins
+    # p2: untimed reset only & ~missing -> reset wins
+    # p3: both timed reset (earlier) and untimed reset & ~missing -> reset wins
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition="p1"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition="p3"))
+    true_set_untimed.add(AssetKeyPartitionKey(dg.AssetKey("downstream"), "p2"))
+    true_set_untimed.add(AssetKeyPartitionKey(dg.AssetKey("downstream"), "p3"))
+
+    for pk in ["p1", "p2", "p3"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("upstream", partition=pk))
+
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_requested_partitions(dg.AssetKey("downstream")) == {"p1"}
+
+
+def test_mapped_dep_reset_preserves_untimed_branch() -> None:
+    """Mapped dependency resets (any_deps_match / all_deps_match) must preserve untimed OR
+    branch matches so an untimed branch still wins over a later trigger.
+    """
+    untimed_reset, true_set_untimed = get_hardcoded_condition()
+    partitions_def = dg.StaticPartitionsDefinition(["p1", "p2", "p3"])
+
+    trigger_cond = AutomationCondition.any_deps_updated().allow(dg.AssetSelection.assets("trigger"))
+    any_reset_cond = AutomationCondition.any_deps_match(
+        AutomationCondition.newly_updated() | untimed_reset
+    ).allow(dg.AssetSelection.assets("reset_a"))
+    all_reset_cond = AutomationCondition.all_deps_match(
+        AutomationCondition.newly_updated() | untimed_reset
+    ).allow(dg.AssetSelection.assets("reset_a", "reset_b"))
+
+    @dg.asset(partitions_def=partitions_def)
+    def trigger() -> None: ...
+
+    @dg.asset(partitions_def=partitions_def)
+    def reset_a() -> None: ...
+
+    @dg.asset(partitions_def=partitions_def)
+    def reset_b() -> None: ...
+
+    @dg.asset(
+        deps=[trigger, reset_a],
+        partitions_def=partitions_def,
+        automation_condition=trigger_cond.since(any_reset_cond),
+    )
+    def downstream_any() -> None: ...
+
+    @dg.asset(
+        deps=[trigger, reset_a, reset_b],
+        partitions_def=partitions_def,
+        automation_condition=trigger_cond.since(all_reset_cond),
+    )
+    def downstream_all() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(assets=[trigger, reset_a, reset_b, downstream_any, downstream_all])
+
+    # Baseline
+    for key in ["trigger", "reset_a", "reset_b", "downstream_any", "downstream_all"]:
+        for pk in ["p1", "p2", "p3"]:
+            instance.report_runless_asset_event(dg.AssetMaterialization(key, partition=pk))
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+    assert result.total_requested == 0
+
+    # p1: timed reset only on reset_a and reset_b -> trigger wins for both downstream_any and downstream_all
+    # p2: untimed reset only on reset_a, timed reset on reset_b -> reset wins for both
+    # p3: both timed and untimed reset on reset_a, timed reset on reset_b -> reset wins for both
+    instance.report_runless_asset_event(dg.AssetMaterialization("reset_a", partition="p1"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("reset_a", partition="p3"))
+    for pk in ["p1", "p2", "p3"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("reset_b", partition=pk))
+    true_set_untimed.add(AssetKeyPartitionKey(dg.AssetKey("reset_a"), "p2"))
+    true_set_untimed.add(AssetKeyPartitionKey(dg.AssetKey("reset_a"), "p3"))
+
+    for pk in ["p1", "p2", "p3"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("trigger", partition=pk))
+
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_requested_partitions(dg.AssetKey("downstream_any")) == {"p1"}
+    assert result.get_requested_partitions(dg.AssetKey("downstream_all")) == {"p1"}
+
 
 def test_all_deps_match_propagates_timing_metadata() -> None:
     """all_deps_match(newly_updated()).since(newly_updated()) should resolve same-tick
