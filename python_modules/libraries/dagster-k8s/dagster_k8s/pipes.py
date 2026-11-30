@@ -289,6 +289,48 @@ class PipesK8sPodLogsMessageReader(PipesMessageReader):
         # pods can reach the "Ready" state from the API perspective
         # but still reject incoming communication
         attempt = 0
+
+        # Errors raised while a stream is being consumed (e.g. a dropped connection
+        # surfacing as urllib3.ProtocolError) are recorded here instead of propagating
+        # into the merge_streams worker, where they would silently kill log consumption
+        # for this container.
+        stream_errors: list[Exception] = []
+
+        def _guarded_stream(stream: Iterator[bytes]) -> Iterator[bytes]:
+            try:
+                yield from stream
+            except Exception as e:
+                stream_errors.append(e)
+
+        retries_remaining = int(
+            os.getenv(
+                "DAGSTER_PIPES_K8S_CONSUME_POD_LOGS_RETRIES", str(DEFAULT_CONSUME_POD_LOGS_RETRIES)
+            )
+        )
+
+        def _can_reconnect_after_error() -> bool:
+            """Check for a recorded stream error after the consumer finished a stream.
+
+            Returns True if log consumption should continue (no error, or the error is
+            being retried) and False if it should stop.
+            """
+            nonlocal retries_remaining
+            if not stream_errors:
+                return True
+            error = stream_errors.pop()
+            if retries_remaining == 0:
+                logger.error(
+                    f"{container}: error consuming pod logs, no retries remaining",
+                    exc_info=error,
+                )
+                return False
+            retries_remaining -= 1
+            logger.warning(
+                f"{container}: error consuming pod logs, reconnecting. {retries_remaining} retr{('y' if retries_remaining == 1 else 'ies')} remaining",
+                exc_info=error,
+            )
+            return True
+
         common_args = {
             "name": pod_name,
             "namespace": namespace,
@@ -301,7 +343,9 @@ class PipesK8sPodLogsMessageReader(PipesMessageReader):
         # Attempt to get the stream for the first time
         while attempt < max_attempts:
             try:
-                yield read_namespaced_pod_log(since_seconds=3600, **common_args).stream()
+                yield _guarded_stream(
+                    read_namespaced_pod_log(since_seconds=3600, **common_args).stream()
+                )
                 break
             except kubernetes.client.ApiException as e:
                 if e.status in ["400", 400] and "PodInitializing" in str(e):
@@ -310,6 +354,9 @@ class PipesK8sPodLogsMessageReader(PipesMessageReader):
                     sleep_between_attempts *= 2  # exponential backoff
                     attempt += 1
                     continue
+
+        if not _can_reconnect_after_error():
+            return
 
         # After stream is initially yielded in above loop this while loop is a safeguard against the
         # stream ending while the pod has not exitted. If so, we need to refresh the stream.
@@ -320,10 +367,15 @@ class PipesK8sPodLogsMessageReader(PipesMessageReader):
             ).items
 
             try:
-                yield read_namespaced_pod_log(since_seconds=5, **common_args).stream()
+                yield _guarded_stream(
+                    read_namespaced_pod_log(since_seconds=5, **common_args).stream()
+                )
             except Exception:
                 logger.exception(f"{container}: exception in getting logs")
                 break
+
+            if not _can_reconnect_after_error():
+                return
 
             # The logs are still available once the pod has exited and the above call will succeed, we add this extra
             # statement where we will exit if the status of the container was terminated before we read the logs. That
