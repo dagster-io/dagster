@@ -324,3 +324,242 @@ def test_eager_fires_on_consecutive_dep_updates() -> None:
         defs=[A, B], instance=instance, cursor=result.cursor, evaluation_time=current_time
     )
     assert result.total_requested == 1
+
+
+def test_any_deps_updated_since_or_reset_same_tick() -> None:
+    """any_deps_updated().since(newly_requested() | newly_updated()) must propagate timing
+    metadata through AND/OR operators so a later upstream update wins over an earlier
+    downstream completion in the same tick, while a later downstream completion still resets.
+    """
+    condition = AutomationCondition.any_deps_updated().since(
+        AutomationCondition.newly_requested() | AutomationCondition.newly_updated()
+    )
+
+    @dg.asset
+    def upstream() -> None: ...
+
+    @dg.asset(deps=[upstream], automation_condition=condition)
+    def downstream() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(assets=[upstream, downstream])
+
+    # Tick 1: baseline
+    dg.materialize(assets=[upstream, downstream], instance=instance)
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+    assert result.total_requested == 0
+
+    # Tick 2: upstream updates -> downstream requested
+    dg.materialize(assets=[upstream], instance=instance, selection=[upstream])
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 1
+
+    # Between tick 2 and tick 3: downstream finishes first (T3), then upstream updates again (T4 > T3).
+    dg.materialize(assets=[downstream], instance=instance, selection=[downstream])
+    dg.materialize(assets=[upstream], instance=instance, selection=[upstream])
+
+    # Tick 3: trigger (T4) > reset (T3), so downstream must be requested.
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 1
+
+    # Between tick 3 and tick 4: upstream updates first (T5), then downstream finishes (T6 > T5).
+    dg.materialize(assets=[upstream], instance=instance, selection=[upstream])
+    dg.materialize(assets=[downstream], instance=instance, selection=[downstream])
+
+    # Tick 4: reset (T6) > trigger (T5), so downstream must not be requested.
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 0
+
+
+def test_stock_eager_upstream_update_after_downstream_completion_same_tick() -> None:
+    """Stock AutomationCondition.eager() must request downstream when downstream finishes
+    and upstream updates again within the same evaluation tick.
+    """
+
+    @dg.asset
+    def upstream() -> None: ...
+
+    @dg.asset(deps=[upstream], automation_condition=AutomationCondition.eager())
+    def downstream() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(assets=[upstream, downstream])
+
+    # Tick 1: baseline
+    dg.materialize(assets=[upstream, downstream], instance=instance)
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+    assert result.total_requested == 0
+
+    # Tick 2: upstream updates -> downstream requested
+    dg.materialize(assets=[upstream], instance=instance, selection=[upstream])
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 1
+
+    # Between tick 2 and tick 3: downstream finishes (T3), then upstream updates again (T4 > T3).
+    dg.materialize(assets=[downstream], instance=instance, selection=[downstream])
+    dg.materialize(assets=[upstream], instance=instance, selection=[upstream])
+
+    # Tick 3: trigger (T4) > reset (T3), so eager() must request downstream.
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 1
+
+    # Between tick 3 and tick 4: upstream updates (T5), then downstream finishes (T6 > T5).
+    dg.materialize(assets=[upstream], instance=instance, selection=[upstream])
+    dg.materialize(assets=[downstream], instance=instance, selection=[downstream])
+
+    # Tick 4: reset (T6) > trigger (T5), so eager() must not request downstream.
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 0
+
+
+def test_eager_per_partition_same_tick_resolution() -> None:
+    """Per-partition timing resolution through stock eager() when one partition has
+    upstream updated after downstream completion and another has downstream updated last.
+    """
+    partitions_def = dg.StaticPartitionsDefinition(["p1", "p2"])
+
+    @dg.asset(partitions_def=partitions_def)
+    def upstream() -> None: ...
+
+    @dg.asset(
+        deps=[upstream],
+        partitions_def=partitions_def,
+        automation_condition=AutomationCondition.eager(),
+    )
+    def downstream() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(assets=[upstream, downstream])
+
+    # Tick 1: baseline both partitions materialized
+    for pk in ["p1", "p2"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("upstream", partition=pk))
+        instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition=pk))
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+    assert result.total_requested == 0
+
+    # Between tick 1 and tick 2:
+    # - p1: downstream completes first, then upstream updates -> trigger wins for p1
+    # - p2: upstream updates first, then downstream completes -> reset wins for p2
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition="p1"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("upstream", partition="p2"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("upstream", partition="p1"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition="p2"))
+
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_requested_partitions(dg.AssetKey("downstream")) == {"p1"}
+
+
+def test_or_reset_with_untimed_branch_falls_back_to_reset_wins() -> None:
+    """When an OR reset combines a timed branch and an untimed branch, any partition matched
+    by the untimed reset must still fall back conservatively to reset-wins even if another
+    partition (or the same partition) also has a timed reset.
+    """
+    untimed_reset, true_set_untimed = get_hardcoded_condition()
+    partitions_def = dg.StaticPartitionsDefinition(["p1", "p2", "p3"])
+
+    condition = AutomationCondition.any_deps_updated().since(
+        AutomationCondition.newly_updated() | untimed_reset
+    )
+
+    @dg.asset(partitions_def=partitions_def)
+    def upstream() -> None: ...
+
+    @dg.asset(deps=[upstream], partitions_def=partitions_def, automation_condition=condition)
+    def downstream() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(assets=[upstream, downstream])
+
+    # Baseline
+    for pk in ["p1", "p2", "p3"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("upstream", partition=pk))
+        instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition=pk))
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+    assert result.total_requested == 0
+
+    # p1: timed reset only (earlier than upstream update) -> trigger wins
+    # p2: untimed reset only (no timestamp) -> reset wins
+    # p3: both timed reset (earlier) and untimed reset -> reset wins
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition="p1"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream", partition="p3"))
+    true_set_untimed.add(AssetKeyPartitionKey(dg.AssetKey("downstream"), "p2"))
+    true_set_untimed.add(AssetKeyPartitionKey(dg.AssetKey("downstream"), "p3"))
+
+    for pk in ["p1", "p2", "p3"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("upstream", partition=pk))
+
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_requested_partitions(dg.AssetKey("downstream")) == {"p1"}
+
+
+def test_and_condition_propagates_and_restricts_timing_metadata() -> None:
+    """AND should propagate child timing metadata while restricting it to the filtered true_subset."""
+    filter_cond, true_set_filter = get_hardcoded_condition()
+    partitions_def = dg.StaticPartitionsDefinition(["p1", "p2"])
+
+    condition = (AutomationCondition.newly_updated() & filter_cond).since(
+        AutomationCondition.cron_tick_passed(cron_schedule="0 * * * *", cron_timezone="UTC")
+    )
+
+    @dg.asset(partitions_def=partitions_def, automation_condition=condition)
+    def A() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    current_time = datetime.datetime(2020, 2, 2, 0, 55)
+
+    result = dg.evaluate_automation_conditions(
+        defs=[A], instance=instance, evaluation_time=current_time
+    )
+    assert result.total_requested == 0
+
+    # Both p1 and p2 are updated after the 01:00 cron tick, but filter_cond only allows p1.
+    true_set_filter.add(AssetKeyPartitionKey(dg.AssetKey("A"), "p1"))
+    for pk in ["p1", "p2"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization("A", partition=pk))
+    current_time += datetime.timedelta(minutes=10)
+    result = dg.evaluate_automation_conditions(
+        defs=[A], instance=instance, cursor=result.cursor, evaluation_time=current_time
+    )
+    assert result.get_requested_partitions(dg.AssetKey("A")) == {"p1"}
+
+
+def test_all_deps_match_propagates_timing_metadata() -> None:
+    """all_deps_match(newly_updated()).since(newly_updated()) should resolve same-tick
+    trigger vs reset using the latest upstream update timestamp.
+    """
+    condition = AutomationCondition.all_deps_match(AutomationCondition.newly_updated()).since(
+        AutomationCondition.newly_updated()
+    )
+
+    @dg.asset
+    def dep_a() -> None: ...
+
+    @dg.asset
+    def dep_b() -> None: ...
+
+    @dg.asset(deps=[dep_a, dep_b], automation_condition=condition)
+    def downstream() -> None: ...
+
+    instance = dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(assets=[dep_a, dep_b, downstream])
+
+    # Baseline
+    for key in ["dep_a", "dep_b", "downstream"]:
+        instance.report_runless_asset_event(dg.AssetMaterialization(key))
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+    assert result.total_requested == 0
+
+    # dep_a updates, downstream completes, then dep_b updates last -> trigger wins
+    instance.report_runless_asset_event(dg.AssetMaterialization("dep_a"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("dep_b"))
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 1
+
+    # Both deps update first, then downstream completes last -> reset wins
+    instance.report_runless_asset_event(dg.AssetMaterialization("dep_a"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("dep_b"))
+    instance.report_runless_asset_event(dg.AssetMaterialization("downstream"))
+    result = dg.evaluate_automation_conditions(defs=defs, instance=instance, cursor=result.cursor)
+    assert result.get_num_requested(dg.AssetKey("downstream")) == 0

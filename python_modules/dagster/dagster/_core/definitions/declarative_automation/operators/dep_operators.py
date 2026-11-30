@@ -75,11 +75,13 @@ class EntityMatchesCondition(
         child_timing = to_result.timing_metadata
         mapped_timing = None
         if child_timing:
-            mapped_timing = TimingMetadata(
-                timestamps={
-                    ts: sub.compute_mapped_subset(context.key, direction=from_direction)
-                    for ts, sub in child_timing.timestamps.items()
-                }
+            mapped_timestamps = {}
+            for ts, sub in child_timing.timestamps.items():
+                mapped = sub.compute_mapped_subset(context.key, direction=from_direction)
+                if not mapped.is_empty:
+                    mapped_timestamps[ts] = mapped
+            mapped_timing = (
+                TimingMetadata(timestamps=mapped_timestamps) if mapped_timestamps else None
             )
 
         return AutomationResult(
@@ -203,15 +205,13 @@ class DepsAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
     def _merge_timing_metadata(
         self,
         results: Sequence[AutomationResult[T_EntityKey]],
+        true_subset: "EntitySubset[T_EntityKey]",
     ) -> TimingMetadata[T_EntityKey] | None:
-        """Merge timing metadata across multiple dep results by unioning subsets per timestamp."""
-        merged: dict[float, EntitySubset[T_EntityKey]] = {}
-        for result in results:
-            if not result.timing_metadata:
-                continue
-            for ts, sub in result.timing_metadata.timestamps.items():
-                merged[ts] = merged[ts].compute_union(sub) if ts in merged else sub
-        return TimingMetadata(timestamps=merged) if merged else None
+        """Merge timing metadata across multiple dep results and restrict to true_subset."""
+        if true_subset.is_empty:
+            return None
+        merged = TimingMetadata.merge([result.timing_metadata for result in results])
+        return merged.restrict_to_subset(true_subset) if merged else None
 
     @public
     def replace(
@@ -267,7 +267,7 @@ class AnyDepsCondition(DepsAutomationCondition[T_EntityKey]):
             context,
             true_subset=true_subset,  # ty: ignore[invalid-argument-type]
             child_results=dep_results,
-            timing_metadata=self._merge_timing_metadata(dep_results),  # ty: ignore[invalid-argument-type]
+            timing_metadata=self._merge_timing_metadata(dep_results, true_subset),  # ty: ignore[invalid-argument-type]
         )
 
 
@@ -299,4 +299,9 @@ class AllDepsCondition(DepsAutomationCondition[T_EntityKey]):
             dep_results.append(dep_result)
             true_subset = true_subset.compute_intersection(dep_result.true_subset)  # ty: ignore[invalid-argument-type]
 
-        return AutomationResult(context, true_subset=true_subset, child_results=dep_results)  # ty: ignore[invalid-argument-type]
+        return AutomationResult(
+            context,
+            true_subset=true_subset,
+            child_results=dep_results,
+            timing_metadata=self._merge_timing_metadata(dep_results, true_subset),
+        )
