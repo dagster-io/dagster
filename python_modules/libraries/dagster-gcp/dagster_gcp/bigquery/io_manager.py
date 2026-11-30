@@ -14,7 +14,9 @@ from dagster._core.storage.db_io_manager import (
     DbTypeHandler,
     TablePartitionDimension,
     TableSlice,
+    check_sql_columns,
     check_sql_identifier,
+    dotted_sql_identifier_regex,
     escape_backslash_sql_string_literal,
     static_where_clause,
 )
@@ -375,6 +377,14 @@ class BigQueryIOManager(ConfigurableIOManagerFactory):
 BIGQUERY_PROJECT_REGEX = re.compile(r"[\w.:-]+")
 BIGQUERY_DATASET_REGEX = re.compile(r"\w+")
 BIGQUERY_TABLE_REGEX = re.compile(r"[\w-]+")
+# A column part may already be quoted in backticks. A backslash would escape the closing backtick.
+BIGQUERY_COLUMN_PART_PATTERN = r"[^\W\d]\w*|`[^`\\]+`"
+# A column may name a struct field, as in address.city.
+BIGQUERY_COLUMN_REGEX = dotted_sql_identifier_regex(BIGQUERY_COLUMN_PART_PATTERN)
+BIGQUERY_ACCEPTED_COLUMNS = (
+    "a plain identifier such as my_column, a backtick-quoted identifier such as `my-column`,"
+    " or a dotted path of those such as address.city"
+)
 
 
 def check_table_slice_names(table_slice: TableSlice) -> None:
@@ -382,6 +392,9 @@ def check_table_slice_names(table_slice: TableSlice) -> None:
         check_sql_identifier(table_slice.database, field="database", pattern=BIGQUERY_PROJECT_REGEX)
     check_sql_identifier(table_slice.schema, field="schema", pattern=BIGQUERY_DATASET_REGEX)
     check_sql_identifier(table_slice.table, field="table", pattern=BIGQUERY_TABLE_REGEX)
+    check_sql_columns(
+        table_slice.columns, pattern=BIGQUERY_COLUMN_REGEX, accepted=BIGQUERY_ACCEPTED_COLUMNS
+    )
 
 
 class BigQueryClient(DbClient):

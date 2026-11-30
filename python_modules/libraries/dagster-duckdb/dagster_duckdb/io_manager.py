@@ -14,7 +14,10 @@ from dagster._core.storage.db_io_manager import (
     DbTypeHandler,
     TablePartitionDimension,
     TableSlice,
+    check_sql_columns,
     check_sql_identifier,
+    dotted_sql_identifier_regex,
+    plain_or_double_quoted_identifier_pattern,
     static_where_clause,
 )
 from dagster._core.storage.io_manager import dagster_maintained_io_manager
@@ -261,11 +264,23 @@ class DuckDBIOManager(ConfigurableIOManagerFactory):
 DUCKDB_IDENTIFIER_REGEX = re.compile(r"[^\W\d]\w*")
 # A schema may name another attached catalog, as in "my_db.my_schema".
 DUCKDB_SCHEMA_REGEX = re.compile(r"(?:[^\W\d]\w*\.)?[^\W\d]\w*")
+# A column part may already be quoted, to select a name that is not a plain identifier, and
+# a column may name a struct field, as in my_struct.field.
+DUCKDB_COLUMN_REGEX = dotted_sql_identifier_regex(
+    plain_or_double_quoted_identifier_pattern(DUCKDB_IDENTIFIER_REGEX.pattern)
+)
+DUCKDB_ACCEPTED_COLUMNS = (
+    'a plain identifier such as my_column, a double-quoted identifier such as "My Column",'
+    " or a dotted path of those such as my_struct.field"
+)
 
 
 def check_table_slice_names(table_slice: TableSlice) -> None:
     check_sql_identifier(table_slice.schema, field="schema", pattern=DUCKDB_SCHEMA_REGEX)
     check_sql_identifier(table_slice.table, field="table", pattern=DUCKDB_IDENTIFIER_REGEX)
+    check_sql_columns(
+        table_slice.columns, pattern=DUCKDB_COLUMN_REGEX, accepted=DUCKDB_ACCEPTED_COLUMNS
+    )
 
 
 class DuckDbClient(DbClient):

@@ -1,3 +1,4 @@
+import re
 from abc import abstractmethod
 from collections.abc import Sequence
 from contextlib import contextmanager
@@ -12,8 +13,10 @@ from dagster._core.storage.db_io_manager import (
     DbTypeHandler,
     TablePartitionDimension,
     TableSlice,
+    check_sql_columns,
     check_sql_identifier,
     escape_backslash_sql_string_literal,
+    plain_or_double_quoted_identifier_pattern,
     static_where_clause,
 )
 from dagster._core.storage.io_manager import dagster_maintained_io_manager
@@ -350,6 +353,16 @@ class SnowflakeIOManager(ConfigurableIOManagerFactory):
         )
 
 
+# No dotted paths: a single-table SELECT needs no table qualifier, and Snowflake reads
+# semi-structured fields with ':', not '.'.
+SNOWFLAKE_COLUMN_REGEX = re.compile(
+    plain_or_double_quoted_identifier_pattern(SNOWFLAKE_IDENTIFIER_REGEX.pattern)
+)
+SNOWFLAKE_ACCEPTED_COLUMNS = (
+    'a plain identifier such as MY_COLUMN or a double-quoted identifier such as "My Column"'
+)
+
+
 def check_table_slice_names(table_slice: TableSlice) -> None:
     if table_slice.database is not None:
         check_sql_identifier(
@@ -357,6 +370,9 @@ def check_table_slice_names(table_slice: TableSlice) -> None:
         )
     check_sql_identifier(table_slice.schema, field="schema", pattern=SNOWFLAKE_IDENTIFIER_REGEX)
     check_sql_identifier(table_slice.table, field="table", pattern=SNOWFLAKE_IDENTIFIER_REGEX)
+    check_sql_columns(
+        table_slice.columns, pattern=SNOWFLAKE_COLUMN_REGEX, accepted=SNOWFLAKE_ACCEPTED_COLUMNS
+    )
 
 
 class SnowflakeDbClient(DbClient):

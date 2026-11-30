@@ -55,6 +55,87 @@ def test_statements_keep_names_as_before(
     assert render(table_slice) == f"{verb} `{database}.{schema}.{table}`"
 
 
+UNSAFE_COLUMNS = [
+    "a; drop table x",
+    "a --",
+    "a, b",
+    "*",
+    "count(*)",
+    "a b",
+    "1a",
+    "a-b",
+    "`a",
+    "a`",
+    "`a`b`",
+    "`a\\`",
+    "a..b",
+    "a.",
+    ".a",
+    "a . b",
+    "a.*",
+    "a AS b",
+    "`a`.",
+    "``",
+]
+
+
+@pytest.mark.parametrize("column", UNSAFE_COLUMNS)
+def test_select_rejects_unsafe_columns(column: str) -> None:
+    table_slice = TableSlice(
+        database="my-project", schema="my_dataset", table="my_table", columns=["a", column]
+    )
+
+    with pytest.raises(DagsterInvariantViolationError, match=re.escape(f"column {column!r}")):
+        BigQueryClient.get_select_statement(table_slice)
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        ["a"],
+        ["A", "b_2", "_c"],
+        ["`my-column`", "`Mixed Case`", "`a; drop table x`"],
+        ["address.city", "`My Struct`.field", "`my-col`.sub", "a.b.c"],
+    ],
+)
+def test_select_keeps_columns_as_given(columns: list[str]) -> None:
+    table_slice = TableSlice(
+        database="my-project", schema="my_dataset", table="my_table", columns=columns
+    )
+
+    assert (
+        BigQueryClient.get_select_statement(table_slice)
+        == f"SELECT {', '.join(columns)} FROM `my-project.my_dataset.my_table`"
+    )
+
+
+def test_select_checks_columns() -> None:
+    columns = "a, b"
+    table_slice = TableSlice(
+        database="my-project", schema="my_dataset", table="my_table", columns=columns
+    )
+
+    with pytest.raises(
+        DagsterInvariantViolationError,
+        match=re.escape(f"Invalid columns {columns!r}: columns must be a list of column names"),
+    ):
+        BigQueryClient.get_select_statement(table_slice)
+
+
+def test_column_error_says_what_is_accepted() -> None:
+    table_slice = TableSlice(
+        database="my-project", schema="my_dataset", table="my_table", columns=["a b"]
+    )
+
+    with pytest.raises(DagsterInvariantViolationError) as error:
+        BigQueryClient.get_select_statement(table_slice)
+
+    assert str(error.value) == (
+        "Invalid column 'a b': a column must be a plain identifier such as my_column, a backtick-quoted"
+        " identifier such as `my-column`, or a dotted path of those such as address.city"
+    )
+
+
 class RecordingConnection:
     def __init__(self):
         self.statements: list[str] = []

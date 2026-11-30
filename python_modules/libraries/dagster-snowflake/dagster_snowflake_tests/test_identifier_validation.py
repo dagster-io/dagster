@@ -59,6 +59,90 @@ def test_statements_keep_plain_names_unquoted(
     assert render(table_slice) == f"{verb} FROM {database}.{schema}.{table}"
 
 
+UNSAFE_COLUMNS = [
+    "a; drop table x",
+    "a --",
+    "a, b",
+    "*",
+    "count(*)",
+    "a b",
+    "1a",
+    '"a',
+    'a"',
+    '"a"b"',
+    '"a" --"',
+    "a..b",
+    "a.",
+    ".a",
+    "a . b",
+    "a.*",
+    "a AS b",
+    '"a".',
+    "v:path",
+    "address.city",
+    "a.b$1.c",
+    '"My Struct".field',
+    's."a.b"',
+    '""',
+]
+
+
+@pytest.mark.parametrize("column", UNSAFE_COLUMNS)
+def test_select_rejects_unsafe_columns(column: str) -> None:
+    table_slice = TableSlice(
+        database="TESTDB", schema="TESTSCHEMA", table="MY_TABLE", columns=["A", column]
+    )
+
+    with pytest.raises(DagsterInvariantViolationError, match=re.escape(f"column {column!r}")):
+        SnowflakeDbClient.get_select_statement(table_slice)
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        ["a"],
+        ["A", "b_2", "c$1"],
+        ['"Mixed Case"', '"with ""quote"""', '"a; drop table x"'],
+    ],
+)
+def test_select_keeps_columns_as_given(columns: list[str]) -> None:
+    table_slice = TableSlice(
+        database="TESTDB", schema="TESTSCHEMA", table="MY_TABLE", columns=columns
+    )
+
+    assert (
+        SnowflakeDbClient.get_select_statement(table_slice)
+        == f"SELECT {', '.join(columns)} FROM TESTDB.TESTSCHEMA.MY_TABLE"
+    )
+
+
+def test_select_checks_columns() -> None:
+    columns = "a, b"
+    table_slice = TableSlice(
+        database="TESTDB", schema="TESTSCHEMA", table="MY_TABLE", columns=columns
+    )
+
+    with pytest.raises(
+        DagsterInvariantViolationError,
+        match=re.escape(f"Invalid columns {columns!r}: columns must be a list of column names"),
+    ):
+        SnowflakeDbClient.get_select_statement(table_slice)
+
+
+def test_column_error_says_what_is_accepted() -> None:
+    table_slice = TableSlice(
+        database="TESTDB", schema="TESTSCHEMA", table="MY_TABLE", columns=["a b"]
+    )
+
+    with pytest.raises(DagsterInvariantViolationError) as error:
+        SnowflakeDbClient.get_select_statement(table_slice)
+
+    assert str(error.value) == (
+        "Invalid column 'a b': a column must be a plain identifier such as MY_COLUMN or a double-quoted"
+        ' identifier such as "My Column"'
+    )
+
+
 class RecordingConnection:
     def __init__(self):
         self.statements: list[str] = []
