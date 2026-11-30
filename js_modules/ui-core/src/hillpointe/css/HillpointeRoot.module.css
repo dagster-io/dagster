@@ -1,7 +1,9 @@
 /* Every colour here is a theme token, so the dashboard follows the selected theme. */
 
+/* overflow-x: hidden keeps slide-in animations from flashing a horizontal scrollbar. */
 .page {
   height: 100%;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 24px;
   display: flex;
