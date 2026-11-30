@@ -933,26 +933,41 @@ def test_schema_mismatch_respects_subclass_type_handlers(tmp_path):
 
 
 def test_schema_mismatch_quoted_schema_repeated_write(tmp_path):
-    state = {}
     db_path = os.path.join(tmp_path, "schema_test.duckdb")
-    manager = DuckDBPolarsIOManager(
-        database=db_path,
-        schema='"custom-schema"',
-        recreate_table_on_schema_mismatch=True,
-    )
-    evolving_table = _evolving_asset(state)
-    state["df"] = pl.DataFrame({"a": [1, 2], "b": [3, 4]})
-    assert materialize([evolving_table], resources={"io_manager": manager}).success
-    state["df"] = pl.DataFrame({"a": [5, 6], "b": [7, 8]})
-    assert materialize([evolving_table], resources={"io_manager": manager}).success
-    out = _read_schema_table(db_path, '"custom-schema".evolving_table')
-    assert out.columns == ["a", "b"]
-    assert out["a"].to_list() == [5, 6]
-    state["df"] = pl.DataFrame({"a": [9], "b": [10], "c": [11]})
-    assert materialize([evolving_table], resources={"io_manager": manager}).success
-    out = _read_schema_table(db_path, '"custom-schema".evolving_table')
-    assert out.columns == ["a", "b", "c"]
-    assert out["c"].to_list() == [11]
+    conn = duckdb.connect(database=db_path, config={"custom_user_agent": "dagster"})
+
+    def _slice(schema, table="evolving_table"):
+        return TableSlice(
+            table=table,
+            schema=schema,
+            database=db_path,
+            columns=None,
+            partition_dimensions=[],
+        )
+
+    # A table created under a quoted schema name is found by its quoted
+    # spelling, so a matching repeated write is not mistaken for a new table...
+    conn.execute('create schema "custom-schema";')
+    conn.execute('create table "custom-schema".evolving_table (a BIGINT, b BIGINT);')
+    assert _existing_table_columns(conn, _slice('"custom-schema"')) == ["a", "b"]
+    assert _existing_table_columns(conn, _slice('"CUSTOM-SCHEMA"')) == ["a", "b"]
+    # ...and a changed table under the same quoted schema is seen as changed.
+    conn.execute('drop table "custom-schema".evolving_table;')
+    conn.execute('create table "custom-schema".evolving_table (a BIGINT, b BIGINT, c BIGINT);')
+    assert _existing_table_columns(conn, _slice('"custom-schema"')) == ["a", "b", "c"]
+    assert _existing_table_columns(conn, _slice('"custom-schema"', "missing_table")) is None
+
+    # Writes reject quoted schema names before touching the database (#28066).
+    handler = DuckDBPolarsTypeHandler(recreate_table_on_schema_mismatch=True)
+    with pytest.raises(DagsterInvariantViolationError, match="Invalid schema"):
+        handler.handle_output(
+            build_output_context(),
+            _slice('"custom-schema"'),
+            pl.DataFrame({"a": [1], "b": [2]}),
+            conn,
+        )
+    assert _existing_table_columns(conn, _slice('"custom-schema"')) == ["a", "b", "c"]
+    conn.close()
 
 
 def test_existing_table_columns_quoted_identifiers(tmp_path):
@@ -1117,25 +1132,6 @@ def test_schema_mismatch_non_ascii_case_schemas_not_merged(tmp_path):
 def test_schema_mismatch_padded_schema_repeated_write(tmp_path):
     db_path = os.path.join(tmp_path, "padded.duckdb")
     conn = duckdb.connect(database=db_path, config={"custom_user_agent": "dagster"})
-    handler = DuckDBPolarsTypeHandler(recreate_table_on_schema_mismatch=True)
-    # DuckDB trims whitespace around unquoted identifiers in SQL text, so the
-    # table is stored under the bare name; the catalog lookup must strip the
-    # padding too, or a matching second write looks like a missing table.
-    table_slice = TableSlice(
-        table="padded_table",
-        schema=" custom_schema ",
-        database=db_path,
-        columns=None,
-        partition_dimensions=[],
-    )
-    handler.handle_output(
-        build_output_context(), table_slice, pl.DataFrame({"a": [1, 2], "b": [3, 4]}), conn
-    )
-    handler.handle_output(
-        build_output_context(), table_slice, pl.DataFrame({"a": [5, 6], "b": [7, 8]}), conn
-    )
-    rows = conn.execute("SELECT * FROM custom_schema.padded_table ORDER BY a").fetchall()
-    assert rows == [(1, 3), (2, 4), (5, 7), (6, 8)]
 
     def _slice(schema, table):
         return TableSlice(
@@ -1146,7 +1142,11 @@ def test_schema_mismatch_padded_schema_repeated_write(tmp_path):
             partition_dimensions=[],
         )
 
-    # Padded unquoted spellings resolve to the same table.
+    # DuckDB trims whitespace around unquoted identifiers in SQL text, so the
+    # catalog lookup must strip the padding too, or a matching table looks missing.
+    conn.execute("create schema custom_schema;")
+    conn.execute("create table custom_schema.padded_table (a BIGINT, b BIGINT);")
+    assert _existing_table_columns(conn, _slice(" custom_schema ", "padded_table")) == ["a", "b"]
     assert _existing_table_columns(conn, _slice(" custom_schema ", " padded_table ")) == [
         "a",
         "b",
@@ -1159,4 +1159,16 @@ def test_schema_mismatch_padded_schema_repeated_write(tmp_path):
     conn.execute('create schema " spaced schema ";')
     conn.execute('create table " spaced schema ".spaced_table (s BIGINT);')
     assert _existing_table_columns(conn, _slice(' " spaced schema " ', "spaced_table")) == ["s"]
+
+    # Writes reject padded schema names before touching the database (#28066).
+    handler = DuckDBPolarsTypeHandler(recreate_table_on_schema_mismatch=True)
+    with pytest.raises(DagsterInvariantViolationError, match="Invalid schema"):
+        handler.handle_output(
+            build_output_context(),
+            _slice(" custom_schema ", "padded_table"),
+            pl.DataFrame({"a": [1], "b": [2], "c": [3]}),
+            conn,
+        )
+    assert _existing_table_columns(conn, _slice("custom_schema", "padded_table")) == ["a", "b"]
+    assert conn.execute("SELECT count(*) FROM custom_schema.padded_table").fetchall() == [(0,)]
     conn.close()
