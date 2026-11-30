@@ -374,9 +374,6 @@ class PipesK8sPodLogsMessageReader(PipesMessageReader):
                 logger.exception(f"{container}: exception in getting logs")
                 break
 
-            if not _can_reconnect_after_error():
-                return
-
             # The logs are still available once the pod has exited and the above call will succeed, we add this extra
             # statement where we will exit if the status of the container was terminated before we read the logs. That
             # ensures that we get all of the logs (the merge_streams will deduplicate them) and we don't waste CPU
@@ -393,7 +390,15 @@ class PipesK8sPodLogsMessageReader(PipesMessageReader):
 
             state_by_name = {status.name: status.state for status in all_statuses}
             if state_by_name[container].terminated is not None:
+                if stream_errors:
+                    logger.warning(
+                        f"{container}: error consuming pod logs before container termination",
+                        exc_info=stream_errors.pop(),
+                    )
                 break
+
+            if not _can_reconnect_after_error():
+                return
 
     def no_messages_debug_text(self) -> str:
         return "Attempted to read messages by extracting them from kubernetes pod logs directly."
