@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.13.31 (core) / 0.29.31 (libraries)
+
+### Breaking Changes
+
+- The `dagster` Claude Code plugin no longer reads the `DAGSTER_CLOUD_MCP_URL` environment variable, so setting it no longer points the Dagster+ MCP server at the EU region. Organizations in the EU region must add the EU server directly, or the plugin connects to the US server and authentication fails: `claude mcp add --transport http dagster-plus https://mcp.agent.eu.dagster.cloud/mcp`.
+
+### New
+
+- [dg] The GitHub Actions workflows that `dg plus deploy configure` and `dg scaffold github-actions` create now run on `ubuntu-24.04` instead of `ubuntu-22.04`.
+- [ui] Asset and op graphs now lay out faster. Some graphs with collapsed asset groups may arrange their columns slightly differently.
+- [ui] Asset graphs now leave much less blank space between nodes, so large graphs take up far less room.
+- [ui] Asset, op, and run selections that use traversals, such as `group:my_group+`, are much faster on large asset graphs.
+- [ui] Improved asset catalog and asset page performance in deployments with many assets.
+- [ui] The asset catalog no longer re-sorts every time health data arrives, which stops it from stuttering in deployments with many assets.
+- [ui] The run Gantt chart now lays out much faster for runs with many steps.
+
+### Dagster Plus
+
+- The ECS agent now creates code servers for several code locations at once, so agents with many code locations start much faster.
+- The ECS agent no longer lists every service in the cluster for each code location on every reconcile, so agents with many code locations make far fewer ECS API calls.
+- [ui] Global search no longer loads the organization's full user list on every page load. It now loads the list when search is opened.
+
+## 1.13.30 (core) / 0.29.30 (libraries)
+
+### New
+
+- Dropped support for Python 3.10. Dagster now requires Python 3.11 or later.
+- [ui] The asset catalog and asset graph no longer poll asset health data for assets whose health isn't shown, which reduces load when browsing large workspaces.
+- [dagster-cloud-cli] Added a `dagster-cloud deployment copy-materializations` command, which copies the latest asset materializations from one deployment to another and keeps their original timestamps.
+
+### Bugfixes
+
+- [dagster-cloud-cli] Fixed Serverless fast deploys failing with `No module named ...` when the project's code is not installed as a package.
+
+### Dagster Plus
+
+- Users with the "Edit concurrency limits" permission can now edit concurrency limits from the Concurrency settings page.
+- The Dagster+ MCP server now has tools to read schedules, sensors, and their ticks, to start and stop schedules and sensors, and to work with asset partitions, including adding and deleting dynamic partitions.
+- Serverless code locations that take more than 3 minutes to load no longer fail to deploy.
+- Serverless base images are no longer built for Python 3.10. Existing Python 3.10 PEX code locations keep running on the last Python 3.10 base image.
+- Fixed the "Send Sample Alert" button on the alert policy details page not sending Slack alerts.
+- Alert emails and Microsoft Teams alerts now escape customer-provided values such as job names and asset keys, so those values can no longer inject HTML.
+
 ## 1.13.29 (core) / 0.29.29 (libraries)
 
 ### New
