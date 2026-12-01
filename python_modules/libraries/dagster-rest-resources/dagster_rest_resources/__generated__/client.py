@@ -115,6 +115,7 @@ if TYPE_CHECKING:
     from .list_specific_asset_metric_types import ListSpecificAssetMetricTypes
     from .list_specific_job_metric_types import ListSpecificJobMetricTypes
     from .reconcile_alert_policies import ReconcileAlertPolicies
+    from .reload_code_location import ReloadCodeLocation
     from .remove_link_from_issue import RemoveLinkFromIssue
     from .rerun_backfill import RerunBackfill
     from .rerun_run import RerunRun
@@ -2378,6 +2379,29 @@ class Client(BaseClient):
                   message
                 }
               }
+              workspaceOrError {
+                __typename
+                ... on Workspace {
+                  locationEntries {
+                    name
+                    locationOrLoadError {
+                      __typename
+                      ... on PythonError {
+                        message
+                        errorChain {
+                          isExplicitLink
+                          error {
+                            message
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                ... on PythonError {
+                  message
+                }
+              }
             }
             """)
         variables: dict[str, object] = {}
@@ -2454,6 +2478,44 @@ class Client(BaseClient):
         )
         data = self.get_data(response)
         return DeleteCodeLocation.model_validate(data)
+
+    def reload_code_location(
+        self, location_name: str, **kwargs: Any
+    ) -> "ReloadCodeLocation":
+        from .reload_code_location import ReloadCodeLocation
+
+        query = gql("""
+            mutation ReloadCodeLocation($locationName: String!) {
+              reloadRepositoryLocation(repositoryLocationName: $locationName) {
+                __typename
+                ... on WorkspaceLocationEntry {
+                  name
+                  loadStatus
+                }
+                ... on ReloadNotSupported {
+                  message
+                }
+                ... on RepositoryLocationNotFound {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"locationName": location_name}
+        response = self.execute(
+            query=query,
+            operation_name="ReloadCodeLocation",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return ReloadCodeLocation.model_validate(data)
 
     def get_logs_captured_events(
         self,

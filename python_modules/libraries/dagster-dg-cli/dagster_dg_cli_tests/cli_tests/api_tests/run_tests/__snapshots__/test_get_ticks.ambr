@@ -52,9 +52,9 @@
 # name: TestFormatTicks.test_format_ticks_table[0]
   '''
   TIMESTAMP                STATUS   RUN IDS  SKIP REASON
-  2022-01-01 14:20:00 UTC  SUCCESS  run-abc  
+  2022-01-01 14:20:00 UTC  SUCCESS  run-abc
   2022-01-01 14:18:20 UTC  SKIPPED  -        No new data
-  2022-01-01 14:16:40 UTC  FAILURE  -        
+  2022-01-01 14:16:40 UTC  FAILURE  -
   
   Error at 2022-01-01 14:16:40 UTC:
     ConnectionError: timeout

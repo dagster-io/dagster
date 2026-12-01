@@ -38,10 +38,18 @@ class DgApiDeleteCodeLocationResult(BaseModel):
     location_name: str
 
 
+class DgApiReloadCodeLocationResult(BaseModel):
+    location_name: str
+    status: str
+
+
 class DgApiCodeLocation(BaseModel):
     location_name: str
     image: str | None = None
     status: str | None = None
+    error: str | None = None
+    # Set when load errors couldn't be fetched, so `error` being None doesn't mean it loaded.
+    error_unavailable: str | None = None
     code_source: DgApiCodeSource | None = None
 
 

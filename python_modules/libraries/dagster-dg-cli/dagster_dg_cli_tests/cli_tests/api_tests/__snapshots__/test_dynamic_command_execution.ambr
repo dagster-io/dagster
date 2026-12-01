@@ -397,8 +397,8 @@
 # name: TestDynamicCommandExecution.test_command_execution[asset_check_success_get_check_executions_text_text]
   '''
   STATUS     RUN_ID       TIMESTAMP                PARTITION
-  SUCCEEDED  run-abc-123  2024-02-01 00:00:00 UTC  
-  FAILED     run-def-456  2024-01-31 00:00:00 UTC  
+  SUCCEEDED  run-abc-123  2024-02-01 00:00:00 UTC
+  FAILED     run-def-456  2024-01-31 00:00:00 UTC
   
   '''
 # ---
@@ -942,6 +942,8 @@
       'package_name': None,
       'python_file': None,
     }),
+    'error': None,
+    'error_unavailable': None,
     'image': 'img-a:latest',
     'location_name': 'loc-a',
     'status': 'LOADED',
@@ -951,6 +953,7 @@
   '''
   Name:   loc-a
   Image:  img-a:latest
+  Status: LOADED
   Module: mod_a
   
   '''
@@ -965,6 +968,8 @@
           'package_name': None,
           'python_file': None,
         }),
+        'error': None,
+        'error_unavailable': None,
         'image': 'img-a:latest',
         'location_name': 'loc-a',
         'status': 'LOADED',
@@ -976,6 +981,8 @@
           'package_name': None,
           'python_file': 'defs.py',
         }),
+        'error': None,
+        'error_unavailable': None,
         'image': 'img-b:v2',
         'location_name': 'loc-b',
         'status': 'LOADING',
@@ -986,9 +993,9 @@
 # ---
 # name: TestDynamicCommandExecution.test_command_execution[code_location_success_list_code_locations_text_text]
   '''
-  NAME   IMAGE         STATUS
+  NAME   IMAGE         STATUS  ERROR
   loc-a  img-a:latest  LOADED
-  loc-b  img-b:v2      LOADING
+  loc-b  img-b:v2      LOADED  DagsterUserCodeLoadError: Error occurred during the loadi...
   
   '''
 # ---

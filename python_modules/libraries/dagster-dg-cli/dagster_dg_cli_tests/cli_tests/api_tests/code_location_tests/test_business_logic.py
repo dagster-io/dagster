@@ -134,6 +134,27 @@ class TestFormatCodeLocations:
         assert "IMAGE" in output
         snapshot.assert_match(output)
 
+    def test_format_code_locations_text_shows_the_first_line_of_load_errors(self, snapshot):
+        locations = DgApiCodeLocationList(
+            items=[
+                DgApiCodeLocation(
+                    location_name="loc-a",
+                    status="LOADED",
+                    error="DagsterUserCodeLoadError: failed\nThe above exception was caused by...",
+                ),
+                DgApiCodeLocation(
+                    location_name="loc-b",
+                    status="LOADED",
+                    error_unavailable="Could not fetch load errors: boom",
+                ),
+            ],
+        )
+        output = format_code_locations(locations, as_json=False)
+        assert "DagsterUserCodeLoadError: failed" in output
+        assert "caused by" not in output
+        assert "Could not fetch load errors: boom" in output
+        snapshot.assert_match(output)
+
     def test_format_code_locations_json(self, snapshot):
         locations = DgApiCodeLocationList(
             items=[
@@ -157,6 +178,25 @@ class TestFormatCodeLocations:
         assert "my-image:latest" in output
         assert "my_mod" in output
         snapshot.assert_match(output)
+
+    def test_format_code_location_text_shows_the_full_load_error(self, snapshot):
+        location = DgApiCodeLocation(
+            location_name="my-loc",
+            status="LOADED",
+            error="DagsterUserCodeLoadError: failed\nThe above exception was caused by...",
+        )
+        output = format_code_location(location, as_json=False)
+        assert "Status: LOADED" in output
+        assert "The above exception was caused by..." in output
+        snapshot.assert_match(output)
+
+    def test_format_code_location_text_leaves_blank_error_lines_empty(self):
+        location = DgApiCodeLocation(
+            location_name="my-loc", status="LOADED", error="first\n\nsecond"
+        )
+        output = format_code_location(location, as_json=False)
+        assert "Error:  first\n\n        second" in output
+        assert not any(line != line.rstrip() for line in output.splitlines())
 
     def test_format_code_location_json(self, snapshot):
         location = DgApiCodeLocation(
