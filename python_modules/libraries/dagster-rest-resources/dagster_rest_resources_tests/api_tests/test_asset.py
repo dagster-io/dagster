@@ -6,6 +6,7 @@ from dagster_rest_resources.__generated__.enums import (
     PartitionDefinitionType,
     PartitionRangeStatus,
 )
+from dagster_rest_resources.__generated__.get_asset_column_lineage import GetAssetColumnLineage
 from dagster_rest_resources.__generated__.get_asset_condition_evaluations import (
     GetAssetConditionEvaluations,
     GetAssetConditionEvaluationsAssetConditionEvaluationRecordsOrErrorAssetConditionEvaluationRecords,
@@ -1178,3 +1179,109 @@ class TestGetPartitionStatuses:
         )
         with pytest.raises(DagsterPlusClientError, match="Asset not found"):
             DgApiAssetApi(client).get_partition_statuses(["missing"])
+
+
+def _lineage_entry(label: str, upstream_column: str) -> dict:
+    return {
+        "__typename": "TableColumnLineageMetadataEntry",
+        "label": label,
+        "lineage": [
+            {
+                "columnName": "id",
+                "columnDeps": [
+                    {"assetKey": {"path": ["raw", "orders"]}, "columnName": upstream_column}
+                ],
+            }
+        ],
+    }
+
+
+def _column_lineage_response(
+    definition_entries: list[dict], materializations: list[dict]
+) -> GetAssetColumnLineage:
+    return GetAssetColumnLineage.model_validate(
+        {
+            "assetNodeOrError": {
+                "__typename": "AssetNode",
+                "assetKey": {"path": ["orders"]},
+                "metadataEntries": definition_entries,
+                "assetMaterializations": materializations,
+            }
+        }
+    )
+
+
+class TestGetColumnLineage:
+    def test_prefers_the_latest_materialization(self):
+        client = Mock(spec=IGraphQLClient)
+        client.get_asset_column_lineage.return_value = _column_lineage_response(
+            [_lineage_entry("dagster/column_lineage", "from_definition")],
+            [
+                {
+                    "timestamp": "1700000000000",
+                    "metadataEntries": [
+                        {"__typename": "TextMetadataEntry"},
+                        _lineage_entry("dagster/column_lineage", "order_id"),
+                    ],
+                }
+            ],
+        )
+
+        result = DgApiAssetApi(client).get_column_lineage(["orders"])
+
+        client.get_asset_column_lineage.assert_called_once_with(
+            asset_key=AssetKeyInput(path=["orders"])
+        )
+        assert result.asset_key_parts == ["orders"]
+        assert result.source == "materialization"
+        assert result.materialization_timestamp == "1700000000000"
+        [column] = result.columns
+        assert column.column_name == "id"
+        assert [(d.asset_key, d.column_name) for d in column.upstream] == [
+            ("raw/orders", "order_id")
+        ]
+
+    def test_falls_back_to_the_definition(self):
+        client = Mock(spec=IGraphQLClient)
+        client.get_asset_column_lineage.return_value = _column_lineage_response(
+            [_lineage_entry("dagster/column_lineage", "from_definition")],
+            [{"timestamp": "1700000000000", "metadataEntries": []}],
+        )
+
+        result = DgApiAssetApi(client).get_column_lineage(["orders"])
+
+        assert result.source == "definition"
+        assert result.materialization_timestamp is None
+        assert result.columns[0].upstream[0].column_name == "from_definition"
+
+    def test_uses_the_definition_when_never_materialized(self):
+        client = Mock(spec=IGraphQLClient)
+        client.get_asset_column_lineage.return_value = _column_lineage_response(
+            [_lineage_entry("dagster/column_lineage", "from_definition")], []
+        )
+
+        result = DgApiAssetApi(client).get_column_lineage(["orders"])
+
+        assert result.source == "definition"
+        assert result.materialization_timestamp is None
+        assert result.columns[0].upstream[0].column_name == "from_definition"
+
+    def test_ignores_lineage_under_another_label(self):
+        client = Mock(spec=IGraphQLClient)
+        client.get_asset_column_lineage.return_value = _column_lineage_response(
+            [_lineage_entry("my_lineage", "order_id")], []
+        )
+
+        result = DgApiAssetApi(client).get_column_lineage(["orders"])
+
+        assert result.asset_key_parts == ["orders"]
+        assert result.source is None
+        assert result.columns == []
+
+    def test_asset_not_found_raises(self):
+        client = Mock(spec=IGraphQLClient)
+        client.get_asset_column_lineage.return_value = GetAssetColumnLineage.model_validate(
+            {"assetNodeOrError": {"__typename": "AssetNotFoundError", "message": ""}}
+        )
+        with pytest.raises(DagsterPlusClientError, match="Asset not found"):
+            DgApiAssetApi(client).get_column_lineage(["missing"])

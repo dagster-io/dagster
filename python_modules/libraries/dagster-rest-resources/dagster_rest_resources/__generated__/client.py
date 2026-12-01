@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from .get_alert_policies_for_job import GetAlertPoliciesForJob
     from .get_alert_policy import GetAlertPolicy
     from .get_alert_policy_notifications import GetAlertPolicyNotifications
+    from .get_asset_column_lineage import GetAssetColumnLineage
     from .get_asset_condition_evaluations import GetAssetConditionEvaluations
     from .get_asset_details import GetAssetDetails
     from .get_asset_health import GetAssetHealth
@@ -2022,6 +2023,60 @@ class Client(BaseClient):
         )
         data = self.get_data(response)
         return GetAssetPartitionStatuses.model_validate(data)
+
+    def get_asset_column_lineage(
+        self, asset_key: "AssetKeyInput", **kwargs: Any
+    ) -> "GetAssetColumnLineage":
+        from .get_asset_column_lineage import GetAssetColumnLineage
+
+        query = gql("""
+            query GetAssetColumnLineage($assetKey: AssetKeyInput!) {
+              assetNodeOrError(assetKey: $assetKey) {
+                __typename
+                ... on AssetNode {
+                  assetKey {
+                    path
+                  }
+                  metadataEntries {
+                    __typename
+                    ...ColumnLineageFields
+                  }
+                  assetMaterializations(limit: 1) {
+                    timestamp
+                    metadataEntries {
+                      __typename
+                      ...ColumnLineageFields
+                    }
+                  }
+                }
+                ... on AssetNotFoundError {
+                  message
+                }
+              }
+            }
+
+            fragment ColumnLineageFields on TableColumnLineageMetadataEntry {
+              label
+              lineage {
+                columnName
+                columnDeps {
+                  assetKey {
+                    path
+                  }
+                  columnName
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"assetKey": asset_key}
+        response = self.execute(
+            query=query,
+            operation_name="GetAssetColumnLineage",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return GetAssetColumnLineage.model_validate(data)
 
     def list_asset_checks(
         self,

@@ -1,10 +1,12 @@
 import datetime
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from typing_extensions import assert_never
 
+from dagster_rest_resources.__generated__.fragments import ColumnLineageFields
 from dagster_rest_resources.__generated__.get_asset_details import (
     GetAssetDetailsAssetsOrErrorAssetConnectionNodes,
 )
@@ -16,6 +18,7 @@ from dagster_rest_resources.gql_client import IGraphQLClient
 from dagster_rest_resources.schemas.asset import (
     DgApiAsset,
     DgApiAssetChecksStatus,
+    DgApiAssetColumnLineage,
     DgApiAssetDependency,
     DgApiAssetEvent,
     DgApiAssetEventList,
@@ -30,6 +33,8 @@ from dagster_rest_resources.schemas.asset import (
     DgApiAssetStatus,
     DgApiAutomationCondition,
     DgApiBackfillPolicy,
+    DgApiColumnDependency,
+    DgApiColumnLineage,
     DgApiEvaluationNode,
     DgApiEvaluationRecord,
     DgApiEvaluationRecordList,
@@ -484,6 +489,63 @@ class DgApiAssetApi:
             case _ as unreachable:
                 assert_never(unreachable)
 
+    def get_column_lineage(self, asset_key: list[str]) -> DgApiAssetColumnLineage:
+        """Get an asset's column lineage.
+
+        Prefers the latest materialization's lineage, as the UI does, and falls back to the
+        definition's. An asset that reports no lineage returns no columns.
+        """
+        result = self._client.get_asset_column_lineage(
+            asset_key=AssetKeyInput(path=asset_key),
+        ).asset_node_or_error
+
+        match result.typename__:
+            case "AssetNode":
+                node = result
+                asset_key_str = "/".join(node.asset_key.path)  # ty: ignore[unresolved-attribute]
+                materialization = next(iter(node.asset_materializations), None)  # ty: ignore[unresolved-attribute]
+                source: Literal["materialization", "definition"] = "materialization"
+                timestamp = materialization.timestamp if materialization is not None else None
+                entry = (
+                    _find_column_lineage(materialization.metadata_entries)
+                    if materialization is not None
+                    else None
+                )
+                if entry is None:
+                    source, timestamp = "definition", None
+                    entry = _find_column_lineage(node.metadata_entries)  # ty: ignore[unresolved-attribute]
+                if entry is None:
+                    return DgApiAssetColumnLineage(
+                        asset_key=asset_key_str,
+                        asset_key_parts=node.asset_key.path,  # ty: ignore[unresolved-attribute]
+                        columns=[],
+                    )
+
+                return DgApiAssetColumnLineage(
+                    asset_key=asset_key_str,
+                    asset_key_parts=node.asset_key.path,  # ty: ignore[unresolved-attribute]
+                    source=source,
+                    materialization_timestamp=timestamp,
+                    columns=[
+                        DgApiColumnLineage(
+                            column_name=column.column_name,
+                            upstream=[
+                                DgApiColumnDependency(
+                                    asset_key="/".join(dep.asset_key.path),
+                                    asset_key_parts=dep.asset_key.path,
+                                    column_name=dep.column_name,
+                                )
+                                for dep in column.column_deps
+                            ],
+                        )
+                        for column in entry.lineage
+                    ],
+                )
+            case "AssetNotFoundError":
+                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[unresolved-attribute]
+            case _ as unreachable:
+                assert_never(unreachable)
+
     def _extract_dependency_keys(self, keys_data: list[Any]) -> list[str]:
         """Extract and format dependency keys, filtering out those with slashes in path components.
 
@@ -781,3 +843,17 @@ def _has_partitions(statuses: DgApiPartitionStatuses) -> bool:
     if keys is None:
         return bool(statuses.ranges)
     return any([keys.materialized, keys.failed, keys.materializing, keys.unmaterialized])
+
+
+COLUMN_LINEAGE_METADATA_KEY = "dagster/column_lineage"
+
+
+def _find_column_lineage(entries: Sequence[object]) -> ColumnLineageFields | None:
+    return next(
+        (
+            e
+            for e in entries
+            if isinstance(e, ColumnLineageFields) and e.label == COLUMN_LINEAGE_METADATA_KEY
+        ),
+        None,
+    )

@@ -305,6 +305,27 @@ class AlertPolicyFieldsPolicyOptions(BaseModel):
     renotify_interval_minutes: Optional[int] = Field(alias="renotifyIntervalMinutes")
 
 
+class ColumnLineageFields(BaseModel):
+    label: str
+    lineage: List["ColumnLineageFieldsLineage"]
+
+
+class ColumnLineageFieldsLineage(BaseModel):
+    column_name: str = Field(alias="columnName")
+    column_deps: List["ColumnLineageFieldsLineageColumnDeps"] = Field(
+        alias="columnDeps"
+    )
+
+
+class ColumnLineageFieldsLineageColumnDeps(BaseModel):
+    asset_key: "ColumnLineageFieldsLineageColumnDepsAssetKey" = Field(alias="assetKey")
+    column_name: str = Field(alias="columnName")
+
+
+class ColumnLineageFieldsLineageColumnDepsAssetKey(BaseModel):
+    path: list[str]
+
+
 class CustomMetricFields(BaseModel):
     id: str
     metadata_key: str = Field(alias="metadataKey")
@@ -406,6 +427,7 @@ class TimePartitionStatusFieldsRanges(BaseModel):
 
 
 AlertPolicyFields.model_rebuild()
+ColumnLineageFields.model_rebuild()
 CustomMetricFields.model_rebuild()
 DefaultPartitionStatusFields.model_rebuild()
 IssueFields.model_rebuild()

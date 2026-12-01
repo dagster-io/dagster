@@ -504,3 +504,41 @@ query GetAssetPartitionStatuses($assetKey: AssetKeyInput!) {
     }
   }
 }
+
+fragment ColumnLineageFields on TableColumnLineageMetadataEntry {
+  label
+  lineage {
+    columnName
+    columnDeps {
+      assetKey {
+        path
+      }
+      columnName
+    }
+  }
+}
+
+query GetAssetColumnLineage($assetKey: AssetKeyInput!) {
+  assetNodeOrError(assetKey: $assetKey) {
+    __typename
+    ... on AssetNode {
+      assetKey {
+        path
+      }
+      metadataEntries {
+        __typename
+        ...ColumnLineageFields
+      }
+      assetMaterializations(limit: 1) {
+        timestamp
+        metadataEntries {
+          __typename
+          ...ColumnLineageFields
+        }
+      }
+    }
+    ... on AssetNotFoundError {
+      message
+    }
+  }
+}

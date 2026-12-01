@@ -256,3 +256,28 @@ class DgApiAssetPartitionStatuses(BaseModel):
     statuses: DgApiPartitionStatuses | None = None
     primary_dimension_name: str | None = None
     multi_ranges: list[DgApiMultiPartitionRangeStatus] | None = None
+
+
+class DgApiColumnDependency(BaseModel):
+    asset_key: str
+    asset_key_parts: list[str]
+    column_name: str
+
+
+class DgApiColumnLineage(BaseModel):
+    column_name: str
+    upstream: list[DgApiColumnDependency]
+
+
+class DgApiAssetColumnLineage(BaseModel):
+    """Which upstream columns each of an asset's columns is derived from.
+
+    `source` says where the lineage came from: the latest materialization's metadata,
+    or the asset definition's metadata if the materialization has none.
+    """
+
+    asset_key: str
+    asset_key_parts: list[str]
+    source: Literal["materialization", "definition"] | None = None
+    materialization_timestamp: str | None = None  # millisecond timestamp string from GraphQL
+    columns: list[DgApiColumnLineage]
