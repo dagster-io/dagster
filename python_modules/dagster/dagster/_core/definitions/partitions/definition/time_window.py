@@ -308,36 +308,24 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
         # Start index is inclusive, end index is exclusive.
         # Method added for performance reasons, to only string format
         # partition keys included within the indices.
-        current_timestamp = self._get_current_timestamp()
+        # Bound the iteration by the last partition window, the same way get_partition_keys does,
+        # so that end_date, end_offset and exclusions are all respected.
+        last_partition_window = self._get_last_partition_window(self._get_current_timestamp())
+        if not last_partition_window or start_idx >= end_idx:
+            return []
 
-        partitions_past_current_time = 0
+        last_partition_start_timestamp = last_partition_window.start.timestamp()
         partition_keys = []
-        reached_end = False
 
         for idx, time_window in enumerate(self._iterate_time_windows(self.start_timestamp)):
-            if time_window.end.timestamp() >= current_timestamp:
-                reached_end = True
-            if self.end_timestamp is not None and time_window.end.timestamp() > self.end_timestamp:
-                reached_end = True
-            if (
-                time_window.end.timestamp() <= current_timestamp
-                or partitions_past_current_time < self.end_offset
-            ):
-                if idx >= start_idx and idx < end_idx:
-                    partition_keys.append(
-                        dst_safe_strftime(
-                            time_window.start, self.timezone, self.fmt, self.cron_schedule
-                        )
+            if idx >= end_idx or time_window.start.timestamp() > last_partition_start_timestamp:
+                break
+            if idx >= start_idx:
+                partition_keys.append(
+                    dst_safe_strftime(
+                        time_window.start, self.timezone, self.fmt, self.cron_schedule
                     )
-                if time_window.end.timestamp() > current_timestamp:
-                    partitions_past_current_time += 1
-            else:
-                break
-            if len(partition_keys) >= end_idx - start_idx:
-                break
-
-        if reached_end and self.end_offset < 0:
-            partition_keys = partition_keys[: self.end_offset]
+                )
 
         return partition_keys
 

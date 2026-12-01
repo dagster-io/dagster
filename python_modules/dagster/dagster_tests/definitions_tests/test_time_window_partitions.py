@@ -1436,6 +1436,35 @@ def test_time_window_partition_len():
         assert partitions_def.get_num_partitions() == len(partitions_def.get_partition_keys())
 
 
+@pytest.mark.parametrize(
+    "partitions_def",
+    [
+        dg.DailyPartitionsDefinition(start_date="2024-01-01", end_date="2024-01-10"),
+        dg.DailyPartitionsDefinition(start_date="2024-01-01", end_date="2024-01-10", end_offset=2),
+        dg.DailyPartitionsDefinition(start_date="2024-01-01", end_offset=-2),
+        dg.DailyPartitionsDefinition(start_date="2024-01-01", end_offset=1),
+        dg.DailyPartitionsDefinition(
+            start_date="2024-01-01", exclusions=[datetime(2024, 1, 3), datetime(2024, 1, 9)]
+        ),
+        dg.DailyPartitionsDefinition(
+            start_date="2024-01-01",
+            end_date="2024-01-25",
+            end_offset=-1,
+            exclusions=[datetime(2024, 1, 3)],
+        ),
+    ],
+)
+@pytest.mark.parametrize("start_idx,end_idx", [(0, 3), (5, 30), (0, 100), (15, 18), (17, 40)])
+def test_get_partition_keys_between_indexes_matches_partition_keys(
+    partitions_def: dg.TimeWindowPartitionsDefinition, start_idx: int, end_idx: int
+):
+    with partition_loading_context(create_datetime(2024, 1, 20, 12)):
+        assert (
+            partitions_def.get_partition_keys_between_indexes(start_idx, end_idx)
+            == partitions_def.get_partition_keys()[start_idx:end_idx]
+        )
+
+
 def test_end_before_start():
     end_before_start = dg.DailyPartitionsDefinition(start_date="2023-02-01", end_date="2023-01-01")
     assert end_before_start.get_first_partition_window() is None
