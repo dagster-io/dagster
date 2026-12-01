@@ -699,7 +699,11 @@ def default_metadata_from_dbt_resource_props(
     ]
     relation_name = ".".join(relation_parts) if relation_parts else None
 
-    materialization_type = dbt_resource_props.get("config", {}).get("materialized")
+    materialization_type = (dbt_resource_props.get("config") or {}).get("materialized")
+    # dbt v2 (Fusion) omits `config.materialized` for seeds, where dbt Core reports "seed".
+    if materialization_type is None and dbt_resource_props.get("resource_type") == "seed":
+        materialization_type = "seed"
+
     return {
         **DbtMetadataSet(materialization_type=materialization_type),
         **TableMetadataSet(

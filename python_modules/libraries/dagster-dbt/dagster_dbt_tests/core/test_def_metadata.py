@@ -1,3 +1,4 @@
+import copy
 import os
 from typing import Any
 
@@ -30,6 +31,29 @@ def test_materialization_type(test_jaffle_shop_manifest: dict[str, Any]) -> None
         AssetKey(["raw_payments"]): "seed",
         AssetKey(["stg_payments"]): "view",
     }
+
+
+def test_materialization_type_seed_without_materialized_config(
+    test_jaffle_shop_manifest: dict[str, Any],
+) -> None:
+    """Manifests from dbt v2 (Fusion) omit `config.materialized` for seeds."""
+    manifest = copy.deepcopy(test_jaffle_shop_manifest)
+    for node in manifest["nodes"].values():
+        if node["resource_type"] == "seed":
+            node["config"].pop("materialized", None)
+
+    @dbt_assets(manifest=manifest)
+    def my_dbt_assets(): ...
+
+    materialization_types_by_key = {
+        spec.key: DbtMetadataSet.extract(spec.metadata).materialization_type
+        for spec in my_dbt_assets.specs
+    }
+    assert materialization_types_by_key[AssetKey(["raw_customers"])] == "seed"
+    assert materialization_types_by_key[AssetKey(["raw_orders"])] == "seed"
+    assert materialization_types_by_key[AssetKey(["raw_payments"])] == "seed"
+    assert materialization_types_by_key[AssetKey(["orders"])] == "table"
+    assert materialization_types_by_key[AssetKey(["stg_orders"])] == "view"
 
 
 def test_storage_address(
