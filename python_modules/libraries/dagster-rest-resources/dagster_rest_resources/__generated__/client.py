@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from .add_link_to_issue import AddLinkToIssue
     from .add_or_update_code_location import AddOrUpdateCodeLocation
     from .base_model import UnsetType
+    from .cancel_backfill import CancelBackfill
     from .create_issue import CreateIssue
     from .create_or_update_alert_policy import CreateOrUpdateAlertPolicy
     from .delete_alert_policy import DeleteAlertPolicy
@@ -40,6 +41,8 @@ if TYPE_CHECKING:
     from .get_asset_partition_status import GetAssetPartitionStatus
     from .get_asset_partition_statuses import GetAssetPartitionStatuses
     from .get_asset_selection_metrics import GetAssetSelectionMetrics
+    from .get_backfill import GetBackfill
+    from .get_backfill_status import GetBackfillStatus
     from .get_captured_logs import GetCapturedLogs
     from .get_captured_logs_metadata import GetCapturedLogsMetadata
     from .get_deployment import GetDeployment
@@ -68,6 +71,7 @@ if TYPE_CHECKING:
         IssueLinkedObjectInput,
         IssuesFilter,
         JobReportingMetricsFilter,
+        LaunchBackfillParams,
         OrganizationSettingsInput,
         ReexecutionParams,
         ReportingMetricsSelector,
@@ -78,6 +82,7 @@ if TYPE_CHECKING:
         SecretScopesInput,
         SensorSelector,
     )
+    from .launch_backfill import LaunchBackfill
     from .launch_run import LaunchRun
     from .list_agents import ListAgents
     from .list_alert_policies import ListAlertPolicies
@@ -92,6 +97,7 @@ if TYPE_CHECKING:
     from .list_deployments import ListDeployments
     from .list_issues import ListIssues
     from .list_job_metric_types import ListJobMetricTypes
+    from .list_job_partition_sets import ListJobPartitionSets
     from .list_repositories import ListRepositories
     from .list_repositories_for_ticks import ListRepositoriesForTicks
     from .list_repositories_with_schedules import ListRepositoriesWithSchedules
@@ -2101,6 +2107,229 @@ class Client(BaseClient):
         )
         data = self.get_data(response)
         return ListAssetCheckExecutions.model_validate(data)
+
+    def launch_backfill(
+        self, backfill_params: "LaunchBackfillParams", **kwargs: Any
+    ) -> "LaunchBackfill":
+        from .launch_backfill import LaunchBackfill
+
+        query = gql("""
+            mutation LaunchBackfill($backfillParams: LaunchBackfillParams!) {
+              launchPartitionBackfill(backfillParams: $backfillParams) {
+                __typename
+                ... on LaunchBackfillSuccess {
+                  backfillId
+                }
+                ... on PartitionSetNotFoundError {
+                  message
+                }
+                ... on PartitionKeysNotFoundError {
+                  message
+                }
+                ... on InvalidStepError {
+                  invalidStepKey
+                }
+                ... on InvalidOutputError {
+                  stepKey
+                  invalidOutputName
+                }
+                ... on RunConfigValidationInvalid {
+                  errors {
+                    __typename
+                    message
+                  }
+                }
+                ... on PipelineNotFoundError {
+                  message
+                }
+                ... on RunConflict {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+                ... on InvalidSubsetError {
+                  message
+                }
+                ... on PresetNotFoundError {
+                  message
+                }
+                ... on ConflictingExecutionParamsError {
+                  message
+                }
+                ... on NoModeProvidedError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillParams": backfill_params}
+        response = self.execute(
+            query=query, operation_name="LaunchBackfill", variables=variables, **kwargs
+        )
+        data = self.get_data(response)
+        return LaunchBackfill.model_validate(data)
+
+    def list_job_partition_sets(
+        self, repository_selector: "RepositorySelector", job_name: str, **kwargs: Any
+    ) -> "ListJobPartitionSets":
+        from .list_job_partition_sets import ListJobPartitionSets
+
+        query = gql("""
+            query ListJobPartitionSets($repositorySelector: RepositorySelector!, $jobName: String!) {
+              partitionSetsOrError(
+                repositorySelector: $repositorySelector
+                pipelineName: $jobName
+              ) {
+                __typename
+                ... on PartitionSets {
+                  results {
+                    name
+                  }
+                }
+                ... on PipelineNotFoundError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {
+            "repositorySelector": repository_selector,
+            "jobName": job_name,
+        }
+        response = self.execute(
+            query=query,
+            operation_name="ListJobPartitionSets",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return ListJobPartitionSets.model_validate(data)
+
+    def get_backfill(self, backfill_id: str, **kwargs: Any) -> "GetBackfill":
+        from .get_backfill import GetBackfill
+
+        query = gql("""
+            query GetBackfill($backfillId: String!) {
+              partitionBackfillOrError(backfillId: $backfillId) {
+                __typename
+                ... on PartitionBackfill {
+                  id
+                  status
+                  isAssetBackfill
+                  jobName
+                  creationTime
+                  endTimestamp
+                  numPartitions
+                  numCancelable
+                  error {
+                    message
+                  }
+                  partitionStatusCounts {
+                    runStatus
+                    count
+                  }
+                  assetBackfillData {
+                    assetBackfillStatuses {
+                      __typename
+                      ... on AssetPartitionsStatusCounts {
+                        assetKey {
+                          path
+                        }
+                        numPartitionsTargeted
+                        numPartitionsInProgress
+                        numPartitionsMaterialized
+                        numPartitionsFailed
+                      }
+                      ... on UnpartitionedAssetStatus {
+                        assetKey {
+                          path
+                        }
+                        inProgress
+                        materialized
+                        failed
+                      }
+                    }
+                  }
+                }
+                ... on BackfillNotFoundError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillId": backfill_id}
+        response = self.execute(
+            query=query, operation_name="GetBackfill", variables=variables, **kwargs
+        )
+        data = self.get_data(response)
+        return GetBackfill.model_validate(data)
+
+    def get_backfill_status(
+        self, backfill_id: str, **kwargs: Any
+    ) -> "GetBackfillStatus":
+        from .get_backfill_status import GetBackfillStatus
+
+        query = gql("""
+            query GetBackfillStatus($backfillId: String!) {
+              partitionBackfillOrError(backfillId: $backfillId) {
+                __typename
+                ... on PartitionBackfill {
+                  status
+                }
+                ... on BackfillNotFoundError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillId": backfill_id}
+        response = self.execute(
+            query=query,
+            operation_name="GetBackfillStatus",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return GetBackfillStatus.model_validate(data)
+
+    def cancel_backfill(self, backfill_id: str, **kwargs: Any) -> "CancelBackfill":
+        from .cancel_backfill import CancelBackfill
+
+        query = gql("""
+            mutation CancelBackfill($backfillId: String!) {
+              cancelPartitionBackfill(backfillId: $backfillId) {
+                __typename
+                ... on CancelBackfillSuccess {
+                  backfillId
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillId": backfill_id}
+        response = self.execute(
+            query=query, operation_name="CancelBackfill", variables=variables, **kwargs
+        )
+        data = self.get_data(response)
+        return CancelBackfill.model_validate(data)
 
     def list_code_locations(self, **kwargs: Any) -> "ListCodeLocations":
         from .list_code_locations import ListCodeLocations
