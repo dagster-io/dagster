@@ -1,0 +1,15 @@
+{
+  "sensorOrError": {
+    "__typename": "Sensor",
+    "description": null,
+    "id": "4b12429d4c77624d0b61681623d2cb9180406eae::01471ff0a6a807ad3b7f2cff81c4ebbe375bac85",
+    "name": "orders_sensor",
+    "sensorState": {
+      "status": "RUNNING",
+      "nextTick": {
+        "timestamp": 1758900000.0
+      }
+    },
+    "sensorType": "ASSET"
+  }
+}

@@ -67,6 +67,7 @@ def _make_sensor_result(
         name=name,
         sensorState=ListSensorsSensorsOrErrorSensorsResultsSensorState(
             status=status,
+            nextTick=None,
         ),
         sensorType=sensor_type,
         description=description,
@@ -236,6 +237,7 @@ class TestGetSensor:
                 name="test-sensor-name",
                 sensorState=GetSensorSensorOrErrorSensorSensorState(
                     status=InstigationStatus.RUNNING,
+                    nextTick=None,
                 ),
                 sensorType=SensorType.ASSET,
                 description="test-sensor-description",
@@ -307,6 +309,29 @@ class TestGetSensor:
                 repository_name="repo",
             )
 
+    def test_reports_the_next_tick(self):
+        client = Mock(spec=IGraphQLClient)
+        client.get_sensor.return_value = GetSensor.model_validate(
+            {
+                "sensorOrError": {
+                    "__typename": "Sensor",
+                    "id": "test-sensor-id",
+                    "name": "test-sensor-name",
+                    "sensorType": "STANDARD",
+                    "description": None,
+                    "sensorState": {"status": "RUNNING", "nextTick": {"timestamp": 1700000000.0}},
+                }
+            }
+        )
+
+        result = DgApiSensorApi(_client=client).get_sensor(
+            sensor_name="test-sensor-name",
+            repository_location_name="loc",
+            repository_name="repo",
+        )
+
+        assert result.next_tick_timestamp == 1700000000.0
+
 
 class TestGetSensorByName:
     def test_finds_sensor_by_name(self):
@@ -315,9 +340,30 @@ class TestGetSensorByName:
             sensors=[("target_sensor", "id-target"), ("other_sensor", "id-other")]
         )
 
+        client.get_sensor.return_value = GetSensor.model_validate(
+            {
+                "sensorOrError": {
+                    "__typename": "Sensor",
+                    "id": "id-target",
+                    "name": "target_sensor",
+                    "sensorState": {"status": "RUNNING", "nextTick": {"timestamp": 1700000000.0}},
+                    "sensorType": "STANDARD",
+                    "description": None,
+                }
+            }
+        )
+
         result = DgApiSensorApi(_client=client).get_sensor_by_name("target_sensor")
 
+        client.get_sensor.assert_called_once_with(
+            sensor_selector=SensorSelector(
+                repositoryLocationName="test_location",
+                repositoryName="__repository__",
+                sensorName="target_sensor",
+            )
+        )
         assert result.id == "id-target"
+        assert result.next_tick_timestamp == 1700000000.0
         assert result.repository_origin == "test_location@__repository__"
 
     def test_sensor_not_found_raises(self):

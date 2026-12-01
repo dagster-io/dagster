@@ -1,3 +1,4 @@
+import re
 from abc import abstractmethod
 from collections.abc import Sequence
 from contextlib import contextmanager
@@ -13,6 +14,10 @@ from dagster._core.storage.db_io_manager import (
     DbTypeHandler,
     TablePartitionDimension,
     TableSlice,
+    check_sql_columns,
+    check_sql_identifier,
+    dotted_sql_identifier_regex,
+    plain_or_double_quoted_identifier_pattern,
     static_where_clause,
 )
 from dagster._core.storage.io_manager import dagster_maintained_io_manager
@@ -256,6 +261,28 @@ class DuckDBIOManager(ConfigurableIOManagerFactory):
         )
 
 
+DUCKDB_IDENTIFIER_REGEX = re.compile(r"[^\W\d]\w*")
+# A schema may name another attached catalog, as in "my_db.my_schema".
+DUCKDB_SCHEMA_REGEX = re.compile(r"(?:[^\W\d]\w*\.)?[^\W\d]\w*")
+# A column part may already be quoted, to select a name that is not a plain identifier, and
+# a column may name a struct field, as in my_struct.field.
+DUCKDB_COLUMN_REGEX = dotted_sql_identifier_regex(
+    plain_or_double_quoted_identifier_pattern(DUCKDB_IDENTIFIER_REGEX.pattern)
+)
+DUCKDB_ACCEPTED_COLUMNS = (
+    'a plain identifier such as my_column, a double-quoted identifier such as "My Column",'
+    " or a dotted path of those such as my_struct.field"
+)
+
+
+def check_table_slice_names(table_slice: TableSlice) -> None:
+    check_sql_identifier(table_slice.schema, field="schema", pattern=DUCKDB_SCHEMA_REGEX)
+    check_sql_identifier(table_slice.table, field="table", pattern=DUCKDB_IDENTIFIER_REGEX)
+    check_sql_columns(
+        table_slice.columns, pattern=DUCKDB_COLUMN_REGEX, accepted=DUCKDB_ACCEPTED_COLUMNS
+    )
+
+
 class DuckDbClient(DbClient):
     @staticmethod
     def delete_table_slice(context: OutputContext, table_slice: TableSlice, connection) -> None:
@@ -267,10 +294,12 @@ class DuckDbClient(DbClient):
 
     @staticmethod
     def ensure_schema_exists(context: OutputContext, table_slice: TableSlice, connection) -> None:
+        check_table_slice_names(table_slice)
         connection.execute(f"create schema if not exists {table_slice.schema};")
 
     @staticmethod
     def get_select_statement(table_slice: TableSlice) -> str:
+        check_table_slice_names(table_slice)
         col_str = ", ".join(table_slice.columns) if table_slice.columns else "*"
 
         if table_slice.partition_dimensions:
@@ -281,7 +310,8 @@ class DuckDbClient(DbClient):
 
     @staticmethod
     @contextmanager
-    def connect(context, _):
+    def connect(context, table_slice):
+        check_table_slice_names(table_slice)
         config = context.resource_config["connection_config"]
 
         # support for `custom_user_agent` was added in v1.0.0
@@ -312,6 +342,7 @@ def _get_cleanup_statement(table_slice: TableSlice) -> str:
     """Returns a SQL statement that deletes data in the given table to make way for the output data
     being written.
     """
+    check_table_slice_names(table_slice)
     if table_slice.partition_dimensions:
         query = f"DELETE FROM {table_slice.schema}.{table_slice.table} WHERE\n"
         return query + _partition_where_clause(table_slice.partition_dimensions)

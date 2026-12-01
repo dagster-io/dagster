@@ -11,10 +11,13 @@ if TYPE_CHECKING:
     from .add_link_to_issue import AddLinkToIssue
     from .add_or_update_code_location import AddOrUpdateCodeLocation
     from .base_model import UnsetType
+    from .cancel_backfill import CancelBackfill
+    from .create_custom_metric import CreateCustomMetric
     from .create_issue import CreateIssue
     from .create_or_update_alert_policy import CreateOrUpdateAlertPolicy
     from .delete_alert_policy import DeleteAlertPolicy
     from .delete_code_location import DeleteCodeLocation
+    from .delete_custom_metric import DeleteCustomMetric
     from .delete_deployment import DeleteDeployment
     from .delete_dynamic_partitions import DeleteDynamicPartitions
     from .enums import (
@@ -27,6 +30,7 @@ if TYPE_CHECKING:
     from .get_alert_policies_for_job import GetAlertPoliciesForJob
     from .get_alert_policy import GetAlertPolicy
     from .get_alert_policy_notifications import GetAlertPolicyNotifications
+    from .get_asset_column_lineage import GetAssetColumnLineage
     from .get_asset_condition_evaluations import GetAssetConditionEvaluations
     from .get_asset_details import GetAssetDetails
     from .get_asset_health import GetAssetHealth
@@ -40,8 +44,11 @@ if TYPE_CHECKING:
     from .get_asset_partition_status import GetAssetPartitionStatus
     from .get_asset_partition_statuses import GetAssetPartitionStatuses
     from .get_asset_selection_metrics import GetAssetSelectionMetrics
+    from .get_backfill import GetBackfill
+    from .get_backfill_status import GetBackfillStatus
     from .get_captured_logs import GetCapturedLogs
     from .get_captured_logs_metadata import GetCapturedLogsMetadata
+    from .get_custom_metrics_limits import GetCustomMetricsLimits
     from .get_deployment import GetDeployment
     from .get_deployment_metrics import GetDeploymentMetrics
     from .get_deployment_settings import GetDeploymentSettings
@@ -62,12 +69,15 @@ if TYPE_CHECKING:
         AssetKeyInput,
         AssetReportingMetricsFilter,
         AssetSelectionReportingMetricsFilter,
+        CustomMetricInput,
+        CustomMetricUpdateInput,
         DeploymentReportingMetricsFilter,
         DeploymentSettingsInput,
         ExecutionParams,
         IssueLinkedObjectInput,
         IssuesFilter,
         JobReportingMetricsFilter,
+        LaunchBackfillParams,
         OrganizationSettingsInput,
         ReexecutionParams,
         ReportingMetricsSelector,
@@ -78,6 +88,7 @@ if TYPE_CHECKING:
         SecretScopesInput,
         SensorSelector,
     )
+    from .launch_backfill import LaunchBackfill
     from .launch_run import LaunchRun
     from .list_agents import ListAgents
     from .list_alert_policies import ListAlertPolicies
@@ -88,10 +99,12 @@ if TYPE_CHECKING:
     from .list_asset_records import ListAssetRecords
     from .list_branch_deployments import ListBranchDeployments
     from .list_code_locations import ListCodeLocations
+    from .list_custom_metrics import ListCustomMetrics
     from .list_deployment_metric_types import ListDeploymentMetricTypes
     from .list_deployments import ListDeployments
     from .list_issues import ListIssues
     from .list_job_metric_types import ListJobMetricTypes
+    from .list_job_partition_sets import ListJobPartitionSets
     from .list_repositories import ListRepositories
     from .list_repositories_for_ticks import ListRepositoriesForTicks
     from .list_repositories_with_schedules import ListRepositoriesWithSchedules
@@ -103,6 +116,7 @@ if TYPE_CHECKING:
     from .list_specific_asset_metric_types import ListSpecificAssetMetricTypes
     from .list_specific_job_metric_types import ListSpecificJobMetricTypes
     from .reconcile_alert_policies import ReconcileAlertPolicies
+    from .reload_code_location import ReloadCodeLocation
     from .remove_link_from_issue import RemoveLinkFromIssue
     from .rerun_backfill import RerunBackfill
     from .rerun_run import RerunRun
@@ -112,6 +126,7 @@ if TYPE_CHECKING:
     from .stop_schedule import StopSchedule
     from .stop_sensor import StopSensor
     from .terminate_run import TerminateRun
+    from .update_custom_metric import UpdateCustomMetric
     from .update_issue import UpdateIssue
     from .update_organization_settings import UpdateOrganizationSettings
 
@@ -2009,6 +2024,60 @@ class Client(BaseClient):
         data = self.get_data(response)
         return GetAssetPartitionStatuses.model_validate(data)
 
+    def get_asset_column_lineage(
+        self, asset_key: "AssetKeyInput", **kwargs: Any
+    ) -> "GetAssetColumnLineage":
+        from .get_asset_column_lineage import GetAssetColumnLineage
+
+        query = gql("""
+            query GetAssetColumnLineage($assetKey: AssetKeyInput!) {
+              assetNodeOrError(assetKey: $assetKey) {
+                __typename
+                ... on AssetNode {
+                  assetKey {
+                    path
+                  }
+                  metadataEntries {
+                    __typename
+                    ...ColumnLineageFields
+                  }
+                  assetMaterializations(limit: 1) {
+                    timestamp
+                    metadataEntries {
+                      __typename
+                      ...ColumnLineageFields
+                    }
+                  }
+                }
+                ... on AssetNotFoundError {
+                  message
+                }
+              }
+            }
+
+            fragment ColumnLineageFields on TableColumnLineageMetadataEntry {
+              label
+              lineage {
+                columnName
+                columnDeps {
+                  assetKey {
+                    path
+                  }
+                  columnName
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"assetKey": asset_key}
+        response = self.execute(
+            query=query,
+            operation_name="GetAssetColumnLineage",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return GetAssetColumnLineage.model_validate(data)
+
     def list_asset_checks(
         self,
         asset_key: "AssetKeyInput",
@@ -2102,6 +2171,229 @@ class Client(BaseClient):
         data = self.get_data(response)
         return ListAssetCheckExecutions.model_validate(data)
 
+    def launch_backfill(
+        self, backfill_params: "LaunchBackfillParams", **kwargs: Any
+    ) -> "LaunchBackfill":
+        from .launch_backfill import LaunchBackfill
+
+        query = gql("""
+            mutation LaunchBackfill($backfillParams: LaunchBackfillParams!) {
+              launchPartitionBackfill(backfillParams: $backfillParams) {
+                __typename
+                ... on LaunchBackfillSuccess {
+                  backfillId
+                }
+                ... on PartitionSetNotFoundError {
+                  message
+                }
+                ... on PartitionKeysNotFoundError {
+                  message
+                }
+                ... on InvalidStepError {
+                  invalidStepKey
+                }
+                ... on InvalidOutputError {
+                  stepKey
+                  invalidOutputName
+                }
+                ... on RunConfigValidationInvalid {
+                  errors {
+                    __typename
+                    message
+                  }
+                }
+                ... on PipelineNotFoundError {
+                  message
+                }
+                ... on RunConflict {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+                ... on InvalidSubsetError {
+                  message
+                }
+                ... on PresetNotFoundError {
+                  message
+                }
+                ... on ConflictingExecutionParamsError {
+                  message
+                }
+                ... on NoModeProvidedError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillParams": backfill_params}
+        response = self.execute(
+            query=query, operation_name="LaunchBackfill", variables=variables, **kwargs
+        )
+        data = self.get_data(response)
+        return LaunchBackfill.model_validate(data)
+
+    def list_job_partition_sets(
+        self, repository_selector: "RepositorySelector", job_name: str, **kwargs: Any
+    ) -> "ListJobPartitionSets":
+        from .list_job_partition_sets import ListJobPartitionSets
+
+        query = gql("""
+            query ListJobPartitionSets($repositorySelector: RepositorySelector!, $jobName: String!) {
+              partitionSetsOrError(
+                repositorySelector: $repositorySelector
+                pipelineName: $jobName
+              ) {
+                __typename
+                ... on PartitionSets {
+                  results {
+                    name
+                  }
+                }
+                ... on PipelineNotFoundError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {
+            "repositorySelector": repository_selector,
+            "jobName": job_name,
+        }
+        response = self.execute(
+            query=query,
+            operation_name="ListJobPartitionSets",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return ListJobPartitionSets.model_validate(data)
+
+    def get_backfill(self, backfill_id: str, **kwargs: Any) -> "GetBackfill":
+        from .get_backfill import GetBackfill
+
+        query = gql("""
+            query GetBackfill($backfillId: String!) {
+              partitionBackfillOrError(backfillId: $backfillId) {
+                __typename
+                ... on PartitionBackfill {
+                  id
+                  status
+                  isAssetBackfill
+                  jobName
+                  creationTime
+                  endTimestamp
+                  numPartitions
+                  numCancelable
+                  error {
+                    message
+                  }
+                  partitionStatusCounts {
+                    runStatus
+                    count
+                  }
+                  assetBackfillData {
+                    assetBackfillStatuses {
+                      __typename
+                      ... on AssetPartitionsStatusCounts {
+                        assetKey {
+                          path
+                        }
+                        numPartitionsTargeted
+                        numPartitionsInProgress
+                        numPartitionsMaterialized
+                        numPartitionsFailed
+                      }
+                      ... on UnpartitionedAssetStatus {
+                        assetKey {
+                          path
+                        }
+                        inProgress
+                        materialized
+                        failed
+                      }
+                    }
+                  }
+                }
+                ... on BackfillNotFoundError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillId": backfill_id}
+        response = self.execute(
+            query=query, operation_name="GetBackfill", variables=variables, **kwargs
+        )
+        data = self.get_data(response)
+        return GetBackfill.model_validate(data)
+
+    def get_backfill_status(
+        self, backfill_id: str, **kwargs: Any
+    ) -> "GetBackfillStatus":
+        from .get_backfill_status import GetBackfillStatus
+
+        query = gql("""
+            query GetBackfillStatus($backfillId: String!) {
+              partitionBackfillOrError(backfillId: $backfillId) {
+                __typename
+                ... on PartitionBackfill {
+                  status
+                }
+                ... on BackfillNotFoundError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillId": backfill_id}
+        response = self.execute(
+            query=query,
+            operation_name="GetBackfillStatus",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return GetBackfillStatus.model_validate(data)
+
+    def cancel_backfill(self, backfill_id: str, **kwargs: Any) -> "CancelBackfill":
+        from .cancel_backfill import CancelBackfill
+
+        query = gql("""
+            mutation CancelBackfill($backfillId: String!) {
+              cancelPartitionBackfill(backfillId: $backfillId) {
+                __typename
+                ... on CancelBackfillSuccess {
+                  backfillId
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"backfillId": backfill_id}
+        response = self.execute(
+            query=query, operation_name="CancelBackfill", variables=variables, **kwargs
+        )
+        data = self.get_data(response)
+        return CancelBackfill.model_validate(data)
+
     def list_code_locations(self, **kwargs: Any) -> "ListCodeLocations":
         from .list_code_locations import ListCodeLocations
 
@@ -2136,6 +2428,29 @@ class Client(BaseClient):
                   entries {
                     name
                     loadStatus
+                  }
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+              workspaceOrError {
+                __typename
+                ... on Workspace {
+                  locationEntries {
+                    name
+                    locationOrLoadError {
+                      __typename
+                      ... on PythonError {
+                        message
+                        errorChain {
+                          isExplicitLink
+                          error {
+                            message
+                          }
+                        }
+                      }
+                    }
                   }
                 }
                 ... on PythonError {
@@ -2218,6 +2533,44 @@ class Client(BaseClient):
         )
         data = self.get_data(response)
         return DeleteCodeLocation.model_validate(data)
+
+    def reload_code_location(
+        self, location_name: str, **kwargs: Any
+    ) -> "ReloadCodeLocation":
+        from .reload_code_location import ReloadCodeLocation
+
+        query = gql("""
+            mutation ReloadCodeLocation($locationName: String!) {
+              reloadRepositoryLocation(repositoryLocationName: $locationName) {
+                __typename
+                ... on WorkspaceLocationEntry {
+                  name
+                  loadStatus
+                }
+                ... on ReloadNotSupported {
+                  message
+                }
+                ... on RepositoryLocationNotFound {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"locationName": location_name}
+        response = self.execute(
+            query=query,
+            operation_name="ReloadCodeLocation",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return ReloadCodeLocation.model_validate(data)
 
     def get_logs_captured_events(
         self,
@@ -2319,6 +2672,193 @@ class Client(BaseClient):
         )
         data = self.get_data(response)
         return GetCapturedLogsMetadata.model_validate(data)
+
+    def list_custom_metrics(self, **kwargs: Any) -> "ListCustomMetrics":
+        from .list_custom_metrics import ListCustomMetrics
+
+        query = gql("""
+            query ListCustomMetrics {
+              customMetrics {
+                ...CustomMetricFields
+              }
+            }
+
+            fragment CustomMetricFields on CustomMetric {
+              id
+              metadataKey
+              displayName
+              description
+              unitType
+              createTimestamp
+              updateTimestamp
+            }
+            """)
+        variables: dict[str, object] = {}
+        response = self.execute(
+            query=query,
+            operation_name="ListCustomMetrics",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return ListCustomMetrics.model_validate(data)
+
+    def get_custom_metrics_limits(self, **kwargs: Any) -> "GetCustomMetricsLimits":
+        from .get_custom_metrics_limits import GetCustomMetricsLimits
+
+        query = gql("""
+            query GetCustomMetricsLimits {
+              customMetricsLimits {
+                maxCustomMetrics
+                currentCount
+                remaining
+              }
+            }
+            """)
+        variables: dict[str, object] = {}
+        response = self.execute(
+            query=query,
+            operation_name="GetCustomMetricsLimits",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return GetCustomMetricsLimits.model_validate(data)
+
+    def create_custom_metric(
+        self, custom_metric_input: "CustomMetricInput", **kwargs: Any
+    ) -> "CreateCustomMetric":
+        from .create_custom_metric import CreateCustomMetric
+
+        query = gql("""
+            mutation CreateCustomMetric($customMetricInput: CustomMetricInput!) {
+              createCustomMetric(customMetricInput: $customMetricInput) {
+                __typename
+                ... on CreateCustomMetricSuccess {
+                  customMetric {
+                    ...CustomMetricFields
+                  }
+                }
+                ... on CustomMetricError {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+
+            fragment CustomMetricFields on CustomMetric {
+              id
+              metadataKey
+              displayName
+              description
+              unitType
+              createTimestamp
+              updateTimestamp
+            }
+            """)
+        variables: dict[str, object] = {"customMetricInput": custom_metric_input}
+        response = self.execute(
+            query=query,
+            operation_name="CreateCustomMetric",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return CreateCustomMetric.model_validate(data)
+
+    def update_custom_metric(
+        self,
+        custom_metric_id: str,
+        custom_metric_update_input: "CustomMetricUpdateInput",
+        **kwargs: Any
+    ) -> "UpdateCustomMetric":
+        from .update_custom_metric import UpdateCustomMetric
+
+        query = gql("""
+            mutation UpdateCustomMetric($customMetricId: String!, $customMetricUpdateInput: CustomMetricUpdateInput!) {
+              updateCustomMetric(
+                customMetricId: $customMetricId
+                customMetricUpdateInput: $customMetricUpdateInput
+              ) {
+                __typename
+                ... on UpdateCustomMetricSuccess {
+                  customMetric {
+                    ...CustomMetricFields
+                  }
+                }
+                ... on CustomMetricError {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+
+            fragment CustomMetricFields on CustomMetric {
+              id
+              metadataKey
+              displayName
+              description
+              unitType
+              createTimestamp
+              updateTimestamp
+            }
+            """)
+        variables: dict[str, object] = {
+            "customMetricId": custom_metric_id,
+            "customMetricUpdateInput": custom_metric_update_input,
+        }
+        response = self.execute(
+            query=query,
+            operation_name="UpdateCustomMetric",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return UpdateCustomMetric.model_validate(data)
+
+    def delete_custom_metric(
+        self, custom_metric_id: str, **kwargs: Any
+    ) -> "DeleteCustomMetric":
+        from .delete_custom_metric import DeleteCustomMetric
+
+        query = gql("""
+            mutation DeleteCustomMetric($customMetricId: String!) {
+              deleteCustomMetric(customMetricId: $customMetricId) {
+                __typename
+                ... on DeleteCustomMetricSuccess {
+                  customMetricId
+                }
+                ... on CustomMetricError {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"customMetricId": custom_metric_id}
+        response = self.execute(
+            query=query,
+            operation_name="DeleteCustomMetric",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return DeleteCustomMetric.model_validate(data)
 
     def list_deployments(self, **kwargs: Any) -> "ListDeployments":
         from .list_deployments import ListDeployments
@@ -4072,6 +4612,9 @@ class Client(BaseClient):
                     executionTimezone
                     scheduleState {
                       status
+                      nextTick {
+                        timestamp
+                      }
                     }
                   }
                 }
@@ -4156,6 +4699,9 @@ class Client(BaseClient):
                   executionTimezone
                   scheduleState {
                     status
+                    nextTick {
+                      timestamp
+                    }
                   }
                 }
                 ... on ScheduleNotFoundError {
@@ -4375,6 +4921,9 @@ class Client(BaseClient):
                     name
                     sensorState {
                       status
+                      nextTick {
+                        timestamp
+                      }
                     }
                     sensorType
                     description
@@ -4455,6 +5004,9 @@ class Client(BaseClient):
                   name
                   sensorState {
                     status
+                    nextTick {
+                      timestamp
+                    }
                   }
                   sensorType
                   description

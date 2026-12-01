@@ -84,7 +84,7 @@ def format_table(headers: list[str], rows: list[list[str]]) -> str:
                 parts.append(display_cell.ljust(width))
             else:
                 parts.append(display_cell)  # no trailing padding on last column
-        return "  ".join(parts)
+        return "  ".join(parts).rstrip()
 
     lines = [_format_row(headers)]
     lines.extend(_format_row(row) for row in rows)
@@ -100,7 +100,15 @@ def format_detail(fields: list[tuple[str, str]]) -> str:
     lines = []
     for key, value in fields:
         padding = " " * (max_key_len - len(key) + 1)
-        lines.append(f"{key}:{padding}{value}")
+        # Indent continuation lines so they stay under the value column; blank lines stay empty.
+        continuation = " " * (max_key_len + 2)
+        indented = "\n".join(
+            [
+                line if i == 0 or not line else continuation + line
+                for i, line in enumerate(value.split("\n"))
+            ]
+        )
+        lines.append(f"{key}:{padding}{indented}")
     return "\n".join(lines)
 
 
@@ -1056,8 +1064,17 @@ def format_code_locations(locations: "DgApiCodeLocationList", as_json: bool) -> 
     if as_json:
         return locations.model_dump_json(indent=2)
 
-    headers = ["NAME", "IMAGE", "STATUS"]
-    rows = [[loc.location_name, loc.image or "", loc.status or ""] for loc in locations.items]
+    headers = ["NAME", "IMAGE", "STATUS", "ERROR"]
+    rows = [
+        [
+            loc.location_name,
+            loc.image or "",
+            loc.status or "",
+            # First line only; `get` shows the full error.
+            (loc.error or loc.error_unavailable or "").partition("\n")[0],
+        ]
+        for loc in locations.items
+    ]
     return format_table(headers, rows)
 
 
@@ -1069,7 +1086,12 @@ def format_code_location(location: "DgApiCodeLocation", as_json: bool) -> str:
     fields = [
         ("Name", location.location_name),
         ("Image", location.image or "None"),
+        ("Status", location.status or "Unknown"),
     ]
+    if location.error:
+        fields.append(("Error", location.error))
+    elif location.error_unavailable:
+        fields.append(("Error", location.error_unavailable))
     if location.code_source:
         cs = location.code_source
         if cs.module_name:
