@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import cast
+from unittest import mock
 
 import dagster as dg
 import pytest
@@ -1463,6 +1464,24 @@ def test_get_partition_keys_between_indexes_matches_partition_keys(
             partitions_def.get_partition_keys_between_indexes(start_idx, end_idx)
             == partitions_def.get_partition_keys()[start_idx:end_idx]
         )
+
+
+def test_get_partition_keys_between_indexes_small_page_does_not_walk_end_offset():
+    partitions_def = dg.HourlyPartitionsDefinition(
+        start_date="2024-01-01-00:00", end_offset=100_000
+    )
+    with partition_loading_context(create_datetime(2024, 6, 1)):
+        # an early page lies entirely before the current time, so the last partition window
+        # (which walks the whole end_offset) shouldn't be needed
+        with mock.patch.object(
+            TimeWindowPartitionsDefinition,
+            "_get_last_partition_window",
+            side_effect=AssertionError("walked the end_offset"),
+        ):
+            assert partitions_def.get_partition_keys_between_indexes(0, 2) == [
+                "2024-01-01-00:00",
+                "2024-01-01-01:00",
+            ]
 
 
 def test_end_before_start():

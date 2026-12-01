@@ -309,17 +309,33 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
         # Method added for performance reasons, to only string format
         # partition keys included within the indices.
         # Bound the iteration by the last partition window, the same way get_partition_keys does,
-        # so that end_date, end_offset and exclusions are all respected.
-        last_partition_window = self._get_last_partition_window(self._get_current_timestamp())
-        if not last_partition_window or start_idx >= end_idx:
+        # so that end_date, end_offset and exclusions are all respected. Computing that window
+        # walks the end_offset, so it's only done once the iteration reaches a window that could
+        # fall past it: with a non-negative end_offset, any window that ends by both the current
+        # time and the end date is always included.
+        if start_idx >= end_idx:
             return []
 
-        last_partition_start_timestamp = last_partition_window.start.timestamp()
+        current_timestamp = self._get_current_timestamp()
+        safe_end_timestamp = (
+            min(current_timestamp, self.end_timestamp)
+            if self.end_timestamp is not None
+            else current_timestamp
+        )
+        last_partition_start_timestamp = None
         partition_keys = []
 
         for idx, time_window in enumerate(self._iterate_time_windows(self.start_timestamp)):
-            if idx >= end_idx or time_window.start.timestamp() > last_partition_start_timestamp:
+            if idx >= end_idx:
                 break
+            if self.end_offset < 0 or time_window.end.timestamp() > safe_end_timestamp:
+                if last_partition_start_timestamp is None:
+                    last_partition_window = self._get_last_partition_window(current_timestamp)
+                    if not last_partition_window:
+                        break
+                    last_partition_start_timestamp = last_partition_window.start.timestamp()
+                if time_window.start.timestamp() > last_partition_start_timestamp:
+                    break
             if idx >= start_idx:
                 partition_keys.append(
                     dst_safe_strftime(
