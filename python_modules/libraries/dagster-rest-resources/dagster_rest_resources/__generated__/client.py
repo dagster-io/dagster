@@ -4612,6 +4612,9 @@ class Client(BaseClient):
                     executionTimezone
                     scheduleState {
                       status
+                      nextTick {
+                        timestamp
+                      }
                     }
                   }
                 }
@@ -4696,6 +4699,9 @@ class Client(BaseClient):
                   executionTimezone
                   scheduleState {
                     status
+                    nextTick {
+                      timestamp
+                    }
                   }
                 }
                 ... on ScheduleNotFoundError {
@@ -4915,6 +4921,9 @@ class Client(BaseClient):
                     name
                     sensorState {
                       status
+                      nextTick {
+                        timestamp
+                      }
                     }
                     sensorType
                     description
@@ -4995,6 +5004,9 @@ class Client(BaseClient):
                   name
                   sensorState {
                     status
+                    nextTick {
+                      timestamp
+                    }
                   }
                   sensorType
                   description

@@ -2697,7 +2697,7 @@
     'description': None,
     'execution_timezone': 'UTC',
     'name': 'daily_sling_job_schedule',
-    'next_tick_timestamp': None,
+    'next_tick_timestamp': 1758931200.0,
     'pipeline_name': 'daily_sling_job',
     'status': 'RUNNING',
   })
@@ -2710,6 +2710,7 @@
   Pipeline:      run_etl_pipeline
   Description:   None
   Timezone:      UTC
+  Next Tick:     2025-09-26 15:30:00 UTC
   
   '''
 # ---
@@ -2719,7 +2720,7 @@
     'description': None,
     'execution_timezone': 'UTC',
     'name': 'run_assets_30min',
-    'next_tick_timestamp': None,
+    'next_tick_timestamp': 1758900600.0,
     'pipeline_name': 'run_etl_pipeline',
     'status': 'RUNNING',
   })
@@ -3733,7 +3734,7 @@
   dict({
     'description': None,
     'name': 'orders_sensor',
-    'next_tick_timestamp': None,
+    'next_tick_timestamp': 1758900000.0,
     'sensor_type': 'ASSET',
     'status': 'RUNNING',
   })
@@ -3744,6 +3745,7 @@
   Status:      RUNNING
   Type:        ASSET
   Description: None
+  Next Tick:   2025-09-26 15:20:00 UTC
   
   '''
 # ---

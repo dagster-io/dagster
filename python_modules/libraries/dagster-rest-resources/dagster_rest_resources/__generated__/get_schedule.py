@@ -32,6 +32,13 @@ class GetScheduleScheduleOrErrorSchedule(BaseModel):
 
 class GetScheduleScheduleOrErrorScheduleScheduleState(BaseModel):
     status: InstigationStatus
+    next_tick: Optional["GetScheduleScheduleOrErrorScheduleScheduleStateNextTick"] = (
+        Field(alias="nextTick")
+    )
+
+
+class GetScheduleScheduleOrErrorScheduleScheduleStateNextTick(BaseModel):
+    timestamp: Optional[float]
 
 
 class GetScheduleScheduleOrErrorScheduleNotFoundError(BaseModel):
@@ -46,3 +53,4 @@ class GetScheduleScheduleOrErrorPythonError(BaseModel):
 
 GetSchedule.model_rebuild()
 GetScheduleScheduleOrErrorSchedule.model_rebuild()
+GetScheduleScheduleOrErrorScheduleScheduleState.model_rebuild()

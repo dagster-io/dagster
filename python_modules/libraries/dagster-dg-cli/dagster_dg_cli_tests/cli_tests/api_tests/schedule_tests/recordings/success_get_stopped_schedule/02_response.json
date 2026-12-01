@@ -1,0 +1,15 @@
+{
+  "scheduleOrError": {
+    "__typename": "Schedule",
+    "cronSchedule": "0 8 * * *",
+    "description": null,
+    "executionTimezone": "UTC",
+    "id": "c8ceff917b2e7830c20109586ae0f7015a6c8a3a::e13fe84582b27b2302659030e00c11e4de1cd4aa",
+    "name": "dbt_components_job_schedule",
+    "pipelineName": "dbt_components_job",
+    "scheduleState": {
+      "status": "STOPPED",
+      "nextTick": null
+    }
+  }
+}

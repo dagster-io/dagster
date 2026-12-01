@@ -1,0 +1,17 @@
+{
+  "scheduleOrError": {
+    "__typename": "Schedule",
+    "cronSchedule": "0 0 * * *",
+    "description": null,
+    "executionTimezone": "UTC",
+    "id": "f41a604fe49b87ba5391b1af281f770a0fa023fb::f5ec577e4c510ae0b1d501173066e7a0c7a58c04",
+    "name": "daily_sling_job_schedule",
+    "pipelineName": "daily_sling_job",
+    "scheduleState": {
+      "status": "RUNNING",
+      "nextTick": {
+        "timestamp": 1758931200.0
+      }
+    }
+  }
+}

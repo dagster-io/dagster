@@ -36,6 +36,13 @@ class ListSchedulesSchedulesOrErrorSchedulesResults(BaseModel):
 
 class ListSchedulesSchedulesOrErrorSchedulesResultsScheduleState(BaseModel):
     status: InstigationStatus
+    next_tick: Optional[
+        "ListSchedulesSchedulesOrErrorSchedulesResultsScheduleStateNextTick"
+    ] = Field(alias="nextTick")
+
+
+class ListSchedulesSchedulesOrErrorSchedulesResultsScheduleStateNextTick(BaseModel):
+    timestamp: Optional[float]
 
 
 class ListSchedulesSchedulesOrErrorRepositoryNotFoundError(BaseModel):
@@ -51,3 +58,4 @@ class ListSchedulesSchedulesOrErrorPythonError(BaseModel):
 ListSchedules.model_rebuild()
 ListSchedulesSchedulesOrErrorSchedules.model_rebuild()
 ListSchedulesSchedulesOrErrorSchedulesResults.model_rebuild()
+ListSchedulesSchedulesOrErrorSchedulesResultsScheduleState.model_rebuild()
