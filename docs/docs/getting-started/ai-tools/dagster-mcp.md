@@ -97,11 +97,17 @@ claude mcp add --transport http dagster-plus https://mcp.agent.dagster.cloud/mcp
 
 Using the Dagster+ MCP server you can:
 
-| Object                                   | View | Create/Launch | Update | Delete/Terminate | Insights metrics |
-| ---------------------------------------- | :--: | :-----------: | :----: | :--------------: | :--------------: |
-| Runs                                     |  ✅  |      ✅       |   ❌   |        ✅        |        ✅        |
-| [Run logs](/guides/log-debug/logging)    |  ✅  |      ➖       |   ➖   |        ➖        |        ➖        |
-| [Assets](/guides/build/assets)           |  ✅  |      ✅       |   ❌   |        ❌        |        ✅        |
-| [Deployments](/deployment)               |  ✅  |      ❌       |   ❌   |        ❌        |        ✅        |
-| [Alert policies](/guides/observe/alerts) |  ✅  |      ✅       |   ✅   |        ✅        |        ➖        |
-| [Dagster+ Issues](/guides/labs/issues)   |  ✅  |      ✅       |   ✅   |        ✅        |        ➖        |
+| Object                                                                                              | View | Create/Launch |     Update      | Delete/Terminate  | Insights metrics |
+| --------------------------------------------------------------------------------------------------- | :--: | :-----------: | :-------------: | :---------------: | :--------------: |
+| Runs                                                                                                |  ✅  |      ✅       | ✅ (Re-execute) |  ✅ (Terminate)   |        ✅        |
+| [Run logs](/guides/log-debug/logging)                                                               |  ✅  |      ➖       |       ➖        |        ➖         |        ➖        |
+| [Backfills](/guides/build/partitions-and-backfills/backfilling-data)                                |  ✅  |      ✅       | ✅ (Re-execute) |    ✅ (Cancel)    |        ➖        |
+| [Assets](/guides/build/assets)                                                                      |  ✅  |      ✅       |       ❌        |        ❌         |        ✅        |
+| [Asset checks](/guides/test/asset-checks)                                                           |  ✅  |      ✅       |       ❌        |        ❌         |        ➖        |
+| [Dynamic partitions](/guides/build/partitions-and-backfills/partitioning-assets#dynamic-partitions) |  ✅  |      ✅       |       ➖        |        ✅         |        ➖        |
+| [Automations](/guides/automate)                                                                     |  ✅  |      ➖       | ✅ (Start/Stop) |        ➖         |        ➖        |
+| [Code locations](/guides/build/projects)                                                            |  ✅  |      ❌       |  ✅ (Redeploy)  |        ❌         |        ➖        |
+| [Deployments](/deployment)                                                                          |  ✅  |      ❌       |       ❌        |        ❌         |        ✅        |
+| [Alert policies](/guides/observe/alerts)                                                            |  ✅  |      ✅       |       ✅        |        ✅         |        ➖        |
+| [Dagster+ Issues](/guides/labs/issues)                                                              |  ✅  |      ✅       |       ✅        | ✅ (Close/Cancel) |        ➖        |
+| [Custom metrics](/guides/observe/insights/custom-metrics)                                           |  ✅  |      ✅       |       ✅        |        ✅         |        ➖        |
