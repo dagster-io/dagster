@@ -185,7 +185,8 @@ export const RunTimeline = (props: Props) => {
       <Box
         padding={{left: 24}}
         flex={{direction: 'column', justifyContent: 'center'}}
-        style={{fontSize: '16px', flex: `0 0 ${DATE_TIME_HEIGHT}px`}}
+        // height too: inside a non-flex parent (the Overview timeline's scroller) flex is ignored.
+        style={{fontSize: '16px', flex: `0 0 ${DATE_TIME_HEIGHT}px`, height: DATE_TIME_HEIGHT}}
         border="top-and-bottom"
       >
         Runs
