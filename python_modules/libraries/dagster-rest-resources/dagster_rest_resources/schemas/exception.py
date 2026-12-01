@@ -33,6 +33,7 @@ _TYPENAME_ERRORS: Mapping[str, type[DagsterPlusGraphqlError]] = {
     "AutoMaterializeAssetEvaluationNeedsMigrationError": DagsterPlusClientError,
     "BackfillNotFoundError": DagsterPlusClientError,
     "ConflictingExecutionParamsError": DagsterPlusClientError,
+    "CustomMetricError": DagsterPlusClientError,
     "DeleteFinalDeploymentError": DagsterPlusClientError,
     "DeploymentNotFoundError": DagsterPlusClientError,
     "DuplicateDeploymentError": DagsterPlusClientError,

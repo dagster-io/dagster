@@ -12,10 +12,12 @@ if TYPE_CHECKING:
     from .add_or_update_code_location import AddOrUpdateCodeLocation
     from .base_model import UnsetType
     from .cancel_backfill import CancelBackfill
+    from .create_custom_metric import CreateCustomMetric
     from .create_issue import CreateIssue
     from .create_or_update_alert_policy import CreateOrUpdateAlertPolicy
     from .delete_alert_policy import DeleteAlertPolicy
     from .delete_code_location import DeleteCodeLocation
+    from .delete_custom_metric import DeleteCustomMetric
     from .delete_deployment import DeleteDeployment
     from .delete_dynamic_partitions import DeleteDynamicPartitions
     from .enums import (
@@ -45,6 +47,7 @@ if TYPE_CHECKING:
     from .get_backfill_status import GetBackfillStatus
     from .get_captured_logs import GetCapturedLogs
     from .get_captured_logs_metadata import GetCapturedLogsMetadata
+    from .get_custom_metrics_limits import GetCustomMetricsLimits
     from .get_deployment import GetDeployment
     from .get_deployment_metrics import GetDeploymentMetrics
     from .get_deployment_settings import GetDeploymentSettings
@@ -65,6 +68,8 @@ if TYPE_CHECKING:
         AssetKeyInput,
         AssetReportingMetricsFilter,
         AssetSelectionReportingMetricsFilter,
+        CustomMetricInput,
+        CustomMetricUpdateInput,
         DeploymentReportingMetricsFilter,
         DeploymentSettingsInput,
         ExecutionParams,
@@ -93,6 +98,7 @@ if TYPE_CHECKING:
     from .list_asset_records import ListAssetRecords
     from .list_branch_deployments import ListBranchDeployments
     from .list_code_locations import ListCodeLocations
+    from .list_custom_metrics import ListCustomMetrics
     from .list_deployment_metric_types import ListDeploymentMetricTypes
     from .list_deployments import ListDeployments
     from .list_issues import ListIssues
@@ -118,6 +124,7 @@ if TYPE_CHECKING:
     from .stop_schedule import StopSchedule
     from .stop_sensor import StopSensor
     from .terminate_run import TerminateRun
+    from .update_custom_metric import UpdateCustomMetric
     from .update_issue import UpdateIssue
     from .update_organization_settings import UpdateOrganizationSettings
 
@@ -2548,6 +2555,193 @@ class Client(BaseClient):
         )
         data = self.get_data(response)
         return GetCapturedLogsMetadata.model_validate(data)
+
+    def list_custom_metrics(self, **kwargs: Any) -> "ListCustomMetrics":
+        from .list_custom_metrics import ListCustomMetrics
+
+        query = gql("""
+            query ListCustomMetrics {
+              customMetrics {
+                ...CustomMetricFields
+              }
+            }
+
+            fragment CustomMetricFields on CustomMetric {
+              id
+              metadataKey
+              displayName
+              description
+              unitType
+              createTimestamp
+              updateTimestamp
+            }
+            """)
+        variables: dict[str, object] = {}
+        response = self.execute(
+            query=query,
+            operation_name="ListCustomMetrics",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return ListCustomMetrics.model_validate(data)
+
+    def get_custom_metrics_limits(self, **kwargs: Any) -> "GetCustomMetricsLimits":
+        from .get_custom_metrics_limits import GetCustomMetricsLimits
+
+        query = gql("""
+            query GetCustomMetricsLimits {
+              customMetricsLimits {
+                maxCustomMetrics
+                currentCount
+                remaining
+              }
+            }
+            """)
+        variables: dict[str, object] = {}
+        response = self.execute(
+            query=query,
+            operation_name="GetCustomMetricsLimits",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return GetCustomMetricsLimits.model_validate(data)
+
+    def create_custom_metric(
+        self, custom_metric_input: "CustomMetricInput", **kwargs: Any
+    ) -> "CreateCustomMetric":
+        from .create_custom_metric import CreateCustomMetric
+
+        query = gql("""
+            mutation CreateCustomMetric($customMetricInput: CustomMetricInput!) {
+              createCustomMetric(customMetricInput: $customMetricInput) {
+                __typename
+                ... on CreateCustomMetricSuccess {
+                  customMetric {
+                    ...CustomMetricFields
+                  }
+                }
+                ... on CustomMetricError {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+
+            fragment CustomMetricFields on CustomMetric {
+              id
+              metadataKey
+              displayName
+              description
+              unitType
+              createTimestamp
+              updateTimestamp
+            }
+            """)
+        variables: dict[str, object] = {"customMetricInput": custom_metric_input}
+        response = self.execute(
+            query=query,
+            operation_name="CreateCustomMetric",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return CreateCustomMetric.model_validate(data)
+
+    def update_custom_metric(
+        self,
+        custom_metric_id: str,
+        custom_metric_update_input: "CustomMetricUpdateInput",
+        **kwargs: Any
+    ) -> "UpdateCustomMetric":
+        from .update_custom_metric import UpdateCustomMetric
+
+        query = gql("""
+            mutation UpdateCustomMetric($customMetricId: String!, $customMetricUpdateInput: CustomMetricUpdateInput!) {
+              updateCustomMetric(
+                customMetricId: $customMetricId
+                customMetricUpdateInput: $customMetricUpdateInput
+              ) {
+                __typename
+                ... on UpdateCustomMetricSuccess {
+                  customMetric {
+                    ...CustomMetricFields
+                  }
+                }
+                ... on CustomMetricError {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+
+            fragment CustomMetricFields on CustomMetric {
+              id
+              metadataKey
+              displayName
+              description
+              unitType
+              createTimestamp
+              updateTimestamp
+            }
+            """)
+        variables: dict[str, object] = {
+            "customMetricId": custom_metric_id,
+            "customMetricUpdateInput": custom_metric_update_input,
+        }
+        response = self.execute(
+            query=query,
+            operation_name="UpdateCustomMetric",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return UpdateCustomMetric.model_validate(data)
+
+    def delete_custom_metric(
+        self, custom_metric_id: str, **kwargs: Any
+    ) -> "DeleteCustomMetric":
+        from .delete_custom_metric import DeleteCustomMetric
+
+        query = gql("""
+            mutation DeleteCustomMetric($customMetricId: String!) {
+              deleteCustomMetric(customMetricId: $customMetricId) {
+                __typename
+                ... on DeleteCustomMetricSuccess {
+                  customMetricId
+                }
+                ... on CustomMetricError {
+                  message
+                }
+                ... on UnauthorizedError {
+                  message
+                }
+                ... on PythonError {
+                  message
+                }
+              }
+            }
+            """)
+        variables: dict[str, object] = {"customMetricId": custom_metric_id}
+        response = self.execute(
+            query=query,
+            operation_name="DeleteCustomMetric",
+            variables=variables,
+            **kwargs
+        )
+        data = self.get_data(response)
+        return DeleteCustomMetric.model_validate(data)
 
     def list_deployments(self, **kwargs: Any) -> "ListDeployments":
         from .list_deployments import ListDeployments

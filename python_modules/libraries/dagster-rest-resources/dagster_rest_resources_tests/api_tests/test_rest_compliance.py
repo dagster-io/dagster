@@ -13,6 +13,7 @@ from dagster_rest_resources.api.asset import DgApiAssetApi
 from dagster_rest_resources.api.asset_check import DgApiAssetCheckApi
 from dagster_rest_resources.api.code_location import DgApiCodeLocationApi
 from dagster_rest_resources.api.compute_log import DgApiComputeLogApi
+from dagster_rest_resources.api.custom_metric import DgApiCustomMetricApi
 from dagster_rest_resources.api.deployment import DgApiDeploymentApi
 from dagster_rest_resources.api.issue import DgApiIssueApi
 from dagster_rest_resources.api.job import DgApiJobApi
@@ -35,6 +36,7 @@ ALL_API_CLASSES = [
     DgApiAssetApi,
     DgApiCodeLocationApi,
     DgApiComputeLogApi,
+    DgApiCustomMetricApi,
     DgApiDeploymentApi,
     DgApiIssueApi,
     DgApiJobApi,

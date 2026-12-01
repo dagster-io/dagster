@@ -12,6 +12,7 @@ from dagster_rest_resources.__generated__.enums import (
     PartitionDefinitionType as DgApiPartitionDefinitionType,  # noqa: F401
     PartitionRangeStatus as DgApiPartitionRangeStatus,  # noqa: F401
     PullRequestStatus as DgApiPullRequestStatus,  # noqa: F401
+    ReportingUnitType as DgApiReportingUnitType,  # noqa: F401
     RunStatus as DgApiRunStatus,  # noqa: F401
     SensorType as DgApiSensorType,  # noqa: F401
 )
