@@ -249,3 +249,32 @@ def test_engine_error(instance: DagsterInstance, tempdir: str):
                 },
                 instance=instance,
             )
+
+
+def test_engine_error_with_independent_branch(instance: DagsterInstance, tempdir: str):
+    errors = []
+
+    def _run():
+        try:
+            execute_job(
+                ReconstructableJob.for_file(REPO_FILE, "engine_error_independent_branch"),
+                run_config={
+                    "resources": {"io_manager": {"config": {"base_dir": tempdir}}},
+                    "execution": {"config": {"config_source": {"task_always_eager": True}}},
+                },
+                instance=instance,
+            )
+        except Exception as e:
+            errors.append(e)
+
+    with mock.patch(
+        "dagster._core.execution.context.system.PlanData.raise_on_error",
+        return_value=True,
+    ):
+        thread = Thread(target=_run, daemon=True)
+        thread.start()
+        thread.join(timeout=60)
+
+    assert not thread.is_alive()
+    assert len(errors) == 1
+    assert isinstance(errors[0], DagsterSubprocessError)

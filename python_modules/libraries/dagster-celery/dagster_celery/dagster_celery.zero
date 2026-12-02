@@ -1,0 +1,14 @@
+python_modules/libraries/dagster-celery/dagster_celery in dagster-io/dagster
+
+What must hold:
+
+1. After a step task ends in a worker error that is not a revocation, no new step is sent, and the loop ends
+   within bounded time with an error naming that step. This holds even when other independent steps are still
+   waiting to be sent, and the loop never spins without pausing.
+
+What we assume:
+
+2. Every task that was sent eventually reports a result as ready: either the step's events, a revocation, or
+   an error. Nothing in the executor bounds how long it waits.
+3. The step worker writes step events to the instance itself. The executor uses the returned copy of those
+   events only to advance its own step state.
