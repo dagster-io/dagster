@@ -880,6 +880,9 @@ class Client:
                             all_tasks_running = False
                         else:
                             self._raise_failed_task(task, container_name, logger)
+                    else:
+                        # ECS can list tasks that are still starting with desiredStatus=RUNNING.
+                        all_tasks_running = False
 
                 if all_tasks_running:
                     if service_registry_arn and self.uses_cross_account_service_discovery:

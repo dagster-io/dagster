@@ -326,6 +326,7 @@ def test_create_service_same_account_handle_still_reads_registry_from_ecs(same_a
         stubber.assert_no_pending_responses()
 
 
+@pytest.mark.parametrize("initial_status", [None, "PENDING", "PROVISIONING"])
 @pytest.mark.parametrize(
     ("client_fixture", "expected_registrations"),
     [
@@ -334,7 +335,7 @@ def test_create_service_same_account_handle_still_reads_registry_from_ecs(same_a
     ],
 )
 def test_check_service_has_running_tasks_registration(
-    request, client_fixture, expected_registrations
+    request, client_fixture, expected_registrations, initial_status
 ):
     """Initial registration: once every task is running, a cross-account client registers each
     task's private IP with Cloud Map, which is what ECS would have done natively.
@@ -343,6 +344,7 @@ def test_check_service_has_running_tasks_registration(
     client.timeout = 60
     with (
         mock.patch("dagster_cloud.workspace.ecs.client.time") as mock_time,
+        mock.patch("dagster_cloud.workspace.ecs.client.asyncio.sleep", new_callable=mock.AsyncMock),
         Stubber(client.ecs) as stubber,
         _patch_cloud_map(client) as cloud_map,
     ):
@@ -352,6 +354,13 @@ def test_check_service_has_running_tasks_registration(
             service_response={"services": [{"desiredCount": 1, "runningCount": 1}]},
         )
         stubber.add_response(method="list_tasks", service_response={"taskArns": [_task_arn("t1")]})
+        if initial_status is not None:
+            stubber.add_response(
+                method="describe_tasks",
+                service_response={
+                    "tasks": [_fake_task("t1", last_status=initial_status, attachments=[])]
+                },
+            )
         stubber.add_response(
             method="describe_tasks", service_response={"tasks": [_fake_task("t1")]}
         )
@@ -363,6 +372,7 @@ def test_check_service_has_running_tasks_registration(
                 "my_service", "my_container", service_registry_arn=SD_SERVICE_ARN
             )
         )
+        stubber.assert_no_pending_responses()
 
     assert result == [_task_arn("t1")]
     assert cloud_map.register.call_count == expected_registrations
