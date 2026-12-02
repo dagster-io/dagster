@@ -6180,14 +6180,19 @@ class TestEventLogStorage:
         assert storage.get_concurrency_info("foo").slot_count == 0
 
     def test_claim_concurrency_slot_atomic_under_race(self, storage: EventLogStorage):
+        import threading
         from concurrent.futures import ThreadPoolExecutor
 
         if not storage.supports_global_concurrency_limits:
             pytest.skip("storage does not support global op concurrency")
 
         storage.set_concurrency_slots("race_pool", 1)
+        barrier = threading.Barrier(4)
 
         def claim(idx: int):
+            barrier.wait(timeout=5)
+            if hasattr(storage, "_claim_concurrency_slot"):
+                return storage._claim_concurrency_slot("race_pool", f"run-{idx}", f"step-{idx}")
             return storage.claim_concurrency_slot(
                 "race_pool", f"run-{idx}", f"step-{idx}"
             ).slot_status
