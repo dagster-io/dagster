@@ -55,3 +55,19 @@ def test_from_env_flag_form_and_repeat_validation() -> None:
     for bad in ["[REPEAT=3 times]", "[REPEAT=abc]", "[REPEAT=0]", "[REPEAT=-1]"]:
         with pytest.raises(ValueError, match="REPEAT must be a positive integer"):
             BuildConfig.from_env({"BUILDKITE_MESSAGE": bad})
+
+
+@pytest.mark.parametrize(
+    ("message", "no_skip", "runs_all_tests"),
+    [
+        ("wip", False, False),
+        ("wip [NO_SKIP]", True, True),
+        ("wip [NO_SKIP_TESTS]", False, True),
+    ],
+)
+def test_no_skip_tests_runs_all_tests_without_no_skip(
+    message: str, no_skip: bool, runs_all_tests: bool
+) -> None:
+    config = BuildConfig.from_env({"BUILDKITE_MESSAGE": message})
+    assert config.no_skip is no_skip
+    assert config.runs_all_tests is runs_all_tests

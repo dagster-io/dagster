@@ -2,6 +2,7 @@
 import contextlib
 import os
 import shutil
+import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -22,6 +23,8 @@ def copy_directories(
 ) -> Iterator[None]:
     check.invariant(os.path.exists(cwd), "Image directory does not exist")
     build_cache_dir = os.path.join(cwd, destination)
+    # A killed build leaves its build dir behind.
+    shutil.rmtree(build_cache_dir, ignore_errors=True)
 
     try:
         os.mkdir(build_cache_dir)
@@ -48,6 +51,59 @@ def copy_directories(
 
     finally:
         shutil.rmtree(build_cache_dir)
+
+
+@contextlib.contextmanager
+def copy_tracked_files(
+    paths: list[str],
+    cwd: str,
+    destination: str = "build_cache",
+    oss_root: Path | None = None,
+) -> Iterator[None]:
+    """Copy the git-tracked files under `paths` into `cwd/destination`, keeping their layout.
+
+    - Copying only tracked files leaves out local build output such as `node_modules` and `.venv`.
+    - Tracked files deleted from the working tree are skipped.
+    - `paths` are relative to `oss_root`, which defaults to the OSS root containing `cwd`.
+    """
+    check.invariant(os.path.exists(cwd), "Image directory does not exist")
+    oss_root = oss_root or discover_oss_root(Path(cwd))
+    build_dir = Path(cwd) / destination
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", *paths], cwd=oss_root, text=True
+    ).split("\0")
+    files = [f for f in tracked if f and (oss_root / f).is_file()]
+    check.invariant(files, f"No tracked files under {paths} to copy to image build")
+
+    # A killed build leaves its build dir behind.
+    shutil.rmtree(build_dir, ignore_errors=True)
+    build_dir.mkdir()
+    try:
+        print(f"Copying {len(files)} tracked files to build dir {build_dir}...")
+        for f in files:
+            (build_dir / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(oss_root / f, build_dir / f)
+        yield
+    finally:
+        shutil.rmtree(build_dir)
+
+
+@contextlib.contextmanager
+def buildkite_test_cm(cwd: str, oss_root: Path | None = None) -> Iterator[None]:
+    # The image's Python dependency snapshot is built by running
+    # install_dev_python_modules.py against this checkout, so it needs the script and every
+    # package it installs, plus the packages their `tool.uv.sources` paths point at.
+    with copy_tracked_files(
+        [
+            "scripts/install_dev_python_modules.py",
+            "python_modules",
+            "integration_tests/python_modules/dagster-k8s-test-infra",
+            "helm/dagster/schema",
+        ],
+        cwd,
+        oss_root=oss_root,
+    ):
+        yield
 
 
 @contextlib.contextmanager
@@ -202,6 +258,7 @@ CUSTOM_BUILD_CONTEXTMANAGERS: dict[str, Callable] = {
     "user-code-example-editable": user_code_example_editable_cm,
     "dagster-k8s-editable": dagster_k8s_editable_cm,
     "dagster-celery-k8s-editable": dagster_celery_k8s_editable_cm,
+    "buildkite-test": buildkite_test_cm,
 }
 
 

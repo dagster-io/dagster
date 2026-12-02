@@ -90,8 +90,8 @@ def get_python_package_step_skip_reason(
     if name is None:
         name = Path(directory).name
 
-    if ctx.config.no_skip:
-        logging.info(f"Building {name} because NO_SKIP set")
+    if ctx.config.runs_all_tests:
+        logging.info(f"Building {name} because NO_SKIP or NO_SKIP_TESTS set")
         return None
     if force_run_fn and force_run_fn(ctx):
         return None
@@ -598,7 +598,7 @@ def _tox_env_to_label_suffix(tox_env: str) -> str:
 def get_general_python_step_skip_reason(
     ctx: BuildkiteContext, other_paths: Sequence[str] | None = None
 ) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     elif not ctx.is_feature_branch:
         return None

@@ -62,8 +62,12 @@ RUN apt-get update -yqq \
 
 # Install Java (required by pyspark) - Java 17 for compatibility with both Spark 3 and 4
 COPY --from=amazoncorretto:17 /usr/lib/jvm/java-17-amazon-corretto /opt/java/openjdk
+# Corretto's lib/security/cacerts is a symlink to this Amazon Linux path, which Debian
+# lacks; without it Java trusts no certificates and HTTPS downloads (e.g. Spark --packages) fail.
+COPY --from=amazoncorretto:17 /etc/pki/ca-trust/extracted/java/cacerts /etc/pki/java/cacerts
 ENV JAVA_HOME /opt/java/openjdk
-RUN update-alternatives --install /usr/bin/java java /opt/java/openjdk/bin/java 1
+RUN update-alternatives --install /usr/bin/java java /opt/java/openjdk/bin/java 1 \
+    && /opt/java/openjdk/bin/keytool -list -cacerts -storepass changeit > /dev/null
 
 # Install various packages used in running/installing/testing Dagster:
 # - git/just (cloning dagster, running checks)
@@ -180,10 +184,12 @@ RUN apt-get remove -yqq \
 FROM system_base AS snapshot_builder
 
 # Build a requirements file with all non-Dagster packages that are dependencies of a Dagster
-# package.
-RUN git clone --depth 1 https://github.com/dagster-io/dagster.git
+# package. build_cache holds the dev-install script and the packages it installs, copied from
+# the checkout that builds this image (see `buildkite_test_cm` in image_defs.py), so the
+# snapshot matches that checkout's dependency specs.
+COPY build_cache /dagster
 
-WORKDIR dagster
+WORKDIR /dagster
 
 ENV VIRTUAL_ENV=/usr/local
 ENV UV_HTTP_TIMEOUT=300
