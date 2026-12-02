@@ -7,12 +7,14 @@ from unittest import mock
 
 import pytest
 from dagster import DagsterInstance, DagsterRunStatus, file_relative_path, instance_for_test
-from dagster._core.launcher import ResumeRunContext
+from dagster._core.launcher import ResumeRunContext, WorkerStatus
+from dagster._core.test_utils import create_run_for_test
 from dagster._core.workspace.context import WorkspaceProcessContext, WorkspaceRequestContext
 from dagster._core.workspace.load_target import PythonFileTarget
 from dagster._daemon import execute_run_monitoring_iteration
 from dagster_celery.defaults import broker_url
 from dagster_celery.config import TASK_RESUME_JOB_NAME
+from dagster_celery.tags import DAGSTER_CELERY_TASK_ID_TAG
 from dagster_shared import seven
 
 from dagster_celery_tests.repo_runner import crashy_job, exity_job, noop_job, sleepy_job
@@ -282,6 +284,33 @@ def test_resume_run_task_arguments(
     assert launch_task.call_args.kwargs["routing_key"] == TASK_RESUME_JOB_NAME
     task = launcher.celery.tasks[TASK_RESUME_JOB_NAME]
     inspect.signature(task.run).bind(*task_signature.args, **task_signature.kwargs)
+
+
+@pytest.mark.parametrize(
+    "run_status,expected_worker_status",
+    [
+        (DagsterRunStatus.STARTED, WorkerStatus.FAILED),
+        (DagsterRunStatus.SUCCESS, WorkerStatus.SUCCESS),
+    ],
+)
+def test_check_run_worker_health_task_succeeded(
+    instance: DagsterInstance,
+    run_status: DagsterRunStatus,
+    expected_worker_status: WorkerStatus,
+):
+    run = create_run_for_test(
+        instance,
+        job_name="noop_job",
+        status=run_status,
+        tags={DAGSTER_CELERY_TASK_ID_TAG: "some-task-id"},
+    )
+
+    launcher = instance.run_launcher
+    with mock.patch.object(launcher.celery, "AsyncResult") as async_result:
+        async_result.return_value.state = "SUCCESS"
+        result = launcher.check_run_worker_health(run)
+
+    assert result.status == expected_worker_status
 
 
 def _message_exists(event_records, message_text):
