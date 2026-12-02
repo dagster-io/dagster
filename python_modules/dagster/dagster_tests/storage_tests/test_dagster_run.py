@@ -159,6 +159,17 @@ def test_runs_filter_supports_nonempty_run_ids():
             {},
             None,
         ),
+        # Case 5: unpartitioned entity in a partitioned run - stored subset is ignored
+        (
+            "unpartitioned_entity_stored_subset",
+            None,
+            {
+                "partitions_subset": HourlyPartitionsDefinition(start_date="2024-01-01-00:00")
+                .subset_with_partition_keys(["2024-01-01-00:00", "2024-01-01-02:00"])
+                .to_serializable_subset()
+            },
+            None,
+        ),
     ],
 )
 def test_get_resolved_partitions_subset(test_case, partitions_def, run_kwargs, expected_keys):
