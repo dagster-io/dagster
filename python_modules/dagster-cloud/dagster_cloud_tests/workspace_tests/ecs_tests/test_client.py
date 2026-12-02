@@ -395,7 +395,8 @@ def test_check_service_has_running_task__success():
                     service_response={
                         "tasks": [
                             {
-                                "taskDefinitionArn": "arn:aws:ecs:us-east-1:012345678910:task-definition/my_service:x.y.z"
+                                "lastStatus": "RUNNING",
+                                "taskDefinitionArn": "arn:aws:ecs:us-east-1:012345678910:task-definition/my_service:x.y.z",
                             }
                         ]
                     },
