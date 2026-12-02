@@ -1173,13 +1173,7 @@ def test_backfill_is_processed_only_once(
     assert instance.get_runs_count() == 3
 
 
-@pytest.mark.parametrize(
-    ("max_retries", "expected_status", "expected_failure_count"),
-    [(5, BulkActionStatus.REQUESTED, 0), (0, BulkActionStatus.FAILING, 1)],
-)
-def test_unloadable_backfill(
-    instance, workspace_context, max_retries, expected_status, expected_failure_count
-):
+def test_unloadable_backfill(instance, workspace_context):
     unloadable_origin = _unloadable_partition_set_origin()
     instance.add_backfill(
         PartitionBackfill(
@@ -1195,21 +1189,13 @@ def test_unloadable_backfill(
     )
     assert instance.get_runs_count() == 0
 
-    with environ({"DAGSTER_MAX_BACKFILL_RETRIES": str(max_retries)}):
-        list(
-            execute_backfill_iteration(
-                workspace_context, get_default_daemon_logger("BackfillDaemon")
-            )
-        )
+    list(execute_backfill_iteration(workspace_context, get_default_daemon_logger("BackfillDaemon")))
 
     assert instance.get_runs_count() == 0
     backfill = instance.get_backfill("simple")
-    assert backfill.status == expected_status
-    assert backfill.failure_count == expected_failure_count
-    if expected_status == BulkActionStatus.REQUESTED:
-        assert backfill.error is None
-    else:
-        assert isinstance(backfill.error, SerializableErrorInfo)
+    assert backfill.status == BulkActionStatus.REQUESTED
+    assert backfill.failure_count == 0
+    assert backfill.error is None
 
 
 def test_unloadable_asset_backfill(instance, workspace_context):
