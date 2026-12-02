@@ -33,6 +33,7 @@ from dagster_dbt.asset_utils import (
     DAGSTER_DBT_PROJECT_METADATA_KEY,
     DAGSTER_DBT_TRANSLATOR_METADATA_KEY,
     DAGSTER_DBT_UNIQUE_ID_METADATA_KEY,
+    code_version_with_dependencies,
     default_asset_check_fn,
     default_asset_key_fn,
     default_auto_materialize_policy_fn,
@@ -70,6 +71,10 @@ class DagsterDbtTranslatorSettings(Resolvable):
         enable_dbt_views_as_virtual_assets (bool): Whether to treat dbt models with
             ``materialized: view`` as virtual assets. When enabled, view models will have
             ``is_virtual=True`` and ``"view"`` added to their kinds. Defaults to False.
+        enable_code_version_dependency_tracking (bool): Whether to include the code of
+            upstream ephemeral models and macros in each asset's code version. Defaults to False.
+            Enabling this can trigger rematerialization of existing assets when automation
+            reacts to code version changes.
     """
 
     enable_asset_checks: bool = True
@@ -79,6 +84,7 @@ class DagsterDbtTranslatorSettings(Resolvable):
     enable_source_tests_as_checks: bool = False
     enable_source_metadata: bool = True
     enable_dbt_views_as_virtual_assets: bool = False
+    enable_code_version_dependency_tracking: bool = False
 
 
 class DagsterDbtTranslator:
@@ -253,6 +259,10 @@ class DagsterDbtTranslator:
         if is_virtual:
             kinds.add("view")
 
+        code_version = self.get_code_version(resource_props)
+        if code_version is not None and self.settings.enable_code_version_dependency_tracking:
+            code_version = code_version_with_dependencies(manifest, resource_props, code_version)
+
         spec = AssetSpec(
             key=self.get_asset_key(resource_props),
             deps=deps,
@@ -260,7 +270,7 @@ class DagsterDbtTranslator:
             metadata=self.get_metadata(resource_props),
             skippable=True,
             group_name=self.get_group_name(resource_props),
-            code_version=self.get_code_version(resource_props),
+            code_version=code_version,
             automation_condition=self.get_automation_condition(resource_props),
             owners=self.get_owners(owners_resource_props),
             tags=self.get_tags(resource_props),

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -845,6 +846,50 @@ def default_code_version_fn(dbt_resource_props: Mapping[str, Any]) -> str | None
         return hashlib.sha1(code.encode("utf-8")).hexdigest()
 
     return dbt_resource_props.get("checksum", {}).get("checksum")
+
+
+def code_version_with_dependencies(
+    manifest: Mapping[str, Any], dbt_resource_props: Mapping[str, Any], code_version: str
+) -> str:
+    """Include code dependencies that do not have Dagster assets of their own."""
+
+    def dependency_ids(resource: Mapping[str, Any]) -> list[str]:
+        depends_on = resource.get("depends_on", {})
+        return [*depends_on.get("nodes", []), *depends_on.get("macros", [])]
+
+    nodes = manifest["nodes"]
+    macros = manifest.get("macros", {})
+    pending = dependency_ids(dbt_resource_props)
+    seen: set[str] = set()
+    versions: dict[str, str] = {}
+    while pending:
+        unique_id = pending.pop()
+        if unique_id in seen:
+            continue
+        seen.add(unique_id)
+
+        if unique_id in macros:
+            resource = macros[unique_id]
+            macro_sql = resource.get("macro_sql")
+            version = hashlib.sha1(macro_sql.encode("utf-8")).hexdigest() if macro_sql else None
+        else:
+            resource = nodes.get(unique_id)
+            if (
+                resource is None
+                or resource.get("resource_type") != "model"
+                or resource.get("config", {}).get("materialized") != "ephemeral"
+            ):
+                continue
+            version = default_code_version_fn(resource)
+
+        if version is not None:
+            versions[unique_id] = version
+        pending.extend(dependency_ids(resource))
+
+    if not versions:
+        return code_version
+    data = json.dumps([code_version, sorted(versions.items())], separators=(",", ":"))
+    return hashlib.sha1(data.encode("utf-8")).hexdigest()
 
 
 ###################
