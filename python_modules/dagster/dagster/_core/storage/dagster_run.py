@@ -425,8 +425,10 @@ class DagsterRun(
         )
 
         # KeyRangesPartitionsSubset cannot be deserialized without access to the instance, so ignore it for now.
-        if self.partitions_subset is not None and not isinstance(
-            self.partitions_subset, KeyRangesPartitionsSubset
+        if (
+            partitions_def is not None
+            and self.partitions_subset is not None
+            and not isinstance(self.partitions_subset, KeyRangesPartitionsSubset)
         ):
             return self.partitions_subset
 
