@@ -1,10 +1,12 @@
 import {render, screen, waitFor} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import {
   IExecutionSession,
   IStorageData,
   MAX_SESSION_WRITE_ATTEMPTS,
   allStoredSessions,
+  applyChangesToSession,
   removeSession,
   useExecutionSessionStorage,
   writeLaunchpadSessionToStorage,
@@ -16,6 +18,7 @@ describe('ExecutionSessionStorage', () => {
     location: 'test-location',
   };
   const JOB_NAME = 'test-job';
+  const JOB_STORAGE_KEY = 'dagster.v2.-test-location-test-name-test-job';
 
   const TestComponent = (props: {initial?: Partial<IExecutionSession>}) => {
     const [data] = useExecutionSessionStorage(REPO_ADDRESS, JOB_NAME, props.initial);
@@ -246,6 +249,49 @@ describe('ExecutionSessionStorage', () => {
           ['ghi', 's10'],
           ['xyz', 's100'],
         ]);
+      });
+
+      it('Clears old sessions when saving through the hook encounters a quota error', async () => {
+        const SaveButton = () => {
+          const [data, setData] = useExecutionSessionStorage(REPO_ADDRESS, JOB_NAME);
+          return (
+            <button
+              onClick={() =>
+                setData(applyChangesToSession(data, data.current, {runConfigYaml: 'new session'}))
+              }
+            >
+              Save
+            </button>
+          );
+        };
+        render(<SaveButton />);
+
+        const setItem = Storage.prototype.setItem;
+        let remainingFailures = 2;
+        const spy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+          this: Storage,
+          key,
+          value,
+        ) {
+          if (key === JOB_STORAGE_KEY && remainingFailures-- > 0) {
+            throw new DOMException('Quota exceeded', 'QuotaExceededError');
+          }
+          setItem.call(this, key, value);
+        });
+        await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+        spy.mockRestore();
+
+        // The two oldest sessions were removed, and the new session was saved.
+        expect(allStoredSessions()).toEqual([
+          ['def', 's2'],
+          ['def', 's5'],
+          ['ghi', 's8'],
+          ['ghi', 's10'],
+          [JOB_STORAGE_KEY, expect.stringMatching(/^s\d+$/)],
+        ]);
+        expect(window.localStorage.getItem(JOB_STORAGE_KEY)).toContain(
+          '"runConfigYaml":"new session"',
+        );
       });
 
       it('Eventually gives up trying to write the session, avoiding an unexpected infinite loop', () => {
