@@ -93,10 +93,6 @@ export type WorkspaceSensorFragment = {
     selectorId: string;
     hasStartPermission: boolean;
     hasStopPermission: boolean;
-    typeSpecificData:
-      | {__typename: 'ScheduleData'}
-      | {__typename: 'SensorData'; lastCursor: string | null}
-      | null;
   };
 };
 
@@ -147,10 +143,6 @@ export type PartialWorkspaceRepositoryFragment = {
       selectorId: string;
       hasStartPermission: boolean;
       hasStopPermission: boolean;
-      typeSpecificData:
-        | {__typename: 'ScheduleData'}
-        | {__typename: 'SensorData'; lastCursor: string | null}
-        | null;
     };
   }>;
   partitionSets: Array<{
@@ -233,10 +225,6 @@ export type PartialWorkspaceLocationFragment = {
         selectorId: string;
         hasStartPermission: boolean;
         hasStopPermission: boolean;
-        typeSpecificData:
-          | {__typename: 'ScheduleData'}
-          | {__typename: 'SensorData'; lastCursor: string | null}
-          | null;
       };
     }>;
     partitionSets: Array<{
@@ -341,10 +329,6 @@ export type PartialWorkspaceLocationNodeFragment = {
               selectorId: string;
               hasStartPermission: boolean;
               hasStopPermission: boolean;
-              typeSpecificData:
-                | {__typename: 'ScheduleData'}
-                | {__typename: 'SensorData'; lastCursor: string | null}
-                | null;
             };
           }>;
           partitionSets: Array<{
@@ -623,10 +607,6 @@ export type WorkspaceLocationFragment = {
         selectorId: string;
         hasStartPermission: boolean;
         hasStopPermission: boolean;
-        typeSpecificData:
-          | {__typename: 'ScheduleData'}
-          | {__typename: 'SensorData'; lastCursor: string | null}
-          | null;
       };
     }>;
     partitionSets: Array<{
@@ -893,10 +873,6 @@ export type LocationWorkspaceQuery = {
                     selectorId: string;
                     hasStartPermission: boolean;
                     hasStopPermission: boolean;
-                    typeSpecificData:
-                      | {__typename: 'ScheduleData'}
-                      | {__typename: 'SensorData'; lastCursor: string | null}
-                      | null;
                   };
                 }>;
                 partitionSets: Array<{
@@ -1214,10 +1190,6 @@ export type WorkspaceLocationNodeFragment = {
               selectorId: string;
               hasStartPermission: boolean;
               hasStopPermission: boolean;
-              typeSpecificData:
-                | {__typename: 'ScheduleData'}
-                | {__typename: 'SensorData'; lastCursor: string | null}
-                | null;
             };
           }>;
           partitionSets: Array<{
@@ -1359,10 +1331,6 @@ export type WorkspaceRepositoryLocationFragment = {
         selectorId: string;
         hasStartPermission: boolean;
         hasStopPermission: boolean;
-        typeSpecificData:
-          | {__typename: 'ScheduleData'}
-          | {__typename: 'SensorData'; lastCursor: string | null}
-          | null;
       };
     }>;
     partitionSets: Array<{
@@ -1495,10 +1463,6 @@ export type WorkspaceRepositoryFragment = {
       selectorId: string;
       hasStartPermission: boolean;
       hasStopPermission: boolean;
-      typeSpecificData:
-        | {__typename: 'ScheduleData'}
-        | {__typename: 'SensorData'; lastCursor: string | null}
-        | null;
     };
   }>;
   partitionSets: Array<{
@@ -1578,7 +1542,7 @@ export type WorkspaceRepositoryFragment = {
   displayMetadata: Array<{__typename: 'RepositoryMetadata'; key: string; value: string}>;
 };
 
-export const LocationWorkspaceQueryVersion = 'f6ebba13d98a3cd7382c1c3a4d811207336ced9001882adfd3b66b0a50173a90';
+export const LocationWorkspaceQueryVersion = '44bf6a84cf24d7e0502a5082f489dbe5fa38ced4eba45031c726b1fb76600dfc';
 
 export const CodeLocationStatusQueryVersion = '5491629a2659feca3a6cf0cc976c6f59c8e78dff1193e07d7850ae4355698b04';
 

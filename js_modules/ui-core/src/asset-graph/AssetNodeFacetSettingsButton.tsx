@@ -147,7 +147,6 @@ const ExampleAutomationData: AssetAutomationFragment = {
         id: 'sensorstate',
         selectorId: 'sensor_selector_id',
         status: InstigationStatus.STOPPED,
-        typeSpecificData: {__typename: 'SensorData', lastCursor: null},
         hasStartPermission: true,
         hasStopPermission: true,
       },

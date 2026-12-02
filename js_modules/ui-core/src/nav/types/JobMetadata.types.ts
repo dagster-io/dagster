@@ -112,10 +112,6 @@ export type JobMetadataQuery = {
             status: Types.InstigationStatus;
             hasStartPermission: boolean;
             hasStopPermission: boolean;
-            typeSpecificData:
-              | {__typename: 'ScheduleData'}
-              | {__typename: 'SensorData'; lastCursor: string | null}
-              | null;
           };
         }>;
       }
@@ -191,10 +187,6 @@ export type JobMetadataFragment = {
       status: Types.InstigationStatus;
       hasStartPermission: boolean;
       hasStopPermission: boolean;
-      typeSpecificData:
-        | {__typename: 'ScheduleData'}
-        | {__typename: 'SensorData'; lastCursor: string | null}
-        | null;
     };
   }>;
 };
@@ -214,4 +206,4 @@ export type RunMetadataFragment = {
   }>;
 };
 
-export const JobMetadataQueryVersion = '7294517290dcfc244329beeedf7d7417d51839aee69ea8fd6fe5b3a4437f389a';
+export const JobMetadataQueryVersion = '7f709c3ae8f2044e4a74aaadee71c734b6d05a7de7e808853df59825e782b5f6';
