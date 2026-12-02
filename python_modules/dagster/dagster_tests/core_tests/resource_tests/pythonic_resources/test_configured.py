@@ -10,7 +10,7 @@ def test_config_mapping_return_resource_config_dict_noargs() -> None:
     class MyResource(dg.ConfigurableResource):
         resource_param: str
 
-    @dg.configured(MyResource)
+    @dg.configured(MyResource)  # ty: ignore[invalid-argument-type]
     def my_resource_noargs(_) -> dict[str, Any]:
         return {"resource_param": "foo"}
 
@@ -59,7 +59,7 @@ def test_config_mapping_return_resource_config_dict() -> None:
         simplified_param: str
 
     # New, fancy config mapping takes in a Pythonic config object but returns normal config dict
-    @dg.configured(MyResource)
+    @dg.configured(MyResource)  # ty: ignore[invalid-argument-type]
     def my_resource_simplified(config_in: MyResourceSimplifiedConfig) -> dict[str, Any]:
         return {"resource_param": config_in.simplified_param}
 
@@ -86,7 +86,7 @@ def test_config_mapping_return_resource_object() -> None:
         simplified_param: str
 
     # New, fancy config mapping takes in a Pythonic config object and returns a constructed resource
-    @dg.configured(MyResource)
+    @dg.configured(MyResource)  # ty: ignore[invalid-argument-type]
     def my_resource_simplified(config_in: MyResourceSimplifiedConfig) -> MyResource:
         return MyResource(resource_param=config_in.simplified_param)
 
@@ -111,7 +111,7 @@ def test_config_annotation_no_config_schema_err() -> None:
         match="Cannot provide config_schema to @configured function with Config-annotated param",
     ):
 
-        @dg.configured(MyResource, config_schema={"simplified_param": str})
+        @dg.configured(MyResource, config_schema={"simplified_param": str})  # ty: ignore[invalid-argument-type]
         def my_resource_simplified(config_in: MyResourceSimplifiedConfig): ...
 
 
@@ -128,7 +128,7 @@ def test_config_annotation_extra_param_err() -> None:
         match="@configured function should have exactly one parameter",
     ):
 
-        @dg.configured(MyResource)
+        @dg.configured(MyResource)  # ty: ignore[invalid-argument-type]
         def my_resource_simplified(config_in: MyResourceSimplifiedConfig, useless_param: str): ...
 
 

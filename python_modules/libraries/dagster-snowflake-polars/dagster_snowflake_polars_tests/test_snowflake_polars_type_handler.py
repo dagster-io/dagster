@@ -1,6 +1,6 @@
 import os
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
@@ -59,7 +59,7 @@ HAS_BUILDKITE_SNOWFLAKE_CREDS = bool(os.getenv("SNOWFLAKE_ACCOUNT")) and bool(
 RUN_BUILDKITE_SNOWFLAKE_TESTS = IS_BUILDKITE and HAS_BUILDKITE_SNOWFLAKE_CREDS
 
 
-SHARED_BUILDKITE_SNOWFLAKE_CONF: Mapping[str, Any] = {
+SHARED_BUILDKITE_SNOWFLAKE_CONF: dict[str, Any] = {
     "account": os.getenv("SNOWFLAKE_ACCOUNT", ""),
     "user": "BUILDKITE",
     "private_key": os.getenv("SNOWFLAKE_BUILDKITE_PRIVATE_KEY", ""),

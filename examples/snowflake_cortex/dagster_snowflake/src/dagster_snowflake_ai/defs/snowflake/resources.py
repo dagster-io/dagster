@@ -6,6 +6,7 @@ import os
 import re
 from collections.abc import Generator
 from contextlib import contextmanager
+from typing import Any
 
 import dagster as dg
 from cryptography.hazmat.primitives import serialization
@@ -87,7 +88,7 @@ class SnowflakeConfig(dg.ConfigurableResource):
 
     def make_resource(self) -> SnowflakeResource:
         """Create SnowflakeResource. Uses private_key if provided, otherwise password."""
-        resource_kwargs = {
+        resource_kwargs: dict[str, Any] = {
             "account": self.account,
             "user": self.user,
             "database": self.database,
