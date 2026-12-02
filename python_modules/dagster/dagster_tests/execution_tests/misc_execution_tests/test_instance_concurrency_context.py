@@ -227,6 +227,29 @@ def test_zero_concurrency_key(concurrency_instance_op_granularity):
         assert not context.claim("foo", "b")
 
 
+@mock.patch("dagster._core.execution.plan.instance_concurrency_context.INITIAL_INTERVAL_VALUE", 0.1)
+@mock.patch("dagster._core.execution.plan.instance_concurrency_context.STEP_UP_BASE", 1)
+def test_removed_limit_frees_pending_step(concurrency_instance_op_granularity):
+    run = concurrency_instance_op_granularity.create_run_for_job(
+        define_foo_job(), run_id=make_new_run_id()
+    )
+    storage = concurrency_instance_op_granularity.event_log_storage
+    storage.set_concurrency_slots("foo", 0)
+
+    with InstanceConcurrencyContext(concurrency_instance_op_granularity, run) as context:
+        assert not context.claim("foo", "a")
+        assert storage.get_concurrency_info("foo").pending_step_count == 1
+
+        storage.delete_concurrency_limit("foo")
+        time.sleep(0.1)
+
+        assert context.claim("foo", "a")
+        assert not context.has_pending_claims()
+        context.free_step("a")
+
+    assert storage.get_concurrency_info("foo").pending_step_count == 0
+
+
 def test_changing_default_concurrency_key():
     with tempfile.TemporaryDirectory() as temp_dir:
         with dg.instance_for_test(
