@@ -25,7 +25,7 @@ from dagster._core.definitions.selector import (
     PartitionsByAssetSelector,
     PartitionsSelector,
 )
-from dagster._core.errors import DagsterUserCodeUnreachableError
+from dagster._core.errors import DagsterCodeLocationNotFoundError, DagsterUserCodeUnreachableError
 from dagster._core.events import DagsterEventType
 from dagster._core.execution.asset_backfill import (
     AssetBackfillData,
@@ -1193,13 +1193,9 @@ def test_unloadable_backfill(instance, workspace_context):
 
     assert instance.get_runs_count() == 0
     backfill = instance.get_backfill("simple")
-    assert backfill.status == BulkActionStatus.FAILING
-    assert isinstance(backfill.error, SerializableErrorInfo)
-
-    # one more iteration to ensure the launched runs are canceled, then the backfill is marked failed
-    list(execute_backfill_iteration(workspace_context, get_default_daemon_logger("BackfillDaemon")))
-    backfill = instance.get_backfill("simple")
-    assert backfill.status == BulkActionStatus.FAILED
+    assert backfill.status == BulkActionStatus.REQUESTED
+    assert backfill.failure_count == 0
+    assert backfill.error is None
 
 
 def test_unloadable_asset_backfill(instance, workspace_context):
@@ -1518,12 +1514,16 @@ def test_job_backfill_code_server_unreachable_retry(
     assert updated_backfill.failure_count == 0
 
 
+@pytest.mark.parametrize(
+    "outage_error", [DagsterUserCodeUnreachableError, DagsterCodeLocationNotFoundError]
+)
 def test_job_backfill_does_not_relaunch_existing_runs_on_retry(
     instance: DagsterInstance,
     workspace_context: WorkspaceProcessContext,
     remote_repo: RemoteRepository,
+    outage_error: type[Exception],
 ):
-    """A transient DagsterUserCodeUnreachableError partway through a chunk submission must
+    """A transient code location outage partway through a chunk submission must
     pause the backfill (stay REQUESTED, no failure_count increment) and the next daemon
     iteration must resume by submitting only the partitions that don't already have a run.
 
@@ -1553,7 +1553,7 @@ def test_job_backfill_does_not_relaunch_existing_runs_on_retry(
         nonlocal create_calls
         create_calls += 1
         if create_calls == 2:
-            raise DagsterUserCodeUnreachableError("Code server unreachable mid-chunk")
+            raise outage_error("Code server unreachable mid-chunk")
         return create_backfill_run(*args, **kwargs)
 
     with mock.patch(
