@@ -10,6 +10,7 @@ import {useBlockTraceOnQueryResult} from '../performance/TraceContext';
 
 export * from '@apollo/client';
 export * from '@apollo/client/link/error';
+export {getOperationName} from '@apollo/client/utilities';
 
 interface ExtendedQueryOptions<
   TData = any,
