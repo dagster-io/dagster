@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from dagster import (
     AssetKey,
+    AssetSelection,
     AutoMaterializePolicy,
     AutomationCondition,
     BackfillPolicy,
@@ -1220,6 +1221,46 @@ def test_dbt_with_unit_tests(test_dbt_unit_tests_manifest: dict[str, Any], selec
 
 
 @pytest.mark.dbt2
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.8.0"),
+    reason="dbt unit test support is only available in `dbt-core>=1.8.0`",
+)
+@pytest.mark.parametrize(
+    "selection",
+    # the subset leaves out `orders`, and builds the upstream seeds and views `customers` reads
+    [None, AssetSelection.assets("customers").upstream()],
+    ids=["full", "subset"],
+)
+def test_dbt_exclude_unit_tests(
+    test_dbt_unit_tests_manifest: dict[str, Any], selection: AssetSelection | None
+) -> None:
+    # Regression test for https://github.com/dagster-io/dagster/issues/34080 - dbt unit tests are
+    # not asset checks, so the definition's exclude is the way to keep them out of a run. It held
+    # for a full run but was dropped from the subsetted selection, so the unit test on `customers`
+    # ran on every subsetted launch anyway.
+    unit_tests_run: list[str] = []
+
+    @dbt_assets(manifest=test_dbt_unit_tests_manifest, exclude="resource_type:unit_test")
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        dbt_cli_invocation = dbt.cli(["build"], context=context)
+        yield from dbt_cli_invocation.stream()
+
+        run_results = dbt_cli_invocation.get_artifact("run_results.json")
+        unit_tests_run.extend(
+            result["unique_id"]
+            for result in run_results["results"]
+            if result["unique_id"].startswith("unit_test.")
+        )
+
+    result = materialize(
+        [my_dbt_assets],
+        resources={"dbt": DbtCliResource(project_dir=os.fspath(test_dbt_unit_tests_path))},
+        selection=selection,
+    )
+    assert result.success
+    assert unit_tests_run == []
+
+
 @pytest.mark.skipif(
     DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.11.0"),
     reason="dbt udf support is only available in `dbt-core>=1.11.0`",
