@@ -128,3 +128,52 @@ def test_render_vars_asset_key(dbt_path: Path) -> None:
             },
         )
         assert defs.resolve_asset_graph().get_all_asset_keys() == JAFFLE_SHOP_KEYS_WITH_PREFIX
+
+
+def test_translation_preserves_meta_dagster_asset_key() -> None:
+    """meta.dagster.asset_key on a dbt source/node is not overridden by translation key_prefix."""
+    from dagster_dbt import DagsterDbtTranslatorSettings
+
+    component = DbtProjectComponent(
+        project=Path("."),
+        translation=lambda spec, _props: spec.replace_attributes(
+            key=spec.key.with_prefix("translated_prefix"),
+            group_name="translated_group",
+        ),
+        translation_settings=DagsterDbtTranslatorSettings(enable_code_references=False),
+    )
+    translator = component.translator
+    manifest = {
+        "sources": {
+            "source.proj.raw.users": {
+                "unique_id": "source.proj.raw.users",
+                "resource_type": "source",
+                "source_name": "raw",
+                "name": "users",
+                "schema": "raw",
+                "config": {"meta": {"dagster": {"asset_key": ["your_source_asset"]}}},
+                "meta": {"dagster": {"asset_key": ["your_source_asset"]}},
+                "tags": [],
+            }
+        },
+        "nodes": {
+            "model.proj.stg_users": {
+                "unique_id": "model.proj.stg_users",
+                "resource_type": "model",
+                "name": "stg_users",
+                "schema": "staging",
+                "config": {},
+                "meta": {},
+                "tags": [],
+                "depends_on": {"nodes": ["source.proj.raw.users"]},
+            }
+        },
+    }
+
+    source_spec = translator.get_asset_spec(manifest, "source.proj.raw.users", None)
+    model_spec = translator.get_asset_spec(manifest, "model.proj.stg_users", None)
+
+    assert source_spec.key == AssetKey(["your_source_asset"])
+    assert source_spec.group_name == "translated_group"
+    assert model_spec.key == AssetKey(["translated_prefix", "stg_users"])
+    assert [dep.asset_key for dep in model_spec.deps] == [AssetKey(["your_source_asset"])]
