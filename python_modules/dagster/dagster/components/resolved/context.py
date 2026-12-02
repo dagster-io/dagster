@@ -33,6 +33,15 @@ def _native_template(source: str) -> "NativeTemplate":
     return NativeTemplate(source)
 
 
+def _is_plain_string(val: Any) -> bool:
+    """Whether Jinja would render val as its own text.
+
+    Every Jinja delimiter starts with "{", and the lexer otherwise only rewrites line breaks. Str
+    subclasses, such as str Enum members, render as str(val) instead, so they go through Jinja.
+    """
+    return type(val) is str and "{" not in val and "\n" not in val and "\r" not in val
+
+
 @public
 @record
 class ResolutionContext:
@@ -163,7 +172,12 @@ class ResolutionContext:
         # defer for import performance
         from jinja2 import Undefined
         from jinja2.exceptions import UndefinedError
+        from jinja2.nativetypes import native_concat
 
+        if _is_plain_string(val):
+            # Jinja renders a plain string as its own text, which NativeTemplate then reads as a
+            # Python literal with native_concat. Skip compiling and rendering it.
+            return native_concat([val])
         if (
             isinstance(val, str)
             and val  # evaluating empty string returns None so skip to preserve empty string values
