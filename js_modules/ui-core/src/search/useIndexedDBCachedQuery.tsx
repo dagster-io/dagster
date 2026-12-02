@@ -34,7 +34,7 @@ class CacheManager<TQuery> {
   }
 
   async get(version: number | string): Promise<TQuery | undefined> {
-    if (this.current) {
+    if (this.current?.version === version) {
       return this.current.data;
     }
     if (!this.currentAwaitable) {
@@ -47,7 +47,7 @@ class CacheManager<TQuery> {
           const entry = await this.cache.get('cache');
           const value = entry?.value;
           if (value && version === value.version) {
-            this.current = value;
+            this.current ??= value;
             res(value.data);
           } else {
             res(undefined);
@@ -62,21 +62,24 @@ class CacheManager<TQuery> {
 
   async set(data: TQuery, version: number | string): Promise<void> {
     if (
-      this.current?.data === data ||
-      (stringified(this.current?.data) === stringified(data) && this.current?.version === version)
+      this.current?.version === version &&
+      (this.current.data === data || stringified(this.current.data) === stringified(data))
     ) {
       return;
     }
     if (!this.cache) {
       return;
     }
-    return this.cache.set('cache', {data, version});
+    this.current = {data, version};
+    return this.cache.set('cache', this.current);
   }
 
   async clear() {
     if (!this.cache) {
       return;
     }
+    this.current = undefined;
+    this.currentAwaitable = undefined;
     await this.cache.delete('cache');
   }
 }
@@ -393,7 +396,7 @@ export const __resetForJest = () => {
   });
 };
 
-const stringified = weakMapMemoize((data: any) => {
+export const stringified = weakMapMemoize((data: any) => {
   try {
     return JSON.stringify(data);
   } catch {

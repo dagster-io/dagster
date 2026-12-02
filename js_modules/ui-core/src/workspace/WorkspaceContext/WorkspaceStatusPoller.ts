@@ -7,7 +7,7 @@ import {
   CodeLocationStatusQueryVersion,
   LocationStatusEntryFragment,
 } from './types/WorkspaceQueries.types';
-import {getCachedData, useGetData} from '../../search/useIndexedDBCachedQuery';
+import {getCachedData, stringified, useGetData} from '../../search/useIndexedDBCachedQuery';
 
 const POLL_INTERVAL = 5000;
 
@@ -30,6 +30,7 @@ export class WorkspaceStatusPoller {
     }) => Promise<void>
   >;
   private interval: NodeJS.Timeout | undefined;
+  private atomJSON: string | undefined;
   private setCodeLocationStatusAtom: (status: CodeLocationStatusQuery) => void;
   constructor(args: {
     localCacheIdPrefix: string | undefined;
@@ -50,20 +51,27 @@ export class WorkspaceStatusPoller {
       key: this.key,
       version: CodeLocationStatusQueryVersion,
     });
-    if (cachedData) {
-      this.setCodeLocationStatusAtom(cachedData);
+    // If the server responded first, its data is newer.
+    if (!cachedData || this.atomJSON !== undefined) {
+      return;
     }
+    this.updateAtom(cachedData);
 
-    if (cachedData?.locationStatusesOrError.__typename === 'WorkspaceLocationStatusEntries') {
+    if (cachedData.locationStatusesOrError.__typename === 'WorkspaceLocationStatusEntries') {
       const statuses = Object.fromEntries(
         cachedData.locationStatusesOrError.entries.map((entry) => [entry.name, entry]),
       );
-      if (!Object.keys(this.statuses).length) {
-        this.statuses = statuses;
-        this.checkForChanges({}, statuses);
-      } else {
-        // We loaded data from the server before the cache data loaded so lets ignore the cached data
-      }
+      this.statuses = statuses;
+      this.checkForChanges({}, statuses);
+    }
+  }
+
+  private updateAtom(data: CodeLocationStatusQuery) {
+    // Same memoized JSON as the cache write's dedup check, so each response is serialized once.
+    const json = stringified(data);
+    if (json !== this.atomJSON) {
+      this.atomJSON = json;
+      this.setCodeLocationStatusAtom(data);
     }
   }
 
@@ -83,7 +91,7 @@ export class WorkspaceStatusPoller {
     if (error) {
       console.error('Error loading code location statuses from server', error);
     } else if (data) {
-      this.setCodeLocationStatusAtom(data);
+      this.updateAtom(data);
       if (data.locationStatusesOrError.__typename === 'WorkspaceLocationStatusEntries') {
         const nextStatuses = Object.fromEntries(
           data.locationStatusesOrError.entries.map((entry) => [entry.name, entry]),
