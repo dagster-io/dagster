@@ -30,7 +30,7 @@ curl --request POST \
         "asset_key": "{ASSET_KEY}",
         "metadata": {
             "rows": 10
-        },
+        }
     }'
 ```
 
@@ -52,7 +52,44 @@ The full URL you send requests to will vary depending on how you access your Dag
 | [`POST /report_asset_check/`](#report-an-asset-check-evaluation)          | Records an <PyObject section="asset-checks" module="dagster" object="asset_check" /> evaluation for an external asset. |
 | [`POST /report_asset_observation/`](#report-an-asset-observation)         | Records an <PyObject section="assets" module="dagster" object="AssetObservation" /> event for an external asset.       |
 
-### Report an asset materialization
+### Report an external materialization over HTTP {#report-an-asset-materialization}
+
+{/* TODO(content): The URL table above says {ORGANIZATION}.dagster.plus but most examples use .dagster.cloud. Confirm which is current and make them consistent. */}
+
+This function sends the request and returns the response. It works against an open source webserver or a Dagster+ deployment. To report from code that runs on the same machine as an open source Dagster instance without sending HTTP, use the [instance API](/api/dagster/external-assets-instance-api) instead.
+
+```python
+import requests
+
+
+def report_materialization(base_url, asset_key, metadata, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        # Required for Dagster+, not needed for an open source webserver
+        headers["Dagster-Cloud-Api-Token"] = token
+
+    response = requests.post(
+        f"{base_url}/report_asset_materialization/",
+        json={"asset_key": asset_key, "metadata": metadata},
+        headers=headers,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+# Open source webserver running locally
+report_materialization("http://localhost:3000", "example_asset", {"rows": 10})
+
+# Dagster+ deployment
+report_materialization(
+    "https://my-org.dagster.cloud/prod",
+    "example_asset",
+    {"rows": 10},
+    token="YOUR_USER_TOKEN",
+)
+```
+
+A successful request returns `200 OK` with the body `{}`. An invalid request returns `400` with a body of the form `{"error": ...}`, and `raise_for_status()` raises an exception.
 
 Records an <PyObject section="ops" module="dagster" object="AssetMaterialization" /> event for an external asset. This event type notifies the Dagster framework that a materialized value has been produced for an asset.
 
@@ -254,7 +291,7 @@ curl --request POST \
         "asset_key": "{ASSET_KEY}",
         "metadata": {
             "rows": 10
-        },
+        }
     }'
 ```
 
@@ -512,7 +549,7 @@ curl --request POST \
         "passed": false,
         "metadata": {
             "null_rows": 3
-        },
+        }
     }'
 ```
 
@@ -718,7 +755,7 @@ curl --request POST \
         "metadata": {
             "rows": 10
         },
-        "data_version": "{VERSION}",
+        "data_version": "{VERSION}"
     }'
 ```
 

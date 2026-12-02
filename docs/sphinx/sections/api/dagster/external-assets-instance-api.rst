@@ -4,6 +4,18 @@ External assets instance API
 
 As Dagster doesn't control scheduling or materializing `external assets <https://docs.dagster.io/guides/build/assets/external-assets>`_, it's up to you to keep their metadata updated. The APIs in this reference can be used to keep external assets updated in Dagster.
 
+.. TODO(content): Confirm with the Dagster team that the instance API cannot record events in a Dagster+ deployment, as the "Choose REST or the instance API" section says.
+
+*******************************
+Choose REST or the instance API
+*******************************
+
+Use the REST API when the code that reports the event runs outside your Dagster deployment: an Airflow task, a cron job, a webhook handler, or a script on another machine. It sends an HTTP request to your Dagster webserver or Dagster+ deployment, and that deployment records the event. If you use Dagster+, use the REST API.
+
+Use the instance API, :py:func:`DagsterInstance.report_runless_asset_event`, only when your code can load the same Dagster instance your deployment uses, for example a script on the machine that runs an open source deployment with ``DAGSTER_HOME`` set to its instance. It writes the event directly to that instance's storage and makes no HTTP request.
+
+To report a materialization over HTTP, see `Report an external materialization over HTTP <https://docs.dagster.io/api/rest-api#report-an-asset-materialization>`_.
+
 ************
 Instance API
 ************
@@ -16,6 +28,7 @@ External asset events can be recorded using :py:func:`DagsterInstance.report_run
 
     from dagster import DagsterInstance, AssetMaterialization, AssetKey
 
+    # Writes to the local instance's storage. No HTTP request is sent.
     instance = DagsterInstance.get()
     instance.report_runless_asset_event(AssetMaterialization(AssetKey("example_asset")))
 
@@ -23,8 +36,9 @@ External asset events can be recorded using :py:func:`DagsterInstance.report_run
 
 .. code-block:: python
 
-    from dagster import DagsterInstance, AssetCheckEvaluation, AssetCheckKey
+    from dagster import DagsterInstance, AssetCheckEvaluation, AssetKey
 
+    # Writes to the local instance's storage. No HTTP request is sent.
     instance = DagsterInstance.get()
     instance.report_runless_asset_event(
       AssetCheckEvaluation(
