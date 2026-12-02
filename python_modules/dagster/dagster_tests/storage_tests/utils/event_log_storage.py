@@ -5985,6 +5985,59 @@ class TestEventLogStorage:
         storage.delete_events(run_id=two)
         assert storage.get_concurrency_run_ids() == set()
 
+    def test_claim_concurrency_slot_already_claimed(self, storage: EventLogStorage):
+        if not storage.supports_global_concurrency_limits:
+            pytest.skip("storage does not support global op concurrency")
+        if not isinstance(storage, SqlEventLogStorage):
+            pytest.skip("only applies to sql event log storage")
+
+        from dagster._core.storage.event_log.schema import ConcurrencySlotsTable
+
+        run_id_one = make_new_run_id()
+        run_id_two = make_new_run_id()
+
+        storage.set_concurrency_slots("foo", 1)
+        assert (
+            storage.claim_concurrency_slot("foo", run_id_one, "a").slot_status
+            == ConcurrencySlotStatus.CLAIMED
+        )
+
+        with storage.index_connection() as conn:
+            slot_id = conn.execute(
+                db_select([ConcurrencySlotsTable.c.id]).where(
+                    db.and_(
+                        ConcurrencySlotsTable.c.concurrency_key == "foo",
+                        ConcurrencySlotsTable.c.deleted == False,  # noqa: E712
+                    )
+                )
+            ).fetchone()[0]
+
+        class _StaleSelectConnection:
+            def __init__(self, conn):
+                self._conn = conn
+
+            def execute(self, statement, *args, **kwargs):
+                # simulate a concurrent claim that read the slot as free before it was taken
+                if isinstance(statement, db.sql.expression.Select):
+                    return mock.Mock(fetchone=lambda: (slot_id,))
+                return self._conn.execute(statement, *args, **kwargs)
+
+        original_index_connection = storage.index_connection
+
+        @contextmanager
+        def _stale_index_connection():
+            with original_index_connection() as conn:
+                yield _StaleSelectConnection(conn)
+
+        with mock.patch.object(storage, "index_connection", _stale_index_connection):
+            status = storage._claim_concurrency_slot("foo", run_id_two, "b")  # noqa: SLF001
+
+        assert status == ConcurrencySlotStatus.BLOCKED
+        foo_info = storage.get_concurrency_info("foo")
+        assert len(foo_info.claimed_slots) == 1
+        assert foo_info.claimed_slots[0].run_id == run_id_one
+        assert foo_info.claimed_slots[0].step_key == "a"
+
     @pytest.mark.flaky(reruns=2)
     def test_threaded_concurrency(self, storage: EventLogStorage):
         if not storage.supports_global_concurrency_limits:
