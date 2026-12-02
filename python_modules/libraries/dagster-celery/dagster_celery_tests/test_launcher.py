@@ -1,14 +1,18 @@
+import inspect
 import logging
 import time
 from collections.abc import Iterator, Mapping
 from typing import Any
+from unittest import mock
 
 import pytest
 from dagster import DagsterInstance, DagsterRunStatus, file_relative_path, instance_for_test
+from dagster._core.launcher import ResumeRunContext
 from dagster._core.workspace.context import WorkspaceProcessContext, WorkspaceRequestContext
 from dagster._core.workspace.load_target import PythonFileTarget
 from dagster._daemon import execute_run_monitoring_iteration
 from dagster_celery.defaults import broker_url
+from dagster_celery.config import TASK_RESUME_JOB_NAME
 from dagster_shared import seven
 
 from dagster_celery_tests.repo_runner import crashy_job, exity_job, noop_job, sleepy_job
@@ -252,6 +256,32 @@ def test_terminated_run(
 
     terminated_run = poll_for_finished_run(instance, run_id, timeout=30)
     assert terminated_run and terminated_run.status == DagsterRunStatus.FAILURE
+
+
+def test_resume_run_task_arguments(
+    instance: DagsterInstance,
+    workspace: WorkspaceRequestContext,
+):
+    remote_job = (
+        workspace.get_code_location("test")
+        .get_repository("celery_test_repository")
+        .get_full_job("noop_job")
+    )
+    run = instance.create_run_for_job(
+        job_def=noop_job,
+        run_config=run_configs()[0],
+        remote_job_origin=remote_job.get_remote_origin(),
+        job_code_origin=remote_job.get_python_origin(),
+    )
+
+    launcher = instance.run_launcher
+    with mock.patch.object(launcher, "_launch_celery_task_run") as launch_task:
+        launcher.resume_run(ResumeRunContext(dagster_run=run, workspace=workspace))
+
+    task_signature = launch_task.call_args.kwargs["task_signature"]
+    assert launch_task.call_args.kwargs["routing_key"] == TASK_RESUME_JOB_NAME
+    task = launcher.celery.tasks[TASK_RESUME_JOB_NAME]
+    inspect.signature(task.run).bind(*task_signature.args, **task_signature.kwargs)
 
 
 def _message_exists(event_records, message_text):

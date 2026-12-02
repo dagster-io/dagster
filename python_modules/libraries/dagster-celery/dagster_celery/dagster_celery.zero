@@ -5,10 +5,14 @@ What must hold:
 1. After a step task ends in a worker error that is not a revocation, no new step is sent, and the loop ends
    within bounded time with an error naming that step. This holds even when other independent steps are still
    waiting to be sent, and the loop never spins without pausing.
+2. The run worker registers the run and resume tasks under the same names, and with the same argument names,
+   as the launcher uses when it sends them.
 
 What we assume:
 
-2. Every task that was sent eventually reports a result as ready: either the step's events, a revocation, or
+3. Every task that was sent eventually reports a result as ready: either the step's events, a revocation, or
    an error. Nothing in the executor bounds how long it waits.
-3. The step worker writes step events to the instance itself. The executor uses the returned copy of those
+4. The step worker writes step events to the instance itself. The executor uses the returned copy of those
    events only to advance its own step state.
+5. The instance has already moved the run to STARTING before launch and checked that the run is in progress
+   before resume. The launcher itself does not check run status.
