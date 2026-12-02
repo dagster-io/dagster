@@ -152,7 +152,7 @@ def ensure_env_vars_set_post_init(set_value: T, input_value: Any) -> T:
     return set_value
 
 
-@public  # ty: ignore[conflicting-metaclass]
+@public
 class Config(MakeConfigCacheable, metaclass=BaseConfigMeta):
     """Base class for Dagster configuration models, used to specify config schema for
     ops and assets. Subclasses :py:class:`pydantic.BaseModel`.
