@@ -32,6 +32,7 @@ from dagster.components.testing.test_cases import TestOpCustomization, TestTrans
 from dagster.components.testing.utils import create_defs_folder_sandbox
 from dagster_dbt import DbtCliResource, DbtProject, DbtProjectComponent
 from dagster_dbt.cli.app import project_app_typer_click_object
+from dagster_dbt.compat import DBT_PYTHON_VERSION
 from dagster_dbt.components.dbt_project.component import (
     DbtProjectArgs,
     _set_resolution_context,
@@ -41,11 +42,13 @@ from dagster_dbt.dbt_project import DagsterDbtProjectPreparer
 from dagster_dbt.dbt_project_manager import DbtProjectArgsManager
 from dagster_dbt_tests.dbt_projects import (
     IS_FUSION,
+    test_dbt_unit_tests_path,
     test_fusion_compatible_jaffle_shop_path,
     test_metadata_path,
 )
 from dagster_dg_cli.cli import cli as dg_cli
 from dagster_shared import check
+from packaging import version
 
 ensure_dagster_tests_import()
 from dagster_tests.components_tests.integration_tests.component_loader import (
@@ -298,6 +301,58 @@ def test_exclude(dbt_path: Path) -> None:
     assert defs.resolve_asset_graph().get_all_asset_keys() == JAFFLE_SHOP_KEYS - {
         AssetKey("customers")
     }
+
+
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.8.0"),
+    reason="dbt unit test support is only available in `dbt-core>=1.8.0`",
+)
+@pytest.mark.parametrize(
+    "exclude, expected_unit_tests",
+    [(None, ["test_first_order"]), ("resource_type:unit_test", [])],
+    ids=["no-exclude", "exclude"],
+)
+def test_exclude_unit_tests(
+    tmp_path: Path, exclude: str | None, expected_unit_tests: list[str]
+) -> None:
+    # Both projects have a unit test on `customers`.
+    src = test_fusion_compatible_jaffle_shop_path if IS_FUSION else test_dbt_unit_tests_path
+    dbt_path = tmp_path / "project"
+    shutil.copytree(
+        src,
+        dbt_path,
+        ignore=shutil.ignore_patterns("target", "dbt_packages", "logs", "*.duckdb*"),
+    )
+    project = DbtProject(dbt_path)
+    project.preparer.prepare(project)
+
+    unit_tests_run: list[str] = []
+
+    class RecordingDbtProjectComponent(DbtProjectComponent):
+        def execute(self, context: dg.AssetExecutionContext, dbt: DbtCliResource) -> Iterator:
+            dbt_cli_invocation = dbt.cli(self.get_cli_args(context), context=context)
+            yield from dbt_cli_invocation.stream()
+            run_results = dbt_cli_invocation.get_artifact("run_results.json")
+            unit_tests_run.extend(
+                result["unique_id"].split(".")[-1]
+                for result in run_results["results"]
+                if result["unique_id"].startswith("unit_test.")
+            )
+
+    defs = build_component_defs_for_test(
+        RecordingDbtProjectComponent,
+        {"project": str(dbt_path), **({"exclude": exclude} if exclude else {})},
+    )
+
+    job = defs.get_implicit_global_asset_job_def()
+    # the subset leaves out `orders`; the full run first builds the tables it reads
+    subset = dg.AssetSelection.assets("customers").upstream().resolve(defs.resolve_asset_graph())
+    with instance_for_test() as instance:
+        for asset_selection in [None, list(subset)]:
+            unit_tests_run.clear()
+            result = job.execute_in_process(instance=instance, asset_selection=asset_selection)
+            assert result.success
+            assert unit_tests_run == expected_unit_tests
 
 
 DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH = (
