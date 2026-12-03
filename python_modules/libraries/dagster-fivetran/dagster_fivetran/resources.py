@@ -13,6 +13,7 @@ from urllib.parse import urljoin
 import requests
 from dagster import (
     AssetExecutionContext,
+    AssetKey,
     AssetMaterialization,
     Config,
     Definitions,
@@ -50,16 +51,15 @@ from dagster_fivetran.translator import (
     DagsterFivetranTranslator,
     FivetranConnector,
     FivetranConnectorScheduleType,
-    FivetranConnectorTableProps,
     FivetranDestination,
     FivetranMetadataSet,
     FivetranSchemaConfig,
     FivetranWorkspaceData,
+    build_fivetran_connector_table_props,
 )
 from dagster_fivetran.types import FivetranOutput
 from dagster_fivetran.utils import (
     DAGSTER_FIVETRAN_TRANSLATOR_METADATA_KEY,
-    get_fivetran_connector_table_name,
     get_fivetran_connector_url,
     get_fivetran_logs_url,
     get_translator_from_fivetran_assets,
@@ -1244,10 +1244,10 @@ class FivetranWorkspace(ConfigurableResource):
         self,
         fivetran_output: FivetranOutput,
         dagster_fivetran_translator: DagsterFivetranTranslator,
+        connector: FivetranConnector,
+        destination: FivetranDestination | None,
+        asset_keys_by_table: Mapping[tuple[str, str, str], AssetKey],
     ):
-        connector = FivetranConnector.from_connector_details(
-            connector_details=fivetran_output.connector_details
-        )
         sync_completed_at = connector.last_sync_completed_at.timestamp()
         schema_config = FivetranSchemaConfig.from_schema_config_details(
             schema_config_details=fivetran_output.schema_config
@@ -1261,21 +1261,21 @@ class FivetranWorkspace(ConfigurableResource):
                 if not table.enabled:
                     continue
 
-                asset_key = dagster_fivetran_translator.get_asset_spec(
-                    props=FivetranConnectorTableProps(
-                        table=get_fivetran_connector_table_name(
-                            schema_name=schema.name_in_destination,
-                            table_name=table.name_in_destination,
-                        ),
-                        connector_id=connector.id,
-                        connector_name=connector.name,
-                        connector_url=connector.url,
-                        destination_id=connector.destination_id,
-                        schema_config=schema_config,
-                        database=None,
-                        service=None,
-                    )
-                ).key
+                asset_key = asset_keys_by_table.get(
+                    (connector.id, schema.name_in_destination, table.name_in_destination)
+                )
+                # Only tables missing from the assets def (e.g. enabled in Fivetran after the
+                # last state refresh) are re-translated.
+                if asset_key is None:
+                    asset_key = dagster_fivetran_translator.get_asset_spec(
+                        props=build_fivetran_connector_table_props(
+                            connector=connector,
+                            destination=destination,
+                            schema_config=schema_config,
+                            schema=schema,
+                            table=table,
+                        )
+                    ).key
 
                 yield AssetMaterialization(
                     asset_key=asset_key,
@@ -1287,10 +1287,10 @@ class FivetranWorkspace(ConfigurableResource):
                             as_dict(table),
                             get_fivetran_connector_url(fivetran_output.connector_details),
                             include_column_info=True,
-                            database=None,
+                            database=destination.database if destination else None,
                             schema=schema.name_in_destination,
                             table=table.name_in_destination,
-                            service=fivetran_output.connector_details.get("service"),
+                            service=destination.service if destination else None,
                         ),
                         **FivetranMetadataSet(
                             connector_id=connector.id,
@@ -1302,6 +1302,71 @@ class FivetranWorkspace(ConfigurableResource):
                         ),
                     },
                 )
+
+    def _materialize_fivetran_output(
+        self,
+        context: AssetExecutionContext,
+        fivetran_output: FivetranOutput,
+    ):
+        assets_def = context.assets_def
+        asset_keys_by_table = {}
+        for spec in assets_def.specs:
+            fivetran_metadata = FivetranMetadataSet.extract(spec.metadata)
+            if (
+                fivetran_metadata.connector_id
+                and fivetran_metadata.destination_schema_name
+                and fivetran_metadata.destination_table_name
+            ):
+                asset_keys_by_table[
+                    (
+                        fivetran_metadata.connector_id,
+                        fivetran_metadata.destination_schema_name,
+                        fivetran_metadata.destination_table_name,
+                    )
+                ] = spec.key
+
+        connector = FivetranConnector.from_connector_details(
+            connector_details=fivetran_output.connector_details
+        )
+        # The sync has already landed data, so a failed lookup only drops destination metadata.
+        try:
+            destination = FivetranDestination.from_destination_details(
+                destination_details=self.get_client().get_destination_details(
+                    destination_id=connector.destination_id
+                )
+            )
+        except Failure as e:
+            context.log.warning(
+                f"Failed to fetch details for destination '{connector.destination_id}'. "
+                f"Materializing without destination metadata. Error: {e}"
+            )
+            destination = None
+
+        materialized_asset_keys = set()
+        for materialization in self._generate_materialization(
+            fivetran_output=fivetran_output,
+            dagster_fivetran_translator=get_translator_from_fivetran_assets(assets_def),
+            connector=connector,
+            destination=destination,
+            asset_keys_by_table=asset_keys_by_table,
+        ):
+            # Scan through all tables actually created, if it was expected then emit a MaterializeResult.
+            # Otherwise, emit a runtime AssetMaterialization.
+            if materialization.asset_key in context.selected_asset_keys:
+                yield MaterializeResult(
+                    asset_key=materialization.asset_key, metadata=materialization.metadata
+                )
+                materialized_asset_keys.add(materialization.asset_key)
+            else:
+                context.log.warning(
+                    f"An unexpected asset was materialized: {materialization.asset_key}. "
+                    f"Yielding a materialization event."
+                )
+                yield materialization
+
+        unmaterialized_asset_keys = context.selected_asset_keys - materialized_asset_keys
+        if unmaterialized_asset_keys:
+            context.log.warning(f"Assets were not materialized: {unmaterialized_asset_keys}")
 
     @public
     def sync_and_poll(
@@ -1386,7 +1451,6 @@ class FivetranWorkspace(ConfigurableResource):
 
     def _sync_and_poll(self, context: AssetExecutionContext):
         assets_def = context.assets_def
-        dagster_fivetran_translator = get_translator_from_fivetran_assets(assets_def)
         connector_id = next(
             check.not_none(FivetranMetadataSet.extract(spec.metadata).connector_id)
             for spec in assets_def.specs
@@ -1405,27 +1469,9 @@ class FivetranWorkspace(ConfigurableResource):
             )
             return
 
-        materialized_asset_keys = set()
-        for materialization in self._generate_materialization(
-            fivetran_output=fivetran_output, dagster_fivetran_translator=dagster_fivetran_translator
-        ):
-            # Scan through all tables actually created, if it was expected then emit a MaterializeResult.
-            # Otherwise, emit a runtime AssetMaterialization.
-            if materialization.asset_key in context.selected_asset_keys:
-                yield MaterializeResult(
-                    asset_key=materialization.asset_key, metadata=materialization.metadata
-                )
-                materialized_asset_keys.add(materialization.asset_key)
-            else:
-                context.log.warning(
-                    f"An unexpected asset was materialized: {materialization.asset_key}. "
-                    f"Yielding a materialization event."
-                )
-                yield materialization
-
-        unmaterialized_asset_keys = context.selected_asset_keys - materialized_asset_keys
-        if unmaterialized_asset_keys:
-            context.log.warning(f"Assets were not materialized: {unmaterialized_asset_keys}")
+        yield from self._materialize_fivetran_output(
+            context=context, fivetran_output=fivetran_output
+        )
 
     def _resync_and_poll(
         self,
@@ -1433,7 +1479,6 @@ class FivetranWorkspace(ConfigurableResource):
         resync_parameters: Mapping[str, Sequence[str]] | None = None,
     ):
         assets_def = context.assets_def
-        dagster_fivetran_translator = get_translator_from_fivetran_assets(assets_def)
         connector_id = next(
             check.not_none(FivetranMetadataSet.extract(spec.metadata).connector_id)
             for spec in assets_def.specs
@@ -1453,27 +1498,9 @@ class FivetranWorkspace(ConfigurableResource):
             )
             return
 
-        materialized_asset_keys = set()
-        for materialization in self._generate_materialization(
-            fivetran_output=fivetran_output, dagster_fivetran_translator=dagster_fivetran_translator
-        ):
-            # Scan through all tables actually created, if it was expected then emit a MaterializeResult.
-            # Otherwise, emit a runtime AssetMaterialization.
-            if materialization.asset_key in context.selected_asset_keys:
-                yield MaterializeResult(
-                    asset_key=materialization.asset_key, metadata=materialization.metadata
-                )
-                materialized_asset_keys.add(materialization.asset_key)
-            else:
-                context.log.warning(
-                    f"An unexpected asset was materialized: {materialization.asset_key}. "
-                    f"Yielding a materialization event."
-                )
-                yield materialization
-
-        unmaterialized_asset_keys = context.selected_asset_keys - materialized_asset_keys
-        if unmaterialized_asset_keys:
-            context.log.warning(f"Assets were not materialized: {unmaterialized_asset_keys}")
+        yield from self._materialize_fivetran_output(
+            context=context, fivetran_output=fivetran_output
+        )
 
 
 def load_fivetran_asset_specs(
