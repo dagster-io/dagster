@@ -132,7 +132,8 @@ def test_last_update_multiple_assets_defs_with_different_translators(
     test_last_update_freshness_manifest_multiple_assets_defs: dict[str, Any],
 ) -> None:
     """Each check targets the asset key its own assets definition produced, not one
-    built by the translator of whichever definition came last."""
+    built by the translator of whichever definition came last.
+    """
 
     class PrefixedTranslator(DagsterDbtTranslator):
         def get_asset_key(self, dbt_resource_props) -> AssetKey:
