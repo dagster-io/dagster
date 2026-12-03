@@ -11,9 +11,7 @@ from dagster._core.test_utils import ensure_dagster_tests_import
 from dagster._utils.env import environ
 from dagster._utils.test.definitions import scoped_definitions_load_context
 from dagster_dbt import DbtProject, DbtProjectComponent
-from dagster_dbt.components.dbt_component_utils import (
-    DagsterDbtComponentTranslatorSettings,
-)
+from dagster_dbt.components.dbt_component_utils import DagsterDbtComponentTranslatorSettings
 
 ensure_dagster_tests_import()
 
