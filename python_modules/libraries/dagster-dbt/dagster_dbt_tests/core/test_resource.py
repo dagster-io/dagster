@@ -330,6 +330,7 @@ def test_dbt_profile_configuration() -> None:
     ],
     ids=["env_var_honored", "explicit_arg_wins", "no_override"],
 )
+@pytest.mark.skipif(IS_FUSION, reason="the dbt Fusion engine has no dbt Core adapter")
 def test_initialize_dbt_core_adapter_honors_target_profile_env_vars(
     monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
@@ -339,10 +340,6 @@ def test_initialize_dbt_core_adapter_honors_target_profile_env_vars(
     expected_profile: str | None,
     expected_target: str | None,
 ) -> None:
-    # https://github.com/dagster-io/dagster/issues/33818 - the in-process adapter
-    # used for metadata calls ignored DBT_PROFILE / DBT_TARGET while the dbt
-    # subprocess honored them (via dbt's own CLI layer), so the two paths could
-    # resolve different profiles/targets.
     class _StopAdapterInit(Exception):
         """Raised to short-circuit adapter init right after profile resolution."""
 
