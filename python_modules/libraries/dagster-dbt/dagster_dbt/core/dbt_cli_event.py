@@ -201,7 +201,8 @@ def _build_column_lineage_metadata(
 
     # Without a scope, lineage() parses, qualifies, and scopes the whole query again for
     # every column. Build it on the first column that needs it and share it.
-    qualified_node_ast: exp.Expression | None = None
+    # Left unannotated: qualify() returns `Expression` before sqlglot 30 and `Expr` after.
+    qualified_node_ast = None
     node_scope: Scope | None = None
     for column_name in sqlglot_column_names:
         if column_name.lower() not in schema_column_names:
