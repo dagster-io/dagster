@@ -853,7 +853,7 @@ def test_with_mixed_distinct_partitions_defs_raises(
     """Two distinct non-None partitions defs in the same @dbt_assets must raise a clear error.
 
     dbt's execution model uses a single op context with a single partition_key and cannot
-    simultaneously satisfy incompatible partition key formats (issue #33441).
+    simultaneously satisfy incompatible partition key formats.
     """
     daily_partitions = DailyPartitionsDefinition(start_date="2023-01-01")
     static_partitions = StaticPartitionsDefinition(partition_keys=["a", "b"])
