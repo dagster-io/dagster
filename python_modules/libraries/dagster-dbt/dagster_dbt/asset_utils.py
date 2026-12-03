@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import os
 import shutil
@@ -36,9 +37,10 @@ from dagster._core.definitions.metadata import TableMetadataSet
 from dagster._core.errors import DagsterInvalidPropertyError
 from dagster._core.types.dagster_type import Nothing
 from dagster._record import ImportFrom, record
-from dagster_shared.record import replace
+from dagster_shared.utils.fs import rmtree
 
 from dagster_dbt.dbt_project import DbtProject
+from dagster_dbt.dbt_project_manager import _snapshot_ignore
 from dagster_dbt.metadata_set import DbtMetadataSet
 from dagster_dbt.utils import ASSET_RESOURCE_TYPES, dagster_name_fn, select_unique_ids
 
@@ -67,6 +69,10 @@ DBT_EMPTY_INDIRECT_SELECTION: Final[str] = "empty"
 # Threshold for switching to selector file to avoid CLI argument length limits
 # https://github.com/dagster-io/dagster/issues/16997
 _SELECTION_ARGS_THRESHOLD: Final[int] = 200
+
+# dbt only needs the project sources to resolve a selector; the target dir (artifacts from every
+# prior invocation) and logs can be large, so they stay out of the temporary project copy.
+_TEMP_PROJECT_EXCLUDED_NAMES: Final[frozenset[str]] = frozenset({"target", "logs"})
 
 
 def extract_runtime_selection_from_args(
@@ -495,6 +501,59 @@ class DbtCliInvocationPartialParams:
     selection_args: Sequence[str]
     indirect_selection: str | None
     dbt_project: DbtProject | None
+    # Set when dbt must run from a temporary copy of the project that carries a generated
+    # selectors.yml; the copy is owned and removed by the resulting DbtCliInvocation.
+    temp_project_dir: Path | None
+
+
+def _copy_project_for_selector(project_dir: Path, target_path: Path) -> Path:
+    """Copy the dbt project sources into a fresh temp dir, linking the target and log dirs
+    back to the real project instead of copying them.
+    """
+    resolved_project_dir = project_dir.resolve()
+    output_dirs = [resolved_project_dir / name for name in _TEMP_PROJECT_EXCLUDED_NAMES]
+    output_dirs.append(resolved_project_dir / target_path)
+    excluded_paths = {path.resolve() for path in output_dirs}
+    temp_project_dir = Path(tempfile.mkdtemp())
+    snapshot_ignore = _snapshot_ignore(temp_project_dir)
+
+    def _ignore(src_dir: str, names: list[str]) -> set[str]:
+        src = Path(src_dir)
+        return {
+            name for name in names if (src / name).resolve() in excluded_paths
+        } | snapshot_ignore(src_dir, names)
+
+    try:
+        shutil.copytree(project_dir, temp_project_dir, dirs_exist_ok=True, ignore=_ignore)
+        for output_dir in output_dirs:
+            _link_into_project_copy(output_dir, resolved_project_dir, temp_project_dir)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            rmtree(temp_project_dir)
+        raise
+
+    return temp_project_dir
+
+
+def _link_into_project_copy(path: Path, project_dir: Path, temp_project_dir: Path) -> None:
+    """Symlink a dir left out of the copy, so relative paths into it (a DuckDB file, a `--state`
+    dir) still resolve while dbt runs from the copy. Removing the copy removes only the link.
+    """
+    path = Path(os.path.normpath(path))
+    if path == project_dir or not path.is_relative_to(project_dir) or not path.is_dir():
+        return
+    link = temp_project_dir / path.relative_to(project_dir)
+    if link.exists():
+        return
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(path, link, target_is_directory=True)
+    except OSError:
+        logger.warning(
+            f"Could not link `{path}` into the temporary dbt project copy; relative paths into it"
+            " will not resolve for this invocation.",
+            exc_info=True,
+        )
 
 
 def get_updated_cli_invocation_params_for_context(
@@ -526,6 +585,7 @@ def get_updated_cli_invocation_params_for_context(
     selection_args: list[str] = []
     indirect_selection = os.getenv(DBT_INDIRECT_SELECTION_ENV, None)
     dbt_project = None
+    temp_project_dir: Path | None = None
     used_generated_selector = False
     if context and assets_def is not None:
         manifest, dagster_dbt_translator, dbt_project = get_manifest_and_translator_from_dbt_assets(
@@ -534,7 +594,6 @@ def get_updated_cli_invocation_params_for_context(
 
         # Get project_dir from dbt_project if available
         project_dir = Path(dbt_project.project_dir) if dbt_project else None
-        target_project = dbt_project
 
         selection_args, indirect_selection_override = get_subset_selection_for_context(
             context=context,
@@ -549,10 +608,14 @@ def get_updated_cli_invocation_params_for_context(
         select_resources, exclude_resources = _parse_selection_args(selection_args)
         total_resources = len(select_resources or []) + len(exclude_resources or [])
 
-        if select_resources and project_dir and total_resources > _SELECTION_ARGS_THRESHOLD:
-            temp_project_dir = tempfile.mkdtemp()
-            shutil.copytree(project_dir, temp_project_dir, dirs_exist_ok=True)
-            selectors_path = Path(temp_project_dir) / "selectors.yml"
+        if (
+            select_resources
+            and dbt_project
+            and project_dir
+            and total_resources > _SELECTION_ARGS_THRESHOLD
+        ):
+            temp_project_dir = _copy_project_for_selector(project_dir, dbt_project.target_path)
+            selectors_path = temp_project_dir / "selectors.yml"
 
             # Delete any existing selectors, we need to create our own
             if selectors_path.exists():
@@ -599,14 +662,11 @@ def get_updated_cli_invocation_params_for_context(
                     f"{selector_name!r} and stripped these flags from the dbt CLI args."
                 )
             selection_args = ["--selector", selector_name]
-            target_project = replace(dbt_project, project_dir=Path(temp_project_dir))
             used_generated_selector = True
 
         indirect_selection = (
             indirect_selection_override if indirect_selection_override else indirect_selection
         )
-    else:
-        target_project = dbt_project
 
     # extract_runtime_selection_from_args (in core/resource.py) stripped these flags
     # from the user's argv; re-attach them onto selection_args so dbt still sees them.
@@ -625,7 +685,8 @@ def get_updated_cli_invocation_params_for_context(
         dagster_dbt_translator=dagster_dbt_translator,
         selection_args=selection_args,
         indirect_selection=indirect_selection,
-        dbt_project=target_project,
+        dbt_project=dbt_project,
+        temp_project_dir=temp_project_dir,
     )
 
 

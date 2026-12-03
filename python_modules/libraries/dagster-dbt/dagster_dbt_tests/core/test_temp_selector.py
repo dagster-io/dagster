@@ -1,14 +1,25 @@
 """Tests for selector file generation when selection exceeds threshold."""
 
+import json
+import shutil
+import subprocess
 import textwrap
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 import pytest
+from dagster._core.errors import DagsterExecutionInterruptedError
 from dagster_dbt import DbtCliResource
-from dagster_dbt.asset_utils import _parse_selection_args, extract_runtime_selection_from_args
+from dagster_dbt.asset_utils import (
+    _copy_project_for_selector,
+    _parse_selection_args,
+    extract_runtime_selection_from_args,
+)
 from dagster_shared.yaml_utils import safe_load_yaml
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 pytestmark = pytest.mark.dbt2
 
@@ -183,6 +194,282 @@ def test_temp_selector_file_used_with_many_models(large_dbt_project: tuple[Path,
         assert content == _EXISTING_SELECTORS_CONTENT, (
             "Existing selectors.yml content should be unchanged."
         )
+
+
+def _capture_temp_project_copies(copied: list[tuple[Path, dict[str, bool]]]):
+    """Record each temp project copy as (dir, top-level names) at the moment its selectors.yml
+    is written, i.e. once the copy is fully populated.
+    """
+    original_write_text = Path.write_text
+
+    def intercepting_write_text(self, content, *args, **kwargs):
+        if self.name == "selectors.yml":
+            copy_dir = self.parent
+            copied.append((copy_dir, {p.name: p.is_symlink() for p in copy_dir.iterdir()}))
+        return original_write_text(self, content, *args, **kwargs)
+
+    return mock.patch.object(Path, "write_text", intercepting_write_text)
+
+
+def _seed_target_and_logs(project_dir: Path) -> None:
+    """Populate target/ and logs/ with junk a long-lived project accumulates, plus a
+    partial-parse file at the location dbt would reuse it from.
+    """
+    (project_dir / "target" / "junk.json").write_text("{}")
+    (project_dir / "logs").mkdir(exist_ok=True)
+    (project_dir / "logs" / "dbt.log").write_text("log")
+    partial_parse = next(project_dir.glob("target/*/partial_parse.msgpack"), None)
+    if partial_parse:
+        shutil.copy(partial_parse, project_dir / "target" / "partial_parse.msgpack")
+
+
+def test_temp_project_copy_excludes_artifacts_and_is_removed(
+    large_dbt_project: tuple[Path, dict], caplog
+):
+    """The temp project copy links target/ and logs/ to the real project instead of copying
+    them, so relative paths into them (here a DuckDB file) keep working; dbt artifacts and the
+    partial-parse file go through the real target dir, metadata post-processing still works
+    once the copy is gone, and the copy is gone once the invocation completes.
+    """
+    from dagster import AssetExecutionContext, materialize
+    from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
+
+    project_dir, manifest = large_dbt_project
+    _seed_target_and_logs(project_dir)
+    has_partial_parse = (project_dir / "target" / "partial_parse.msgpack").exists()
+    profiles_path = project_dir / "profiles.yml"
+    profiles_path.write_text(profiles_path.read_text().replace("':memory:'", "target/local.duckdb"))
+    dbt_project = DbtProject(project_dir=str(project_dir))
+
+    copied: list[tuple[Path, dict[str, bool]]] = []
+    invocations: list = []
+
+    @dbt_assets(manifest=manifest, project=dbt_project)
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        invocation = dbt.cli(["run"], context=context)
+        # Column metadata is fetched on worker threads after the dbt process has exited and
+        # the temp copy is deleted; it must run against the real project dir.
+        yield from invocation.stream().fetch_column_metadata()
+        invocations.append(invocation)
+
+    subset = list(my_dbt_assets.keys)[: _NUM_MODELS - 2]
+    with (
+        mock.patch("dagster_dbt.asset_utils._SELECTION_ARGS_THRESHOLD", 5),
+        _capture_temp_project_copies(copied),
+    ):
+        result = materialize(
+            [my_dbt_assets],
+            resources={"dbt": DbtCliResource(project_dir=str(project_dir))},
+            selection=subset,
+            raise_on_error=False,
+        )
+
+    assert result.success
+    assert len(copied) == 1
+    temp_project_dir, is_symlink_by_name = copied[0]
+    assert is_symlink_by_name["models"] is False
+    assert is_symlink_by_name["dbt_project.yml"] is False
+    assert is_symlink_by_name["target"] is True
+    assert is_symlink_by_name["logs"] is True
+    assert not temp_project_dir.exists(), "temp project copy should be removed after the run"
+    # Removing the copy unlinks target/ rather than following it into the real project.
+    assert (project_dir / "target" / "junk.json").exists()
+    assert (project_dir / "logs" / "dbt.log").exists()
+    assert (project_dir / "target" / "local.duckdb").exists()
+
+    # The invocation points at the real project; artifacts were written there, not to the copy.
+    (invocation,) = invocations
+    assert invocation.project_dir == project_dir
+    assert invocation.target_path.is_relative_to(project_dir)
+    assert "results" in invocation.get_artifact("run_results.json")
+    assert (invocation.target_path / "run_results.json").exists()
+    if has_partial_parse:
+        assert any("partial parsing" in record.message for record in caplog.records)
+
+
+def test_copy_project_for_selector_links_output_dirs(tmp_path: Path):
+    """A nested configured target path is linked (not copied) at just that dir, not its parent;
+    the default target/ and logs/ dirs are linked too; .git is skipped; and removing the copy
+    leaves the linked dirs intact.
+    """
+    from dagster_shared.utils.fs import rmtree
+
+    project_dir = tmp_path / "project"
+    for rel in ["models", "build/seeds", "build/target", "target", "logs", ".git", "dbt_packages"]:
+        (project_dir / rel).mkdir(parents=True)
+        (project_dir / rel / "f").write_text("")
+    (project_dir / "dbt_project.yml").write_text("name: p")
+
+    copy_dir = _copy_project_for_selector(project_dir, Path("build/target"))
+    try:
+        copied = {str(p.relative_to(copy_dir)) for p in copy_dir.rglob("f")}
+        assert copied == {"models/f", "build/seeds/f", "dbt_packages/f"}
+        for rel in ["build/target", "target", "logs"]:
+            assert (copy_dir / rel).is_symlink()
+            assert (copy_dir / rel).resolve() == (project_dir / rel).resolve()
+            assert (copy_dir / rel / "f").exists()
+        assert not (copy_dir / ".git").exists()
+    finally:
+        rmtree(copy_dir)
+    for rel in ["build/target", "target", "logs"]:
+        assert (project_dir / rel / "f").exists()
+
+    unnormalized_project_dir = project_dir / ".." / project_dir.name
+    for target_path in [Path("."), Path("target"), project_dir / "target"]:
+        copy_dir = _copy_project_for_selector(unnormalized_project_dir, target_path)
+        try:
+            assert (copy_dir / "target").is_symlink()
+            assert not (copy_dir / "build" / "target").is_symlink()
+            assert (copy_dir / "build" / "target" / "f").exists()
+        finally:
+            rmtree(copy_dir)
+
+    # A target path that is not a directory, or that escapes the project, gets no link.
+    for target_path in [Path("missing"), Path("../elsewhere"), tmp_path / "elsewhere"]:
+        copy_dir = _copy_project_for_selector(project_dir, target_path)
+        try:
+            assert {p.name for p in copy_dir.iterdir() if p.is_symlink()} == {"target", "logs"}
+            assert not (tmp_path / "elsewhere").exists()
+        finally:
+            rmtree(copy_dir)
+
+
+def test_temp_project_copy_removed_on_failure(large_dbt_project: tuple[Path, dict]):
+    """A failing dbt process still releases the temp project copy."""
+    from dagster import AssetExecutionContext, materialize
+    from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
+
+    project_dir, manifest = large_dbt_project
+    dbt_project = DbtProject(project_dir=str(project_dir))
+
+    copied: list[tuple[Path, dict[str, bool]]] = []
+
+    @dbt_assets(manifest=manifest, project=dbt_project)
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        yield from dbt.cli(["run"], context=context).stream()
+
+    subset = list(my_dbt_assets.keys)[: _NUM_MODELS - 2]
+    with (
+        mock.patch("dagster_dbt.asset_utils._SELECTION_ARGS_THRESHOLD", 5),
+        _capture_temp_project_copies(copied),
+    ):
+        result = materialize(
+            [my_dbt_assets],
+            resources={
+                "dbt": DbtCliResource(
+                    project_dir=str(project_dir),
+                    global_config_flags=["--not-a-real-dbt-flag"],
+                )
+            },
+            selection=subset,
+            raise_on_error=False,
+        )
+
+    assert not result.success
+    assert len(copied) == 1
+    assert not copied[0][0].exists(), "temp project copy should be removed after a failed run"
+
+
+class _FakeStdout:
+    """Stand-in for a Popen stdout pipe that can raise mid-stream and closes on exit."""
+
+    def __init__(self, interrupt: bool):
+        self.interrupt = interrupt
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.closed = True
+
+    def __iter__(self):
+        yield _fake_dbt_log_line("first")
+        if self.interrupt:
+            raise DagsterExecutionInterruptedError()
+        yield _fake_dbt_log_line("second")
+
+
+def _fake_dbt_log_line(msg: str) -> bytes:
+    return json.dumps({"info": {"level": "info", "name": "Note", "msg": msg}, "data": {}}).encode()
+
+
+class _FakeProcess:
+    """Stand-in for a running dbt process whose exit is driven by the test."""
+
+    def __init__(self, stdout: _FakeStdout):
+        self.args = ["dbt", "run"]
+        self.stdout = stdout
+        self.returncode: int | None = None
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.returncode = 0 if self.returncode is None else self.returncode
+        return self.returncode
+
+    def send_signal(self, _sig: int) -> None:
+        self.returncode = -2
+
+
+@pytest.mark.parametrize("case", ["popen_fails", "interrupted", "stream_left_early"])
+def test_temp_project_copy_removed_on_abnormal_exit(tmp_path: Path, case: str):
+    """The copy is removed when the process fails to start or is interrupted, and is kept
+    while dbt is still running after the caller stops consuming the stream.
+    """
+    from dagster_dbt import DagsterDbtTranslator
+    from dagster_dbt.core.dbt_cli_invocation import DbtCliInvocation
+    from packaging import version
+
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    temp_project_dir = tmp_path / "copy"
+    temp_project_dir.mkdir()
+    fake_stdout = _FakeStdout(interrupt=case == "interrupted")
+    fake_process = _FakeProcess(fake_stdout)
+
+    def run_invocation() -> DbtCliInvocation:
+        return DbtCliInvocation.run(
+            args=["dbt", "run"],
+            env={},
+            manifest={},
+            dagster_dbt_translator=DagsterDbtTranslator(),
+            project_dir=project_dir,
+            target_path=project_dir / "target",
+            raise_on_error=False,
+            context=None,
+            adapter=None,
+            cli_version=version.Version("1.12.0"),
+            temp_project_dir=temp_project_dir,
+        )
+
+    if case == "popen_fails":
+        with (
+            mock.patch.object(subprocess, "Popen", side_effect=OSError("no dbt")),
+            pytest.raises(OSError, match="no dbt"),
+        ):
+            run_invocation()
+        assert not temp_project_dir.exists()
+        return
+
+    with mock.patch.object(subprocess, "Popen", return_value=fake_process):
+        invocation = run_invocation()
+
+    if case == "interrupted":
+        with pytest.raises(DagsterExecutionInterruptedError):
+            list(invocation.stream_raw_events())
+        assert fake_process.returncode == -2
+        assert not temp_project_dir.exists()
+        return
+
+    events = cast("Generator", invocation.stream_raw_events())
+    next(events)
+    events.close()
+    assert temp_project_dir.exists(), "copy must outlive an abandoned stream while dbt runs"
+    fake_process.returncode = 0
+    invocation.wait()
+    assert not temp_project_dir.exists()
 
 
 def test_temp_selector_file_includes_exclude(large_dbt_project: tuple[Path, dict]):
