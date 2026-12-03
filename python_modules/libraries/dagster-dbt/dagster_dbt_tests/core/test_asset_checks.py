@@ -41,14 +41,6 @@ def selection_project() -> DbtProject | None:
     return DbtProject(test_asset_checks_path) if DBT_PYTHON_VERSION is None else None
 
 
-# The dbt Fusion engine nests `num_failures` under `run_result` in its test `NodeFinished` events,
-# which the event parser does not read, so check results carry no `dagster_dbt/failed_row_count`.
-xfail_fusion_failed_row_count = pytest.mark.xfail(
-    DBT_PYTHON_VERSION is None,
-    strict=True,
-    reason="check results from the dbt Fusion engine carry no `dagster_dbt/failed_row_count`",
-)
-
 dagster_dbt_translator_with_checks = DagsterDbtTranslator(
     settings=DagsterDbtTranslatorSettings(enable_asset_checks=True)
 )
@@ -558,7 +550,6 @@ def test_extra_checks(
     assert len(result.get_asset_observation_events()) == 6
 
 
-@xfail_fusion_failed_row_count
 def test_asset_checks_results(
     test_asset_checks_manifest: dict[str, Any], dbt_commands: list[list[str]]
 ):
@@ -677,7 +668,6 @@ def test_asset_checks_results(
     )
 
 
-@xfail_fusion_failed_row_count
 def test_asset_checks_evaluations(
     test_asset_checks_manifest: dict[str, Any], dbt_commands: list[list[str]]
 ):

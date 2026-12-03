@@ -466,12 +466,15 @@ class DbtCliEventMessage(ABC):
     ##############
 
     def _get_check_execution_metadata(self, manifest: Mapping[str, Any]) -> dict[str, Any]:
-        failure_count = self._raw_data.get("num_failures")
+        failure_count = self._get_failure_count()
         return {
             **self._get_default_metadata(manifest),
             "status": self._get_node_status(),
             **({} if failure_count is None else {"dagster_dbt/failed_row_count": failure_count}),
         }
+
+    @abstractmethod
+    def _get_failure_count(self) -> int | None: ...
 
     @abstractmethod
     def _get_check_passed(self) -> bool: ...
@@ -650,6 +653,9 @@ class DbtCoreCliEventMessage(DbtCliEventMessage):
             ["LogSeedResult", "LogModelResult", "LogSnapshotResult", "LogTestResult"]
         ) and not unique_id.startswith("unit_test")
 
+    def _get_failure_count(self) -> int | None:
+        return self._raw_data.get("num_failures")
+
     def _get_check_passed(self) -> bool:
         return self._get_node_status() == TestStatus.Pass
 
@@ -674,6 +680,9 @@ class DbtFusionCliEventMessage(DbtCliEventMessage):
         return self.raw_event["info"]["name"] == "NodeFinished" and not unique_id.startswith(
             ("unit_test", "source.")
         )
+
+    def _get_failure_count(self) -> int | None:
+        return (self._raw_data.get("run_result") or {}).get("num_failures")
 
     def _get_check_passed(self) -> bool:
         node_status = self._get_node_status()
