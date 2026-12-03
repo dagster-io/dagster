@@ -86,7 +86,8 @@ class DbtCliResource(ConfigurableResource):
         target (Optional[str]): The target from your dbt `profiles.yml` to use for execution. See
             https://docs.getdbt.com/docs/core/connect-data-platform/connection-profiles for more
             information.
-        dbt_executable (str): The path to the dbt executable. Defaults to `dbtf` if available,
+        dbt_executable (str): The path to the dbt executable. Defaults to the ``dbt_executable``
+            of the ``DbtProject`` passed as ``project_dir``, if any, then to `dbtf` if available,
             otherwise `dbt`.
         state_path (Optional[str]): The path, relative to the project directory, to a directory of
             dbt artifacts to be used with `--state` / `--defer-state`.
@@ -188,7 +189,10 @@ class DbtCliResource(ConfigurableResource):
     )
     dbt_executable: str = Field(
         default=DBT_EXECUTABLE,
-        description="The path to the dbt executable. Defaults to `dbtf` if available, otherwise `dbt`.",
+        description=(
+            "The path to the dbt executable. Defaults to the `dbt_executable` of the `DbtProject`"
+            " passed as `project_dir`, if any, then to `dbtf` if available, otherwise `dbt`."
+        ),
     )
     state_path: str | None = Field(
         default=None,
@@ -207,13 +211,16 @@ class DbtCliResource(ConfigurableResource):
         profiles_dir: str | Path | None = None,
         profile: str | None = None,
         target: str | None = None,
-        dbt_executable: str | Path = DBT_EXECUTABLE,
+        dbt_executable: str | Path | None = None,
         state_path: str | Path | None = None,
         **kwargs,  # allow custom subclasses to add fields
     ):
         if isinstance(project_dir, DbtProject):
             if not state_path and project_dir.state_path:
                 state_path = project_dir.state_path
+
+            if dbt_executable is None and project_dir.dbt_executable is not None:
+                dbt_executable = project_dir.dbt_executable
 
             if not profiles_dir and project_dir.profiles_dir:
                 profiles_dir = project_dir.profiles_dir
@@ -240,7 +247,7 @@ class DbtCliResource(ConfigurableResource):
             profiles_dir=profiles_dir,
             profile=profile,
             target=target,
-            dbt_executable=dbt_executable,
+            dbt_executable=DBT_EXECUTABLE if dbt_executable is None else dbt_executable,
             state_path=state_path,
             **kwargs,
         )

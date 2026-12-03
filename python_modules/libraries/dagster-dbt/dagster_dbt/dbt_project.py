@@ -233,6 +233,10 @@ class DbtProject(IHaveNew):
             ``False`` if you install packages yourself before starting Dagster, e.g. because
             ``dbt deps`` needs network access that is unavailable at preparation time.
             Default: True
+        dbt_executable (Optional[Union[str, Path]]):
+            The dbt executable to run, as a name on ``PATH`` or a path. Applies to
+            preparation and to any ``DbtCliResource`` built from this project.
+            Default: ``dbtf`` if it is on ``PATH``, otherwise ``dbt``.
 
     Examples:
         Creating a DbtProject with by referencing the dbt project directory:
@@ -281,6 +285,7 @@ class DbtProject(IHaveNew):
     state_path: Path | None
     has_uninstalled_deps: bool
     preparer: DbtProjectPreparer
+    dbt_executable: str | Path | None
 
     def __new__(
         cls,
@@ -294,6 +299,7 @@ class DbtProject(IHaveNew):
         state_path: Path | str | None = None,
         prepare_project_cli_args: Sequence[str] | None = None,
         install_deps: bool = True,
+        dbt_executable: str | Path | None = None,
     ) -> "DbtProject":
         project_dir = Path(project_dir)
         if not project_dir.exists():
@@ -356,6 +362,8 @@ class DbtProject(IHaveNew):
             packaged_project_dir=packaged_project_dir,
             has_uninstalled_deps=has_uninstalled_deps,
             preparer=preparer,
+            # kept as given so DbtCliResource resolves a Path the same way as a direct argument
+            dbt_executable=dbt_executable,
         )
 
     @public

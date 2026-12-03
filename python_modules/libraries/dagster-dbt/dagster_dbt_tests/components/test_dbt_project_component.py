@@ -447,10 +447,12 @@ def test_cli_args(dbt_path: Path, cli_args: list[str] | None, expected_args: lis
         DbtProjectComponent,
         {"project": str(dbt_path), **args},
     )
-    context = dg.build_asset_context(
-        partition_key_range=dg.PartitionKeyRange(start="2021-01-01", end="2021-01-01"),
-    )
-    with _set_resolution_context(ResolutionContext.default().with_scope(foo="2021-01-01")):
+    with (
+        dg.build_asset_context(
+            partition_key_range=dg.PartitionKeyRange(start="2021-01-01", end="2021-01-01"),
+        ) as context,
+        _set_resolution_context(ResolutionContext.default().with_scope(foo="2021-01-01")),
+    ):
         assert comp.get_cli_args(context) == expected_args
 
 
@@ -710,6 +712,90 @@ def test_install_deps_flows_from_component_args(dbt_path: Path) -> None:
         project = manager.get_project(None)
         project.preparer.prepare(project)
         mock_deps.assert_called_once()
+
+
+def test_dbt_executable_flows_from_component(tmp_dbt_path: Path) -> None:
+    """`dbt_executable` set on the component must be what preparation and execution invoke."""
+    log_path = tmp_dbt_path.parent / "dbt_invocations.log"
+    wrapper = tmp_dbt_path.parent / "dbt_wrapper"
+    wrapper.write_text(
+        f'#!/bin/sh\necho "$@" >> "{log_path}"\nexec "{shutil.which("dbt")}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
+
+    c = DbtProjectComponent.resolve_from_yaml(f"""
+project: {tmp_dbt_path!s}
+select: raw_customers
+dbt_executable: {wrapper!s}
+    """)
+    assert c.dbt_project.dbt_executable == str(wrapper)
+
+    with tempfile.TemporaryDirectory() as state_dir:
+        state_path = Path(state_dir) / "state"
+        c.write_state_to_path(state_path)
+        assert "parse --quiet" in log_path.read_text(encoding="utf-8")
+
+        defs = c.build_defs_from_state(ComponentTree.for_test().load_context, state_path=state_path)
+        result = defs.get_implicit_global_asset_job_def().execute_in_process(
+            asset_selection=[AssetKey("raw_customers")]
+        )
+        assert result.success
+        assert "build --select raw_customers" in log_path.read_text(encoding="utf-8")
+
+    # a component built from a Python DbtProject carries the setting on that project, so the
+    # project's own preparation (`prepare_if_dev`) and execution see the same binary
+    c = DbtProjectComponent(project=DbtProject(tmp_dbt_path), dbt_executable=str(wrapper))
+    assert c.dbt_project.dbt_executable == str(wrapper)
+    assert DbtCliResource(c.dbt_project).dbt_executable == str(wrapper)
+    log_path.unlink()
+    c.dbt_project.preparer.prepare(c.dbt_project)
+    assert "parse --quiet" in log_path.read_text(encoding="utf-8")
+
+    # a relative path is resolved from the defs.yaml folder, not the invoking process's cwd
+    log_path.unlink()
+    with (
+        instance_for_test(),
+        create_defs_folder_sandbox() as sandbox,
+        environ({"DAGSTER_IS_DEV_CLI": "1"}),
+    ):
+        defs_path = sandbox.scaffold_component(
+            component_cls=DbtProjectComponent,
+            defs_yaml_contents={
+                "type": "dagster_dbt.DbtProjectComponent",
+                "attributes": {
+                    "project": str(tmp_dbt_path),
+                    "dbt_executable": "bin/dbt_wrapper",
+                },
+            },
+            defs_path="dbt",
+        )
+        (defs_path / "bin").mkdir()
+        shutil.copy(wrapper, defs_path / "bin" / "dbt_wrapper")
+        with (
+            scoped_definitions_load_context(),
+            sandbox.load_component_and_build_defs(defs_path=defs_path) as (component, _),
+        ):
+            assert isinstance(component, DbtProjectComponent)
+            assert component.dbt_executable == str((defs_path / "bin" / "dbt_wrapper").resolve())
+            assert component.dbt_project.dbt_executable == component.dbt_executable
+    assert "parse --quiet" in log_path.read_text(encoding="utf-8")
+
+    # a home-relative path is expanded rather than anchored to the defs folder
+    c = DbtProjectComponent.resolve_from_yaml(
+        f"project: {tmp_dbt_path!s}\ndbt_executable: ~/bin/dbt"
+    )
+    assert c.dbt_executable == str(Path.home() / "bin" / "dbt")
+
+    # a template that renders None (unset env var) is treated as unset, not as a path
+    c = DbtProjectComponent.resolve_from_yaml(
+        f"project: {tmp_dbt_path!s}\ndbt_executable: '{{{{ env.DAGSTER_DBT_TEST_UNSET_EXECUTABLE }}}}'"
+    )
+    assert c.dbt_executable is None
+
+    # the default leaves executable selection to DbtCliResource
+    c = DbtProjectComponent.resolve_from_yaml(f"project: {tmp_dbt_path!s}")
+    assert c.dbt_project.dbt_executable is None
 
 
 def test_prepare_does_not_recurse_when_state_nested_in_project_dir() -> None:

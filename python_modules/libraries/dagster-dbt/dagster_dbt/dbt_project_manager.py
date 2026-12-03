@@ -1,3 +1,4 @@
+import copy
 import os
 import shutil
 from abc import ABC, abstractmethod
@@ -7,6 +8,7 @@ from typing import TYPE_CHECKING, Annotated
 from urllib.parse import quote, urlparse, urlunparse
 
 from dagster._core.errors import DagsterInvalidDefinitionError
+from dagster._record import replace
 from dagster.components.resolved.base import Resolvable
 from dagster.components.resolved.model import Resolver
 from dagster_shared.utils.fs import rmtree
@@ -49,6 +51,15 @@ class DbtProjectManager(ABC):
     final DbtProject object when ready.
     """
 
+    # Set via `with_dbt_executable`, not a dataclass field, so it stays out of the YAML schema.
+    # Applied when the project is instantiated, so preparation and execution use the same binary.
+    dbt_executable: str | None = None
+
+    def with_dbt_executable(self, dbt_executable: str) -> "DbtProjectManager":
+        manager = copy.copy(self)
+        manager.dbt_executable = dbt_executable
+        return manager
+
     @property
     @abstractmethod
     def defs_state_discriminator(self) -> str: ...
@@ -86,6 +97,9 @@ class NoopDbtProjectManager(DbtProjectManager):
     """
 
     project: "DbtProject"
+
+    def with_dbt_executable(self, dbt_executable: str) -> "NoopDbtProjectManager":
+        return NoopDbtProjectManager(replace(self.project, dbt_executable=dbt_executable))
 
     @property
     def defs_state_discriminator(self) -> str:
@@ -131,6 +145,7 @@ class DbtProjectArgsManager(DbtProjectManager):
         project_dir = self._local_project_dir(state_path) if state_path else self.args.project_dir
         return DbtProject(
             project_dir=project_dir,
+            dbt_executable=self.dbt_executable,
             # allow default values on DbtProject to take precedence
             **{k: v for k, v in kwargs.items() if v is not None and k != "project_dir"},
         )
@@ -202,4 +217,5 @@ class RemoteGitDbtProjectManager(DbtProjectManager, Resolvable):
             project_dir=local_dir / self.repo_relative_path,
             profile=self.profile,
             target=self.target,
+            dbt_executable=self.dbt_executable,
         )
