@@ -354,6 +354,31 @@ def test_dbt_asset_selection_selector(
     assert selected_asset_keys == expected_asset_keys
 
 
+@pytest.mark.parametrize(
+    "selector, expected_names",
+    [
+        ("nested_selector", {"stg_customers", "customers"}),
+        ("nested_selector_union", {"stg_customers", "customers", "orders"}),
+        ("chained_nested_selector", {"stg_customers", "customers"}),
+    ],
+)
+def test_dbt_asset_selection_nested_selector(
+    test_jaffle_shop_manifest: dict[str, Any], selector: str, expected_names: set[str]
+) -> None:
+    expected_keys = {AssetKey(name) for name in expected_names}
+
+    @dbt_assets(manifest=test_jaffle_shop_manifest, selector=selector, project=selection_project())
+    def selected_dbt_assets(): ...
+
+    assert selected_dbt_assets.keys == expected_keys
+
+    @dbt_assets(manifest=test_jaffle_shop_manifest, project=selection_project())
+    def all_dbt_assets(): ...
+
+    selection = build_dbt_asset_selection([all_dbt_assets], dbt_selector=selector)
+    assert selection.resolve([all_dbt_assets]) == expected_keys
+
+
 @pytest.mark.skipif(
     DBT_PYTHON_VERSION is None, reason="selection without a project needs the dbt Core library"
 )
