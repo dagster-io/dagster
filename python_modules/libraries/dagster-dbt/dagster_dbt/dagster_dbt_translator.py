@@ -214,11 +214,14 @@ class DagsterDbtTranslator:
                 # so leaving them on the dep makes the shared stub asset's metadata conflict and the
                 # code location fail to load. Only the value-stable dagster table metadata (table
                 # name, column schema, storage kind) is kept, so identical sources produce identical
-                # dep metadata.
+                # dep metadata. Code references are dropped too: each component's copy of the
+                # project gives the same source a different absolute path.
+                code_references_key = "dagster/code_references"
                 dep_metadata = {
                     key: value
                     for key, value in spec.metadata.items()
                     if not key.startswith(DAGSTER_DBT_METADATA_NAMESPACE)
+                    and key != code_references_key
                 }
 
             deps.append(
