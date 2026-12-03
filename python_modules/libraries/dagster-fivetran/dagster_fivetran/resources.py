@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import time
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from functools import cached_property, partial
@@ -80,6 +81,36 @@ FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES = int(
     os.getenv("DAGSTER_FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES", "3")
 )
 
+DISABLE_SCHEDULE_ON_TRIGGER_DESCRIPTION = (
+    "Whether to set a connector's Fivetran schedule to manual each time this resource triggers "
+    "a sync. True removes the connector's Fivetran schedule and, with it, Fivetran's automatic "
+    "retry of failed syncs. False lets Fivetran keep its schedule and retries while Dagster can "
+    "still trigger extra syncs. Defaults to True; the default will change to False in a future "
+    "release."
+)
+
+
+# The fields default to None rather than this value so that an explicit setting equal to it isn't
+# dropped as a default when Dagster rebuilds the resource for a run.
+_DISABLE_SCHEDULE_ON_TRIGGER_DEFAULT = True
+
+
+def _resolve_disable_schedule_on_trigger(value: bool | None) -> bool:
+    return _DISABLE_SCHEDULE_ON_TRIGGER_DEFAULT if value is None else value
+
+
+def _warn_if_disable_schedule_on_trigger_unset(value: bool | None) -> None:
+    if value is not None:
+        return
+    warnings.warn(
+        "`disable_schedule_on_trigger` is unset, so it defaults to True, which removes the "
+        "connector's Fivetran schedule and Fivetran's automatic retry of failed syncs. The "
+        "default will change to False in a future release. Set `disable_schedule_on_trigger` "
+        "explicitly to silence this warning.",
+        FutureWarning,
+        stacklevel=3,
+    )
+
 
 @deprecated(breaking_version="0.30", additional_warn_text="Use `FivetranWorkspace` instead.")
 class FivetranResource(ConfigurableResource):
@@ -87,12 +118,8 @@ class FivetranResource(ConfigurableResource):
 
     api_key: str = Field(description="The Fivetran API key to use for this resource.")
     api_secret: str = Field(description="The Fivetran API secret to use for this resource.")
-    disable_schedule_on_trigger: bool = Field(
-        default=True,
-        description=(
-            "Specifies if you would like any connector that is sync'd using this "
-            "resource to be automatically taken off its Fivetran schedule."
-        ),
+    disable_schedule_on_trigger: bool | None = Field(
+        default=None, description=DISABLE_SCHEDULE_ON_TRIGGER_DESCRIPTION
     )
     request_max_retries: int = Field(
         default=3,
@@ -109,6 +136,9 @@ class FivetranResource(ConfigurableResource):
     @classmethod
     def _is_dagster_maintained(cls) -> bool:
         return True
+
+    def setup_for_execution(self, context: InitResourceContext) -> None:
+        _warn_if_disable_schedule_on_trigger_unset(self.disable_schedule_on_trigger)
 
     @property
     def _auth(self) -> HTTPBasicAuth:
@@ -275,7 +305,7 @@ class FivetranResource(ConfigurableResource):
             Dict[str, Any]: Parsed json data representing the connector details API response after
                 the sync is started.
         """
-        if self.disable_schedule_on_trigger:
+        if _resolve_disable_schedule_on_trigger(self.disable_schedule_on_trigger):
             self._log.info("Disabling Fivetran sync schedule.")
             self.update_schedule_type(connector_id, "manual")
         self._assert_syncable_connector(connector_id)
@@ -302,7 +332,7 @@ class FivetranResource(ConfigurableResource):
             Dict[str, Any]: Parsed json data representing the connector details API response after
                 the resync is started.
         """
-        if self.disable_schedule_on_trigger:
+        if _resolve_disable_schedule_on_trigger(self.disable_schedule_on_trigger):
             self._log.info("Disabling Fivetran sync schedule.")
             self.update_schedule_type(connector_id, "manual")
         self._assert_syncable_connector(connector_id)
@@ -1023,12 +1053,8 @@ class FivetranWorkspace(ConfigurableResource):
         default=1.0,
         description="Multiplier applied to the delay between retries. Set to >1 for exponential backoff.",
     )
-    disable_schedule_on_trigger: bool = Field(
-        default=True,
-        description=(
-            "Whether to disable the schedule of a connector when it is synchronized using this resource."
-            "Defaults to True."
-        ),
+    disable_schedule_on_trigger: bool | None = Field(
+        default=None, description=DISABLE_SCHEDULE_ON_TRIGGER_DESCRIPTION
     )
     retry_on_reschedule: bool = Field(
         default=True,
@@ -1054,13 +1080,16 @@ class FivetranWorkspace(ConfigurableResource):
 
     @cached_method
     def get_client(self) -> FivetranClient:
+        _warn_if_disable_schedule_on_trigger_unset(self.disable_schedule_on_trigger)
         return FivetranClient(
             api_key=self.api_key,
             api_secret=self.api_secret,
             request_max_retries=self.request_max_retries,
             request_retry_delay=self.request_retry_delay,
             request_backoff_factor=self.request_backoff_factor,
-            disable_schedule_on_trigger=self.disable_schedule_on_trigger,
+            disable_schedule_on_trigger=_resolve_disable_schedule_on_trigger(
+                self.disable_schedule_on_trigger
+            ),
             retry_on_reschedule=self.retry_on_reschedule,
         )
 

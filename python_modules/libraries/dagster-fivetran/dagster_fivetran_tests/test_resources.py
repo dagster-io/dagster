@@ -1,16 +1,17 @@
 import re
+import warnings
 from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
 import responses
-from dagster import AssetExecutionContext, AssetKey, Failure, RetryRequested
+from dagster import AssetExecutionContext, AssetKey, Failure, RetryRequested, asset
 from dagster._config.field_utils import EnvVar
 from dagster._core.definitions.materialize import materialize
 from dagster._core.test_utils import environ
 from dagster._vendored.dateutil import parser
 from dagster_fivetran import FivetranOutput, FivetranSyncConfig, FivetranWorkspace, fivetran_assets
-from dagster_fivetran.resources import FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES
+from dagster_fivetran.resources import FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES, FivetranResource
 from dagster_fivetran.translator import MIN_TIME_STR, FivetranConnectorSetupStateType
 
 from dagster_fivetran_tests.conftest import (
@@ -743,3 +744,42 @@ def test_fetch_workspace_data_empty_groups_warning(
         # Verify warning was logged
         assert any("No Fivetran groups found" in record.message for record in caplog.records)
         assert any("RBAC" in record.message for record in caplog.records)
+
+
+def test_disable_schedule_on_trigger_default_warning() -> None:
+    # Goes through materialize so the resource is rebuilt for the run, which is where an explicit
+    # value equal to the field default would be dropped.
+    @asset
+    def workspace_asset(fivetran: FivetranWorkspace) -> bool:
+        return fivetran.get_client().disable_schedule_on_trigger
+
+    @asset
+    def legacy_asset(fivetran: FivetranResource) -> None: ...
+
+    def _run(asset_def, resource) -> tuple[list[warnings.WarningMessage], object]:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = materialize([asset_def], resources={"fivetran": resource})
+        default_warnings = [w for w in caught if "disable_schedule_on_trigger" in str(w.message)]
+        return default_warnings, result.output_for_node(asset_def.op.name)
+
+    creds = dict(api_key=TEST_API_KEY, api_secret=TEST_API_SECRET)
+
+    caught, disabled = _run(workspace_asset, FivetranWorkspace(account_id=TEST_ACCOUNT_ID, **creds))
+    assert len(caught) == 1
+    assert issubclass(caught[0].category, FutureWarning)
+    assert "default will change to False" in str(caught[0].message)
+    assert disabled is True
+
+    for value in (True, False):
+        workspace = FivetranWorkspace(
+            account_id=TEST_ACCOUNT_ID, disable_schedule_on_trigger=value, **creds
+        )
+        caught, disabled = _run(workspace_asset, workspace)
+        assert caught == []
+        assert disabled is value
+
+    assert len(_run(legacy_asset, FivetranResource(**creds))[0]) == 1
+    for value in (True, False):
+        legacy = FivetranResource(disable_schedule_on_trigger=value, **creds)
+        assert _run(legacy_asset, legacy)[0] == []
