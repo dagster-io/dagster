@@ -1274,7 +1274,9 @@ def test_dbt_selector_subset(test_jaffle_shop_manifest: dict[str, Any]) -> None:
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
         dbt_cli_invocation = dbt.cli(["build"], context=context)
         yield from dbt_cli_invocation.stream()
-        dbt_args.extend(dbt_cli_invocation.process.args)
+        args = dbt_cli_invocation.process.args
+        assert isinstance(args, list)
+        dbt_args.extend(str(arg) for arg in args)
 
     assert my_dbt_assets.keys == {AssetKey("stg_customers"), AssetKey("customers")}
 
