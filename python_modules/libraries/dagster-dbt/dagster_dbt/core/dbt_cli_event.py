@@ -669,8 +669,10 @@ class DbtFusionCliEventMessage(DbtCliEventMessage):
         if unique_id is None:
             return False
 
+        # Fusion emits NodeFinished for source freshness checks too; dbt Core reports those as
+        # LogFreshnessResult, which it never treats as a result event.
         return self.raw_event["info"]["name"] == "NodeFinished" and not unique_id.startswith(
-            "unit_test"
+            ("unit_test", "source.")
         )
 
     def _get_check_passed(self) -> bool:
