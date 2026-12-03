@@ -1,18 +1,24 @@
 import re
 import warnings
 from typing import cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import responses
 from dagster import AssetExecutionContext, AssetKey, Failure, RetryRequested, asset
 from dagster._config.field_utils import EnvVar
 from dagster._core.definitions.materialize import materialize
+from dagster._core.definitions.metadata.metadata_set import TableMetadataSet
 from dagster._core.test_utils import environ
 from dagster._vendored.dateutil import parser
 from dagster_fivetran import FivetranOutput, FivetranSyncConfig, FivetranWorkspace, fivetran_assets
 from dagster_fivetran.resources import FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES, FivetranResource
-from dagster_fivetran.translator import MIN_TIME_STR, FivetranConnectorSetupStateType
+from dagster_fivetran.translator import (
+    MIN_TIME_STR,
+    DagsterFivetranTranslator,
+    FivetranConnectorSetupStateType,
+    FivetranConnectorTableProps,
+)
 
 from dagster_fivetran_tests.conftest import (
     FIVETRAN_API_BASE,
@@ -22,6 +28,8 @@ from dagster_fivetran_tests.conftest import (
     TEST_ACCOUNT_ID,
     TEST_API_KEY,
     TEST_API_SECRET,
+    TEST_DESTINATION_DATABASE,
+    TEST_DESTINATION_SERVICE,
     TEST_MAX_TIME_STR,
     TEST_PREVIOUS_MAX_TIME_STR,
     TEST_SCHEMA_NAME,
@@ -395,6 +403,99 @@ def test_fivetran_sync_and_poll_materialization_method(
             r"dagster - WARNING - (?s:.)+ - The connector with ID (?s:.)+ has not been synced.",
             captured.err,
         )
+
+
+def test_fivetran_sync_and_poll_with_translator_using_destination_props(
+    connector_id: str,
+    fetch_workspace_data_api_mocks: responses.RequestsMock,
+    sync_and_poll: MagicMock,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    class DatabasePrefixTranslator(DagsterFivetranTranslator):
+        def get_asset_spec(self, props: FivetranConnectorTableProps):  # pyright: ignore[reportIncompatibleMethodOverride]
+            spec = super().get_asset_spec(props)
+            assert props.database is not None
+            return spec.replace_attributes(key=spec.key.with_prefix(props.database))
+
+    workspace = FivetranWorkspace(
+        account_id=TEST_ACCOUNT_ID, api_key=TEST_API_KEY, api_secret=TEST_API_SECRET
+    )
+
+    @fivetran_assets(
+        connector_id=connector_id,
+        workspace=workspace,
+        name=connector_id,
+        dagster_fivetran_translator=DatabasePrefixTranslator(),
+    )
+    def my_fivetran_assets(context: AssetExecutionContext, fivetran: FivetranWorkspace):
+        yield from fivetran.sync_and_poll(context=context)
+
+    assert all(key.path[0] == TEST_DESTINATION_DATABASE for key in my_fivetran_assets.keys)
+
+    # All synced tables are in the assets def: keys come from the specs and match the selection
+    result = materialize([my_fivetran_assets], resources={"fivetran": workspace})
+    assert result.success
+    materializations = result.asset_materializations_for_node(connector_id)
+    assert {m.asset_key for m in materializations} == my_fivetran_assets.keys
+    for m in materializations:
+        table_metadata = TableMetadataSet.extract(m.metadata)
+        assert table_metadata.storage_kind == TEST_DESTINATION_SERVICE
+        assert (table_metadata.table_name or "").startswith(f"{TEST_DESTINATION_DATABASE}.")
+    assert not re.search(r"An unexpected asset was materialized", capsys.readouterr().err)
+
+    # The second mocked sync output has a table missing from the assets def; it is translated
+    # with complete props, using the destination fetched once for the run
+    def destination_request_count() -> int:
+        return sum(
+            "/destinations/" in call.request.url for call in fetch_workspace_data_api_mocks.calls
+        )
+
+    destination_requests_before = destination_request_count()
+    result = materialize([my_fivetran_assets], resources={"fivetran": workspace})
+    assert result.success
+    assert sync_and_poll.call_count == 2
+    assert destination_request_count() == destination_requests_before + 1
+    fallback_key = AssetKey(
+        [
+            TEST_DESTINATION_DATABASE,
+            "schema_name_in_destination_1",
+            "another_table_name_in_destination_1",
+        ]
+    )
+    assert fallback_key not in my_fivetran_assets.keys
+    assert fallback_key in {
+        m.asset_key for m in result.asset_materializations_for_node(connector_id)
+    }
+    assert f"An unexpected asset was materialized: {fallback_key}" in capsys.readouterr().err
+
+
+def test_fivetran_sync_and_poll_destination_fetch_failure(
+    connector_id: str,
+    fetch_workspace_data_api_mocks: responses.RequestsMock,
+    sync_and_poll: MagicMock,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    workspace = FivetranWorkspace(
+        account_id=TEST_ACCOUNT_ID, api_key=TEST_API_KEY, api_secret=TEST_API_SECRET
+    )
+
+    @fivetran_assets(connector_id=connector_id, workspace=workspace, name=connector_id)
+    def my_fivetran_assets(context: AssetExecutionContext, fivetran: FivetranWorkspace):
+        yield from fivetran.sync_and_poll(context=context)
+
+    # The sync has landed, so a failed destination lookup still materializes the selected assets
+    with patch(
+        "dagster_fivetran.resources.FivetranClient.get_destination_details",
+        side_effect=Failure("destination lookup failed"),
+    ):
+        result = materialize([my_fivetran_assets], resources={"fivetran": workspace})
+
+    assert result.success
+    materializations = result.asset_materializations_for_node(connector_id)
+    assert {m.asset_key for m in materializations} == my_fivetran_assets.keys
+    for m in materializations:
+        assert TableMetadataSet.extract(m.metadata).storage_kind is None
+    assert "Materializing without destination metadata" in capsys.readouterr().err
 
 
 def test_fivetran_resync_and_poll_materialization_method(
