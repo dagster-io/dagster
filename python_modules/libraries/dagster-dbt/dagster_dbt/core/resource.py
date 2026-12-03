@@ -663,6 +663,11 @@ class DbtCliResource(ConfigurableResource):
             if updated_params.dbt_project
             else self.project_dir
         )
+        # Anchor the target path to the real project so artifacts and logs land there even when
+        # dbt runs from a temporary project copy, which is deleted as soon as the process exits.
+        if not target_path.is_absolute():
+            target_path = project_dir.joinpath(target_path)
+        temp_project_dir = updated_params.temp_project_dir
         env = {
             # Allow IO streaming when running in Windows.
             # Also, allow it to be overriden by the current environment.
@@ -693,7 +698,7 @@ class DbtCliResource(ConfigurableResource):
             **({"DBT_PROFILES_DIR": self.profiles_dir} if self.profiles_dir else {}),
             # The DBT_PROJECT_DIR environment variable is set to the path containing the dbt project
             # See https://docs.getdbt.com/reference/dbt_project.yml for more information.
-            "DBT_PROJECT_DIR": str(project_dir),
+            "DBT_PROJECT_DIR": str(temp_project_dir or project_dir),
         }
 
         # set dbt indirect selection if needed to execute specific dbt tests due to asset check
@@ -717,9 +722,6 @@ class DbtCliResource(ConfigurableResource):
             *profile_args,
             *selection_args,
         ]
-
-        if not target_path.is_absolute():
-            target_path = project_dir.joinpath(target_path)
 
         # run dbt --version to get the dbt core version
         adapter: BaseAdapter | None = None
@@ -746,6 +748,7 @@ class DbtCliResource(ConfigurableResource):
                 adapter=adapter,
                 cli_version=self._cli_version,
                 dbt_project=updated_params.dbt_project,
+                temp_project_dir=temp_project_dir,
             )
 
     def setup_for_execution(self, context: InitResourceContext) -> None:
