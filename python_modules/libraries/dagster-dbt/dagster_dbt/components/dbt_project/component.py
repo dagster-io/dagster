@@ -27,6 +27,7 @@ from dagster_dbt.asset_utils import (
     DBT_DEFAULT_EXCLUDE,
     DBT_DEFAULT_SELECT,
     DBT_DEFAULT_SELECTOR,
+    _validate_no_mixed_partitions_defs,
     build_dbt_specs,
     get_node,
 )
@@ -393,6 +394,9 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
             project=project,
             io_manager_key=None,
         )
+
+        _validate_no_mixed_partitions_defs(asset_specs)
+
         op_spec = self._get_op_spec(project)
 
         @dg.multi_asset(
