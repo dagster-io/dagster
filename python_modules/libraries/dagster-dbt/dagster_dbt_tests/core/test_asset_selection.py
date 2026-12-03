@@ -14,6 +14,7 @@ from dagster_dbt.asset_decorator import dbt_assets
 from dagster_dbt.asset_utils import DBT_DEFAULT_EXCLUDE, DBT_DEFAULT_SELECT
 from dagster_dbt.compat import DBT_PYTHON_VERSION
 from dagster_dbt.dbt_manifest_asset_selection import DbtManifestAssetSelection
+from dagster_dbt.errors import DagsterDbtCliRuntimeError
 from dagster_dbt.utils import _select_unique_ids_from_manifest
 from dagster_shared.check.functions import ParameterCheckError
 
@@ -424,11 +425,6 @@ def test_dbt_asset_selection_path_selector_with_project(
     assert path_selected_asset_keys == expected_asset_keys
 
 
-@pytest.mark.xfail(
-    DBT_PYTHON_VERSION is None,
-    strict=True,
-    reason="only the dbt Core selection path rejects `select`/`exclude` combined with `selector`",
-)
 def test_dbt_asset_selection_selector_invalid(
     test_jaffle_shop_manifest: dict[str, Any],
 ) -> None:
@@ -452,7 +448,14 @@ def test_dbt_asset_selection_selector_invalid(
         )
         def selected_dbt_assets(): ...
 
-    with pytest.raises(ValueError):
+    # dbt Fusion reports an unknown selector from `dbt list` rather than raising in-process.
+    with (
+        pytest.raises(
+            DagsterDbtCliRuntimeError, match="Unknown selector `fake_selector_does_not_exist`"
+        )
+        if DBT_PYTHON_VERSION is None
+        else pytest.raises(ValueError)
+    ):
 
         @dbt_assets(
             manifest=test_jaffle_shop_manifest,

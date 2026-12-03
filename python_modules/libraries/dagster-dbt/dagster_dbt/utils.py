@@ -52,6 +52,13 @@ def select_unique_ids(
     manifest_json: Mapping[str, Any],
 ) -> AbstractSet[str]:
     """Given dbt selection paramters, return the unique ids of all resources that match that selection."""
+    # Must precede every path-specific branch and early return, or a path can skip it.
+    select_specified = select and select != "fqn:*"
+    check.param_invariant(
+        not ((select_specified or exclude) and selector),
+        "selector",
+        "Cannot provide both a selector and a select/exclude param.",
+    )
     manifest_version = version.parse(manifest_json.get("metadata", {}).get("dbt_version", "0.0.0"))
     # dbt-core available, fastest to use the library directly
     if DBT_PYTHON_VERSION is not None:
@@ -138,13 +145,6 @@ def _select_unique_ids_from_manifest(
     from dbt.contracts.selection import SelectorFile
     from dbt.graph.selector_spec import IndirectSelection, SelectionSpec
     from networkx import DiGraph
-
-    select_specified = select and select != "fqn:*"
-    check.param_invariant(
-        not ((select_specified or exclude) and selector),
-        "selector",
-        "Cannot provide both a selector and a select/exclude param.",
-    )
 
     # NOTE: this was faster than calling `Manifest.from_dict`, so we are keeping this.
     class _DictShim(dict):
