@@ -12,8 +12,8 @@ from dagster._core.test_utils import create_run_for_test
 from dagster._core.workspace.context import WorkspaceProcessContext, WorkspaceRequestContext
 from dagster._core.workspace.load_target import PythonFileTarget
 from dagster._daemon import execute_run_monitoring_iteration
-from dagster_celery.defaults import broker_url
 from dagster_celery.config import TASK_RESUME_JOB_NAME
+from dagster_celery.defaults import broker_url
 from dagster_celery.tags import DAGSTER_CELERY_TASK_ID_TAG
 from dagster_shared import seven
 
