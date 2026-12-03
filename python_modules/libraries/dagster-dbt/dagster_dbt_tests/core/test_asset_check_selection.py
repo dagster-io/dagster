@@ -1,17 +1,27 @@
+from functools import cache
 from typing import Any
 
 import pytest
 from dagster import AssetCheckKey, AssetKey, AssetsDefinition
 from dagster._core.definitions.assets.graph.asset_graph import AssetGraph
-from dagster_dbt import build_dbt_asset_selection
+from dagster_dbt import DbtProject, build_dbt_asset_selection
 from dagster_dbt.asset_decorator import dbt_assets
+from dagster_dbt.compat import DBT_PYTHON_VERSION
 
-pytest.importorskip("dbt.version", "1.6")
+from dagster_dbt_tests.dbt_projects import test_asset_checks_path
+
+pytestmark = pytest.mark.dbt2
+
+
+@cache
+def selection_project() -> DbtProject | None:
+    """Without dbt-core, selection is evaluated by shelling out to the dbt CLI, which needs the project."""
+    return DbtProject(test_asset_checks_path) if DBT_PYTHON_VERSION is None else None
 
 
 @pytest.fixture(name="my_dbt_assets", scope="module")
 def my_dbt_assets_fixture(test_asset_checks_manifest: dict[str, Any]) -> AssetsDefinition:
-    @dbt_assets(manifest=test_asset_checks_manifest)
+    @dbt_assets(manifest=test_asset_checks_manifest, project=selection_project())
     def my_dbt_assets(): ...
 
     return my_dbt_assets

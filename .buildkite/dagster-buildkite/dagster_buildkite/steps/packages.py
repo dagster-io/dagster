@@ -750,13 +750,14 @@ def _library_packages_with_custom_config(ctx: BuildkiteContext) -> list[PackageS
             oss_path("python_modules/libraries/dagster-dbt/"),
             skip_run_fn=_get_dbt_only_skip_reason,
             name="dagster-dbt-fusion",
+            # dbt v2 (the Fusion engine) installed from PyPI (`pip install dbt`). The duckdb
+            # factor also runs the `dbt2`-marked tests shared with the dbt Core factors.
             pytest_tox_factors=[
                 ToxFactor(
                     "dbtfusion-snowflake",
                     concurrency=1,
                     concurrency_group="dagster-dbt-fusion-snowflake",
                 ),
-                # dbt v2 installed from PyPI (`pip install dbt`), on duckdb.
                 ToxFactor("dbt2-duckdb"),
             ],
             unsupported_python_versions=[

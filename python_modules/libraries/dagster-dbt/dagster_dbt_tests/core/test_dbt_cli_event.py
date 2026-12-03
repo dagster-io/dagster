@@ -3,6 +3,8 @@ from dagster import AssetCheckEvaluation, AssetCheckSeverity, AssetMaterializati
 from dagster_dbt.core.dbt_cli_event import DbtCoreCliEventMessage
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator
 
+pytestmark = pytest.mark.dbt2
+
 MANIFEST = {
     "metadata": {
         "invocation_id": "c630c6bf-633e-4612-8e46-2f170224066c",

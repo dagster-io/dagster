@@ -1,7 +1,6 @@
 import os
 import shutil
 import stat
-import sys
 import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -40,7 +39,11 @@ from dagster_dbt.components.dbt_project.component import (
 )
 from dagster_dbt.dbt_project import DagsterDbtProjectPreparer
 from dagster_dbt.dbt_project_manager import DbtProjectArgsManager
-from dagster_dbt_tests.dbt_projects import test_metadata_path
+from dagster_dbt_tests.dbt_projects import (
+    IS_FUSION,
+    test_fusion_compatible_jaffle_shop_path,
+    test_metadata_path,
+)
 from dagster_dg_cli.cli import cli as dg_cli
 from dagster_shared import check
 
@@ -54,8 +57,27 @@ from dagster_tests.components_tests.utils import (
     load_component_for_test,
 )
 
+pytestmark = pytest.mark.dbt2
+
 STUB_LOCATION_PATH = Path(__file__).parent / "code_locations" / "dbt_project_location"
 COMPONENT_RELPATH = "defs/jaffle_shop_dbt"
+
+
+def copy_jaffle_shop_location(src: Path, dst: Path) -> Path:
+    """Copy a code location that embeds jaffle_shop, swapping in the Fusion-format project
+    under dbt v2 (see `dagster_dbt_tests.dbt_projects`). Returns the dbt project path.
+    """
+    shutil.copytree(src, dst, dirs_exist_ok=True)
+    dbt_path = dst / "defs/jaffle_shop_dbt/jaffle_shop"
+    if IS_FUSION:
+        shutil.rmtree(dbt_path)
+        shutil.copytree(
+            test_fusion_compatible_jaffle_shop_path,
+            dbt_path,
+            ignore=shutil.ignore_patterns("target", "dbt_packages", "logs", "*.duckdb*"),
+        )
+    return dbt_path
+
 
 JAFFLE_SHOP_KEYS = {
     AssetKey("customers"),
@@ -87,9 +109,8 @@ def _setup() -> Iterator:
 @pytest.fixture(scope="module")
 def dbt_path() -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as temp_dir:
-        shutil.copytree(STUB_LOCATION_PATH, temp_dir, dirs_exist_ok=True)
+        dbt_path = copy_jaffle_shop_location(STUB_LOCATION_PATH, Path(temp_dir))
         # make sure a manifest.json file is created
-        dbt_path = Path(temp_dir) / "defs/jaffle_shop_dbt/jaffle_shop"
         project = DbtProject(dbt_path)
         project.preparer.prepare(project)
         yield dbt_path
@@ -98,9 +119,7 @@ def dbt_path() -> Iterator[Path]:
 @pytest.fixture(scope="function")
 def tmp_dbt_path() -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as temp_dir:
-        shutil.copytree(STUB_LOCATION_PATH, temp_dir, dirs_exist_ok=True)
-        dbt_path = Path(temp_dir) / "defs/jaffle_shop_dbt/jaffle_shop"
-        yield dbt_path
+        yield copy_jaffle_shop_location(STUB_LOCATION_PATH, Path(temp_dir))
 
 
 class TestDbtOpCustomization(TestOpCustomization):
@@ -286,20 +305,20 @@ DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH = (
 )
 
 
-def test_dependency_on_dbt_project():
-    # Ensure DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH is an importable python module
-    sys.path.append(str(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH.parent))
+def test_dependency_on_dbt_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    location_path = tmp_path / DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH.name
+    dbt_path = copy_jaffle_shop_location(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH, location_path)
+    # Ensure the location is an importable python module
+    monkeypatch.syspath_prepend(str(location_path.parent))
 
     # there's an order of operations issue here, wherein the dependency on the dbt project only
     # loads the component (and doesn't build definitions), but the dbt project only ensures that
     # the manifest exists during the build process. we should figure out a more systemtic way to
     # fix this issue.
-    project = DbtProject(
-        Path(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH) / "defs/jaffle_shop_dbt/jaffle_shop"
-    )
+    project = DbtProject(dbt_path)
     project.preparer.prepare(project)
 
-    defs = build_component_defs(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH / "defs")
+    defs = build_component_defs(location_path / "defs")
 
     assert AssetKey("downstream_of_customers") in defs.resolve_asset_graph().get_all_asset_keys()
     downstream_of_customers_def = defs.resolve_assets_def("downstream_of_customers")
@@ -380,9 +399,9 @@ def test_state_path(
     )
     state_path = comp.dbt_project.state_path
     assert state_path
-    assert Path(state_path).relative_to(dbt_path.resolve())
+    assert Path(state_path).resolve().relative_to(dbt_path.resolve())
     assert comp.dbt_project.state_path
-    assert comp.dbt_project.state_path.resolve() == Path(state_path)
+    assert comp.dbt_project.state_path.resolve() == Path(state_path).resolve()
     assert comp.dbt_project.target == "target"
     assert comp.dbt_project.profile == "profile"
 
@@ -958,6 +977,11 @@ def test_subclass_with_op_config_schema_and_custom_get_asset_spec(dbt_path: Path
         assert result.success
 
 
+@pytest.mark.skipif(
+    IS_FUSION,
+    reason="the test_dagster_metadata project declares source `meta` at the top level, which the"
+    " dbt Fusion engine ignores",
+)
 def test_upstream_source_metadata_flows_to_stub_asset() -> None:
     """Test that source metadata is included on stub assets when enable_source_metadata is True."""
     # Prepare the manifest for test_metadata_path
@@ -1024,12 +1048,14 @@ def test_include_metadata_insights_calls_with_insights(dbt_path: Path) -> None:
     mock_iterator = MagicMock()
     mock_iterator.with_insights.return_value = iter([])
 
-    context = dg.build_asset_context()
     mock_dbt = MagicMock(spec=DbtCliResource)
     mock_dbt.cli.return_value.stream.return_value = mock_iterator
 
     # Call _get_dbt_event_iterator and verify with_insights was chained
-    with _set_resolution_context(ResolutionContext.default()):
+    with (
+        dg.build_asset_context() as context,
+        _set_resolution_context(ResolutionContext.default()),
+    ):
         comp._get_dbt_event_iterator(context, mock_dbt)  # noqa: SLF001
     mock_iterator.with_insights.assert_called_once()
 
@@ -1044,11 +1070,13 @@ def test_include_metadata_without_insights_does_not_call_with_insights(dbt_path:
     mock_iterator = MagicMock()
     mock_iterator.fetch_column_metadata.return_value = mock_iterator
 
-    context = dg.build_asset_context()
     mock_dbt = MagicMock(spec=DbtCliResource)
     mock_dbt.cli.return_value.stream.return_value = mock_iterator
 
-    with _set_resolution_context(ResolutionContext.default()):
+    with (
+        dg.build_asset_context() as context,
+        _set_resolution_context(ResolutionContext.default()),
+    ):
         comp._get_dbt_event_iterator(context, mock_dbt)  # noqa: SLF001
     mock_iterator.with_insights.assert_not_called()
     mock_iterator.fetch_column_metadata.assert_called_once()
