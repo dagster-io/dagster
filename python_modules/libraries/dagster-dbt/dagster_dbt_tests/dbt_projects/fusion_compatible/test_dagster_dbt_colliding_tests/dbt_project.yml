@@ -1,0 +1,12 @@
+name: "test_dagster_dbt_colliding_tests"
+
+config-version: 2
+version: "0.1"
+
+profile: "jaffle_shop"
+
+model-paths: ["models"]
+
+target-path: "target"
+
+require-dbt-version: [">=1.0.0", "<2.0.0"]

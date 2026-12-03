@@ -16,6 +16,7 @@ FUSION_COMPATIBLE_PROJECTS = frozenset(
         "jaffle_shop",
         "test_dagster_asset_checks",
         "test_dagster_dbt_alias",
+        "test_dagster_dbt_colliding_tests",
         "test_dagster_dbt_functions",
         "test_dagster_dbt_source_freshness",
         "test_dagster_exceptions",
@@ -35,7 +36,7 @@ test_pre_packaged_jaffle_shop_path = projects_path.joinpath("pre_packaged_jaffle
 test_asset_checks_path = _project_path("test_dagster_asset_checks")
 test_asset_key_exceptions_path = projects_path.joinpath("test_dagster_asset_key_exceptions")
 test_dbt_alias_path = _project_path("test_dagster_dbt_alias")
-test_dbt_colliding_tests_path = projects_path.joinpath("test_dagster_dbt_colliding_tests")
+test_dbt_colliding_tests_path = _project_path("test_dagster_dbt_colliding_tests")
 test_dbt_functions_path = _project_path("test_dagster_dbt_functions")
 test_dbt_model_versions_path = projects_path.joinpath("test_dagster_dbt_model_versions")
 test_dbt_python_interleaving_path = projects_path.joinpath("test_dagster_dbt_python_interleaving")
