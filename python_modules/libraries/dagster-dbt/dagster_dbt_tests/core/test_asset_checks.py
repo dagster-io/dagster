@@ -13,6 +13,7 @@ from dagster import (
     AssetKey,
     AssetsDefinition,
     AssetSelection,
+    DagsterInvalidDefinitionError,
     ExecuteInProcessResult,
     OpExecutionContext,
     Output,
@@ -957,3 +958,89 @@ def test_dbt_source_tests_checks_enabled(
         if eval_result.asset_key == AssetKey(["jaffle_shop", "raw_customers"])
     ]
     assert len(asset_check_results) == expected_num_source_test_execs
+
+
+def test_colliding_test_names_are_rejected(
+    test_dbt_colliding_tests_manifest: dict[str, Any],
+) -> None:
+    colliding_unique_ids = sorted(
+        unique_id
+        for unique_id, node in test_dbt_colliding_tests_manifest["nodes"].items()
+        if node["resource_type"] == "test"
+    )
+    assert len(colliding_unique_ids) == 2
+    assert len({unique_id.rsplit(".", 1)[0] for unique_id in colliding_unique_ids}) == 1
+
+    with pytest.raises(DagsterInvalidDefinitionError) as exc_info:
+
+        @dbt_assets(manifest=test_dbt_colliding_tests_manifest)
+        def my_dbt_assets(): ...
+
+    error_message = str(exc_info.value)
+    assert "conflicting Dagster asset check identifiers" in error_message
+    assert "orders:accepted_values_orders_status__a_b" in error_message
+    assert "models/schema.yml" in error_message
+    for unique_id in colliding_unique_ids:
+        assert unique_id in error_message
+
+
+def test_distinct_asset_check_keys_with_same_python_identifier_are_rejected() -> None:
+    from dagster_dbt.asset_utils import _validate_check_identifiers
+
+    manifest = {
+        "nodes": {
+            "test.test_project.test_name.abc123": {
+                "original_file_path": "models/_models.yml",
+            },
+            "test.test_project.test_name.def456": {
+                "original_file_path": "models/_other.yml",
+            },
+        },
+        "sources": {},
+    }
+    first_key = AssetCheckKey(asset_key=AssetKey(["foo-bar"]), name="test_name")
+    second_key = AssetCheckKey(asset_key=AssetKey(["foo.bar"]), name="test_name")
+    check_identifier = AssetCheckSpec(
+        asset=first_key.asset_key, name=first_key.name
+    ).get_python_identifier()
+
+    assert first_key != second_key
+    assert (
+        check_identifier
+        == AssetCheckSpec(asset=second_key.asset_key, name=second_key.name).get_python_identifier()
+    )
+
+    with pytest.raises(DagsterInvalidDefinitionError) as exc_info:
+        _validate_check_identifiers(
+            manifest,
+            {
+                check_identifier: {
+                    "test.test_project.test_name.abc123": first_key,
+                    "test.test_project.test_name.def456": second_key,
+                }
+            },
+        )
+
+    error_message = str(exc_info.value)
+    assert first_key.to_user_string() in error_message
+    assert second_key.to_user_string() in error_message
+
+
+def test_same_test_via_multiple_parents_is_valid(
+    test_asset_checks_manifest: dict[str, Any],
+) -> None:
+    """A test reachable from multiple parents (e.g., relationships test) should remain valid."""
+
+    @dbt_assets(
+        manifest=test_asset_checks_manifest,
+        dagster_dbt_translator=dagster_dbt_translator_with_checks,
+    )
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        yield from dbt.cli(["build"], context=context).stream()
+
+    relationship_checks = [
+        spec
+        for spec in my_dbt_assets.check_specs_by_output_name.values()
+        if "relationships" in spec.name
+    ]
+    assert len(relationship_checks) > 0
