@@ -366,6 +366,45 @@ def test_submit_run():
             assert instance.run_coordinator.queue()[0].run_id == run.run_id  # ty: ignore[unresolved-attribute]
 
 
+def test_submit_run_with_run():
+    with dg.instance_for_test(
+        overrides={
+            "run_coordinator": {
+                "module": "dagster._core.test_utils",
+                "class": "MockedRunCoordinator",
+            }
+        }
+    ) as instance:
+        with get_bar_workspace(instance) as workspace:
+            remote_job = (
+                workspace.get_code_location("bar_code_location")
+                .get_repository("bar_repo")
+                .get_full_job("foo")
+            )
+
+            run = create_run_for_test(
+                instance=instance,
+                job_name=remote_job.name,
+                remote_job_origin=remote_job.get_remote_origin(),
+                job_code_origin=remote_job.get_python_origin(),
+            )
+            other_run = create_run_for_test(
+                instance=instance,
+                job_name=remote_job.name,
+                remote_job_origin=remote_job.get_remote_origin(),
+                job_code_origin=remote_job.get_python_origin(),
+            )
+
+            with pytest.raises(CheckError, match="does not match"):
+                instance.submit_run(run.run_id, workspace, run=other_run)
+
+            with patch.object(instance, "get_run_by_id") as get_run_by_id:
+                instance.submit_run(run.run_id, workspace, run=run)
+            get_run_by_id.assert_not_called()
+
+            assert [r.run_id for r in instance.run_coordinator.queue()] == [run.run_id]  # ty: ignore[unresolved-attribute]
+
+
 def test_create_run_adds_code_location_tag():
     """Test that CODE_LOCATION_TAG is automatically added when remote_job_origin is provided."""
     with dg.instance_for_test() as instance:

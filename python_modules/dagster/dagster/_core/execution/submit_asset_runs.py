@@ -321,7 +321,11 @@ async def submit_job_entity_run(
     check_for_debug_crash(debug_crash_flags, "RUN_CREATED")
     check_for_debug_crash(debug_crash_flags, f"RUN_CREATED_{run_request_index}")
 
-    instance.submit_run(run_to_submit.run_id, workspace_process_context.create_request_context())
+    instance.submit_run(
+        run_to_submit.run_id,
+        workspace_process_context.create_request_context(),
+        run=run_to_submit,
+    )
 
     check_for_debug_crash(debug_crash_flags, "RUN_SUBMITTED")
     check_for_debug_crash(debug_crash_flags, f"RUN_SUBMITTED_{run_request_index}")
@@ -394,7 +398,11 @@ async def submit_asset_run(
     check_for_debug_crash(debug_crash_flags, "RUN_CREATED")
     check_for_debug_crash(debug_crash_flags, f"RUN_CREATED_{run_request_index}")
 
-    instance.submit_run(run_to_submit.run_id, workspace_process_context.create_request_context())
+    instance.submit_run(
+        run_to_submit.run_id,
+        workspace_process_context.create_request_context(),
+        run=run_to_submit,
+    )
 
     check_for_debug_crash(debug_crash_flags, "RUN_SUBMITTED")
     check_for_debug_crash(debug_crash_flags, f"RUN_SUBMITTED_{run_request_index}")
