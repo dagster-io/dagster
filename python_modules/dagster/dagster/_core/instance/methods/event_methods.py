@@ -268,24 +268,6 @@ class EventMethods:
             else:
                 return
 
-        if len(events) == 1:
-            self._event_storage_impl.store_event(events[0])
-        else:
-            try:
-                self._event_storage_impl.store_event_batch(events)
-
-            # Fall back to storing events one by one if writing a batch fails. We catch a generic
-            # Exception because that is the parent class of the actually received error,
-            # dagster_cloud_cli.core.errors.GraphQLStorageError, which we cannot import here due to
-            # it living in a cloud package.
-            except Exception as e:
-                sys.stderr.write(f"Exception while storing event batch: {e}\n")
-                sys.stderr.write(
-                    "Falling back to storing multiple single-event storage requests...\n"
-                )
-                for event in events:
-                    self._event_storage_impl.store_event(event)
-
         for event in events:
             run_id = event.run_id
             if (
@@ -317,7 +299,27 @@ class EventMethods:
                             ).lower()
                         },
                     )
-            for sub in self._subscribers_impl[run_id]:
+
+        if len(events) == 1:
+            self._event_storage_impl.store_event(events[0])
+        else:
+            try:
+                self._event_storage_impl.store_event_batch(events)
+
+            # Fall back to storing events one by one if writing a batch fails. We catch a generic
+            # Exception because that is the parent class of the actually received error,
+            # dagster_cloud_cli.core.errors.GraphQLStorageError, which we cannot import here due to
+            # it living in a cloud package.
+            except Exception as e:
+                sys.stderr.write(f"Exception while storing event batch: {e}\n")
+                sys.stderr.write(
+                    "Falling back to storing multiple single-event storage requests...\n"
+                )
+                for event in events:
+                    self._event_storage_impl.store_event(event)
+
+        for event in events:
+            for sub in self._subscribers_impl[event.run_id]:
                 sub(event)
 
     def _should_retry_run(self, run, run_failure_reason):
