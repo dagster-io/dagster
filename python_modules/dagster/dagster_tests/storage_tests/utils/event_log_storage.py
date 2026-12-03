@@ -5,10 +5,10 @@ import string
 import sys
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-from typing import Optional, cast
+from typing import Any, Optional, cast
 from unittest import mock
 
 import dagster as dg
@@ -79,7 +79,7 @@ from dagster._core.storage.event_log.migration import (
     EVENT_LOG_DATA_MIGRATIONS,
     migrate_asset_key_data,
 )
-from dagster._core.storage.event_log.schema import SqlEventLogStorageTable
+from dagster._core.storage.event_log.schema import ConcurrencySlotsTable, SqlEventLogStorageTable
 from dagster._core.storage.event_log.sql_event_log import DYNAMIC_PARTITION_MEMBERSHIP_CHUNK_SIZE
 from dagster._core.storage.event_log.sqlite.sqlite_event_log import SqliteEventLogStorage
 from dagster._core.storage.partition_status_cache import AssetStatusCacheValue
@@ -5985,13 +5985,11 @@ class TestEventLogStorage:
         storage.delete_events(run_id=two)
         assert storage.get_concurrency_run_ids() == set()
 
-    def test_claim_concurrency_slot_already_claimed(self, storage: EventLogStorage):
+    def test_claim_concurrency_slot_already_claimed(self, storage: EventLogStorage) -> None:
         if not storage.supports_global_concurrency_limits:
             pytest.skip("storage does not support global op concurrency")
         if not isinstance(storage, SqlEventLogStorage):
             pytest.skip("only applies to sql event log storage")
-
-        from dagster._core.storage.event_log.schema import ConcurrencySlotsTable
 
         run_id_one = make_new_run_id()
         run_id_two = make_new_run_id()
@@ -6013,10 +6011,10 @@ class TestEventLogStorage:
             ).fetchone()[0]
 
         class _StaleSelectConnection:
-            def __init__(self, conn):
+            def __init__(self, conn: Any) -> None:
                 self._conn = conn
 
-            def execute(self, statement, *args, **kwargs):
+            def execute(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
                 # simulate a concurrent claim that read the slot as free before it was taken
                 if isinstance(statement, db.sql.expression.Select):
                     return mock.Mock(fetchone=lambda: (slot_id,))
@@ -6025,7 +6023,7 @@ class TestEventLogStorage:
         original_index_connection = storage.index_connection
 
         @contextmanager
-        def _stale_index_connection():
+        def _stale_index_connection() -> Iterator[_StaleSelectConnection]:
             with original_index_connection() as conn:
                 yield _StaleSelectConnection(conn)
 

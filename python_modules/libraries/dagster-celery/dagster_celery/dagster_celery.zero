@@ -30,5 +30,5 @@ What we assume:
 11. The broker delivers a sent task at least once. With RabbitMQ, a task can be redelivered after a worker
     connection drops. With Redis, a task that is not acknowledged within the visibility timeout can be
     redelivered while the first worker is still running it.
-12. The instance's report-run-failed and report-run-canceled ignore runs that have already finished, so a
-    repeated decision does not add a second terminal event.
+12. The instance's report-run-failed and report-run-canceled do not ignore finished runs. Callers must
+    check the current run status, since a repeated terminal event can overwrite a finished run's status.

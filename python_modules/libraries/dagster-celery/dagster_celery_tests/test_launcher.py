@@ -263,7 +263,7 @@ def test_terminated_run(
 def test_resume_run_task_arguments(
     instance: DagsterInstance,
     workspace: WorkspaceRequestContext,
-):
+) -> None:
     remote_job = (
         workspace.get_code_location("test")
         .get_repository("celery_test_repository")
@@ -297,7 +297,7 @@ def test_check_run_worker_health_task_succeeded(
     instance: DagsterInstance,
     run_status: DagsterRunStatus,
     expected_worker_status: WorkerStatus,
-):
+) -> None:
     run = create_run_for_test(
         instance,
         job_name="noop_job",

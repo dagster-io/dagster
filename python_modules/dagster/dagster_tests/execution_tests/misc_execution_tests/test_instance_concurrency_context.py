@@ -229,7 +229,9 @@ def test_zero_concurrency_key(concurrency_instance_op_granularity):
 
 @mock.patch("dagster._core.execution.plan.instance_concurrency_context.INITIAL_INTERVAL_VALUE", 0.1)
 @mock.patch("dagster._core.execution.plan.instance_concurrency_context.STEP_UP_BASE", 1)
-def test_removed_limit_frees_pending_step(concurrency_instance_op_granularity):
+def test_removed_limit_frees_pending_step(
+    concurrency_instance_op_granularity: dg.DagsterInstance,
+) -> None:
     run = concurrency_instance_op_granularity.create_run_for_job(
         define_foo_job(), run_id=make_new_run_id()
     )

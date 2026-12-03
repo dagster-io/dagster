@@ -251,10 +251,10 @@ def test_engine_error(instance: DagsterInstance, tempdir: str):
             )
 
 
-def test_engine_error_with_independent_branch(instance: DagsterInstance, tempdir: str):
-    errors = []
+def test_engine_error_with_independent_branch(instance: DagsterInstance, tempdir: str) -> None:
+    errors: list[Exception] = []
 
-    def _run():
+    def _run() -> None:
         try:
             execute_job(
                 ReconstructableJob.for_file(REPO_FILE, "engine_error_independent_branch"),
