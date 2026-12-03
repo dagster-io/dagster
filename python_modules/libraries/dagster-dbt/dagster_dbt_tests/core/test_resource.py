@@ -32,6 +32,7 @@ from pytest_mock import MockerFixture
 
 from dagster_dbt_tests.dbt_projects import (
     IS_FUSION,
+    test_dbt_functions_path,
     test_dbt_source_freshness_path,
     test_exceptions_path,
     test_jaffle_shop_path,
@@ -514,6 +515,26 @@ def test_dbt_source_freshness_execution(test_dbt_source_freshness_manifest: dict
     assert "source.test_dagster_dbt_source_freshness.jaffle_shop.raw_customers" in {
         r["unique_id"] for r in freshness_results
     }
+
+
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.11.0"),
+    reason="dbt udf support is only available in `dbt-core>=1.11.0`",
+)
+def test_dbt_function_execution(test_dbt_functions_manifest: dict[str, Any]) -> None:
+    """A dbt function (UDF) result yields no Dagster events, as on dbt Core."""
+    dbt = DbtCliResource(project_dir=os.fspath(test_dbt_functions_path))
+
+    # duckdb can't create the Python UDF, but the failed node still produces a result.
+    invocation = dbt.cli(
+        ["build", "--select", "resource_type:function"],
+        manifest=test_dbt_functions_manifest,
+        raise_on_error=False,
+    )
+    assert list(invocation.stream()) == []
+
+    [function_result] = invocation.get_artifact("run_results.json")["results"]
+    assert function_result["unique_id"] == "function.test_dagster_dbt_functions.is_positive_int"
 
 
 @pytest.mark.parametrize(

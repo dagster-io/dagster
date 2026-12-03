@@ -666,19 +666,25 @@ class DbtCoreCliEventMessage(DbtCliEventMessage):
         )
 
 
+_RESULT_EVENT_RESOURCE_TYPES = frozenset(
+    {NodeType.Seed, NodeType.Model, NodeType.Snapshot, NodeType.Test}
+)
+
+
 class DbtFusionCliEventMessage(DbtCliEventMessage):
     """Represents a dbt CLI event that was produced using the dbt Fusion engine."""
 
     @property
     def is_result_event(self) -> bool:
-        unique_id = self.raw_event["data"].get("node_info", {}).get("unique_id")
-        if unique_id is None:
+        node_info = self.raw_event["data"].get("node_info", {})
+        if node_info.get("unique_id") is None:
             return False
 
-        # Fusion emits NodeFinished for source freshness checks too; dbt Core reports those as
-        # LogFreshnessResult, which it never treats as a result event.
-        return self.raw_event["info"]["name"] == "NodeFinished" and not unique_id.startswith(
-            ("unit_test", "source.")
+        # Fusion emits NodeFinished for every node (unit tests, source freshness, functions, ...),
+        # so match dbt Core, which only treats seed, model, snapshot, and test results as results.
+        return (
+            self.raw_event["info"]["name"] == "NodeFinished"
+            and node_info.get("resource_type") in _RESULT_EVENT_RESOURCE_TYPES
         )
 
     def _get_failure_count(self) -> int | None:
