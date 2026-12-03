@@ -107,6 +107,31 @@ class TimingMetadata(Generic[T_EntityKey]):
             return true_subset
         return timing.get_untimed_subset(true_subset, empty=empty)
 
+    @classmethod
+    def merge_for_subsets(
+        cls,
+        timing_and_subsets: Sequence[
+            tuple["TimingMetadata[T_EntityKey] | None", EntitySubset[T_EntityKey]]
+        ],
+        true_subset: EntitySubset[T_EntityKey],
+        empty: EntitySubset[T_EntityKey],
+    ) -> "TimingMetadata[T_EntityKey] | None":
+        """Merge timing metadata across child results, restrict to ``true_subset``, and track
+        entities matched by any untimed child or untimed branch within ``true_subset``.
+        """
+        if true_subset.is_empty:
+            return None
+        merged = cls.merge([timing for timing, _ in timing_and_subsets])
+        restricted = merged.restrict_to_subset(true_subset) if merged else None
+        if restricted is None:
+            return None
+        untimed = empty
+        for timing, child_true_subset in timing_and_subsets:
+            untimed = untimed.compute_union(
+                cls.get_untimed_subset_for_result(timing, child_true_subset, empty=empty)
+            )
+        return restricted.with_untimed_subset(untimed.compute_intersection(true_subset))
+
     def subset_with_later_timestamps_than(
         self,
         other: "TimingMetadata[T_EntityKey]",
@@ -114,6 +139,8 @@ class TimingMetadata(Generic[T_EntityKey]):
     ) -> EntitySubset[T_EntityKey]:
         """Returns the subset where self has a later timestamp than other."""
         other_covered = other.get_covered_subset(empty)
+        if other.untimed_subset is not None:
+            other_covered = other_covered.compute_difference(other.untimed_subset)
         if other_covered.is_empty:
             return empty
 

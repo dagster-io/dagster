@@ -221,20 +221,11 @@ class DepsAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
         empty: "EntitySubset[T_EntityKey]",
     ) -> TimingMetadata[T_EntityKey] | None:
         """Merge timing metadata across multiple dep results and restrict to true_subset."""
-        if true_subset.is_empty:
-            return None
-        merged = TimingMetadata.merge([result.timing_metadata for result in results])
-        restricted = merged.restrict_to_subset(true_subset) if merged else None
-        if restricted is None:
-            return None
-        untimed = empty
-        for result in results:
-            untimed = untimed.compute_union(
-                TimingMetadata.get_untimed_subset_for_result(
-                    result.timing_metadata, result.true_subset, empty=empty
-                )
-            )
-        return restricted.with_untimed_subset(untimed.compute_intersection(true_subset))
+        return TimingMetadata.merge_for_subsets(
+            [(result.timing_metadata, result.true_subset) for result in results],
+            true_subset=true_subset,
+            empty=empty,
+        )
 
     @public
     def replace(

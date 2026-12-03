@@ -67,22 +67,11 @@ class AndAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
             ).evaluate_async()
             child_results.append(child_result)
             true_subset = true_subset.compute_intersection(child_result.true_subset)
-        merged_timing = TimingMetadata.merge([r.timing_metadata for r in child_results])
-        timing_metadata = (
-            merged_timing.restrict_to_subset(true_subset)
-            if merged_timing and not true_subset.is_empty
-            else None
+        timing_metadata = TimingMetadata.merge_for_subsets(
+            [(r.timing_metadata, r.true_subset) for r in child_results],
+            true_subset=true_subset,
+            empty=context.get_empty_subset(),
         )
-        if timing_metadata is not None:
-            empty = context.get_empty_subset()
-            untimed_subset = true_subset
-            for child_result in child_results:
-                untimed_subset = untimed_subset.compute_intersection(
-                    TimingMetadata.get_untimed_subset_for_result(
-                        child_result.timing_metadata, child_result.true_subset, empty=empty
-                    )
-                )
-            timing_metadata = timing_metadata.with_untimed_subset(untimed_subset)
         return AutomationResult(
             context, true_subset, child_results=child_results, timing_metadata=timing_metadata
         )
@@ -217,24 +206,11 @@ class OrAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
         for child_result in child_results:
             true_subset = true_subset.compute_union(child_result.true_subset)
 
-        merged_timing = TimingMetadata.merge([r.timing_metadata for r in child_results])
-        timing_metadata = (
-            merged_timing.restrict_to_subset(true_subset)
-            if merged_timing and not true_subset.is_empty
-            else None
+        timing_metadata = TimingMetadata.merge_for_subsets(
+            [(r.timing_metadata, r.true_subset) for r in child_results],
+            true_subset=true_subset,
+            empty=context.get_empty_subset(),
         )
-        if timing_metadata is not None:
-            empty = context.get_empty_subset()
-            untimed_subset = empty
-            for child_result in child_results:
-                untimed_subset = untimed_subset.compute_union(
-                    TimingMetadata.get_untimed_subset_for_result(
-                        child_result.timing_metadata, child_result.true_subset, empty=empty
-                    )
-                )
-            timing_metadata = timing_metadata.with_untimed_subset(
-                untimed_subset.compute_intersection(true_subset)
-            )
         return AutomationResult(
             context, true_subset, child_results=child_results, timing_metadata=timing_metadata
         )
