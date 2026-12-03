@@ -357,45 +357,22 @@ def test_dbt_asset_selection_selector(
 @pytest.mark.parametrize(
     "selector, expected_names",
     [
-        ("nested", {"stg_customers", "customers"}),
-        ("union", {"stg_customers", "customers", "orders"}),
-        ("chained", {"stg_customers", "customers"}),
+        ("nested_selector", {"stg_customers", "customers"}),
+        ("nested_selector_union", {"stg_customers", "customers", "orders"}),
+        ("chained_nested_selector", {"stg_customers", "customers"}),
     ],
 )
 def test_dbt_asset_selection_nested_selector(
     test_jaffle_shop_manifest: dict[str, Any], selector: str, expected_names: set[str]
 ) -> None:
-    manifest = {
-        **test_jaffle_shop_manifest,
-        "selectors": {
-            **test_jaffle_shop_manifest["selectors"],
-            "nested": {
-                "name": "nested",
-                "definition": {"method": "selector", "value": "raw_customer_child_models"},
-            },
-            "union": {
-                "name": "union",
-                "definition": {
-                    "union": [
-                        {"method": "selector", "value": "raw_customer_child_models"},
-                        {"method": "fqn", "value": "orders"},
-                    ]
-                },
-            },
-            "chained": {
-                "name": "chained",
-                "definition": {"method": "selector", "value": "nested"},
-            },
-        },
-    }
     expected_keys = {AssetKey(name) for name in expected_names}
 
-    @dbt_assets(manifest=manifest, selector=selector)
+    @dbt_assets(manifest=test_jaffle_shop_manifest, selector=selector, project=selection_project())
     def selected_dbt_assets(): ...
 
     assert selected_dbt_assets.keys == expected_keys
 
-    @dbt_assets(manifest=manifest)
+    @dbt_assets(manifest=test_jaffle_shop_manifest, project=selection_project())
     def all_dbt_assets(): ...
 
     selection = build_dbt_asset_selection([all_dbt_assets], dbt_selector=selector)
