@@ -21,8 +21,7 @@ from dagster_dbt.dbt_project import DbtProject
 if TYPE_CHECKING:
     from dagster_dbt.components.dbt_project.component import DbtProjectArgs
 
-# GitPython imposed no clone timeout, so the default here has to be generous enough that a large
-# shallow clone on a slow link does not start failing on upgrade. Overridable for the rest.
+# GitPython had no clone timeout, so default high enough that slow clones don't start failing.
 _GIT_CLONE_TIMEOUT_SECONDS = int(os.getenv("DAGSTER_DBT_GIT_CLONE_TIMEOUT_SECONDS", "1800"))
 _URL_USERINFO = re.compile(r"(https?://)[^/\s'\"@]+@")
 
