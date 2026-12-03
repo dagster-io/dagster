@@ -14,6 +14,7 @@ from dagster._core.workspace.load_target import PythonFileTarget
 from dagster._daemon import execute_run_monitoring_iteration
 from dagster_celery.config import TASK_RESUME_JOB_NAME
 from dagster_celery.defaults import broker_url
+from dagster_celery.launcher import CeleryRunLauncher
 from dagster_celery.tags import DAGSTER_CELERY_TASK_ID_TAG
 from dagster_shared import seven
 
@@ -277,6 +278,7 @@ def test_resume_run_task_arguments(
     )
 
     launcher = instance.run_launcher
+    assert isinstance(launcher, CeleryRunLauncher)
     with mock.patch.object(launcher, "_launch_celery_task_run") as launch_task:
         launcher.resume_run(ResumeRunContext(dagster_run=run, workspace=workspace))
 
@@ -306,6 +308,7 @@ def test_check_run_worker_health_task_succeeded(
     )
 
     launcher = instance.run_launcher
+    assert isinstance(launcher, CeleryRunLauncher)
     with mock.patch.object(launcher.celery, "AsyncResult") as async_result:
         async_result.return_value.state = "SUCCESS"
         result = launcher.check_run_worker_health(run)

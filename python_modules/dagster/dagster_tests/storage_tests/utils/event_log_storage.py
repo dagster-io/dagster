@@ -6001,14 +6001,16 @@ class TestEventLogStorage:
         )
 
         with storage.index_connection() as conn:
-            slot_id = conn.execute(
+            slot_row = conn.execute(
                 db_select([ConcurrencySlotsTable.c.id]).where(
                     db.and_(
                         ConcurrencySlotsTable.c.concurrency_key == "foo",
                         ConcurrencySlotsTable.c.deleted == False,  # noqa: E712
                     )
                 )
-            ).fetchone()[0]
+            ).fetchone()
+        assert slot_row
+        slot_id = slot_row[0]
 
         class _StaleSelectConnection:
             def __init__(self, conn: Any) -> None:
