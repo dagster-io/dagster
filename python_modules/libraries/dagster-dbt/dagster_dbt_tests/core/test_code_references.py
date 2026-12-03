@@ -6,7 +6,6 @@ from typing import Any
 
 import dagster as dg
 import pytest
-from dagster import AssetKey
 from dagster._core.definitions.definitions_class import Definitions
 from dagster._core.definitions.metadata.source_code import (
     AnchorBasedFilePathMapping,
@@ -190,11 +189,8 @@ def test_code_references_do_not_conflict_across_distinct_project_copies(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """State-backed components (e.g. several DbtProjectComponent instances scoped over one
-    physical dbt project) each prepare their own local copy of the project. A source shared by
-    two such components resolves to a different absolute `dagster/code_references` path per
-    component even though the underlying declaration is unchanged, since the path is derived
-    from each component's own project_dir. That shouldn't be treated as a real metadata conflict.
+    """Components that each use their own copy of one dbt project must not conflict on the code
+    references of a shared source, which point at a different absolute path in each copy.
     """
     # `dbt parse` doesn't need real data, just a value for the profile's env_var() call.
     monkeypatch.setenv("DAGSTER_DBT_PYTEST_XDIST_DUCKDB_DBFILE_PATH", "unused.duckdb")
@@ -208,7 +204,9 @@ def test_code_references_do_not_conflict_across_distinct_project_copies(
     other_project_dir = tmp_path / "other_project_copy"
     shutil.copytree(test_asset_checks_path, other_project_dir)
 
-    settings = DagsterDbtTranslatorSettings(enable_source_metadata=True, enable_code_references=True)
+    settings = DagsterDbtTranslatorSettings(
+        enable_source_metadata=True, enable_code_references=True
+    )
 
     @dbt_assets(
         manifest=manifest,
@@ -226,21 +224,29 @@ def test_code_references_do_not_conflict_across_distinct_project_copies(
     )
     def project_b_assets(): ...
 
-    # Resolves without raising "Conflicting metadata found on AssetDeps", even though the two
-    # components' code references point at different absolute paths for the same source.
     Definitions(assets=[project_a_assets, project_b_assets]).resolve_asset_graph()
 
-    raw_customers_key = AssetKey(["jaffle_shop", "raw_customers"])
+    raw_customers_key = dg.AssetKey(["jaffle_shop", "raw_customers"])
     checked_at_least_one_dep = False
     for assets_def in (project_a_assets, project_b_assets):
         for spec in assets_def.specs:
+            # Code references are only dropped from source deps, not from the specs themselves.
+            assert "dagster/code_references" in spec.metadata
             for dep in spec.deps:
                 if dep.asset_key == raw_customers_key:
                     checked_at_least_one_dep = True
-                    # Value-stable metadata survives...
                     assert "dagster/table_name" in dep.metadata
                     assert "dagster/storage_kind" in dep.metadata
-                    # ...but code references, which vary per project copy, are dropped from the
-                    # dep rather than causing a conflict.
                     assert "dagster/code_references" not in dep.metadata
     assert checked_at_least_one_dep
+
+    source_id = next(
+        unique_id
+        for unique_id, props in manifest["sources"].items()
+        if props["source_name"] == "jaffle_shop" and props["name"] == "raw_customers"
+    )
+    source_spec = DagsterDbtTranslator(settings=settings).get_asset_spec(
+        manifest, source_id, DbtProject(project_dir=os.fspath(test_asset_checks_path))
+    )
+    assert source_spec.key == raw_customers_key
+    assert "dagster/code_references" in source_spec.metadata
