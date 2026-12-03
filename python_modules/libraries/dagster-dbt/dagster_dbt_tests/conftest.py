@@ -32,6 +32,16 @@ from dagster_dbt_tests.dbt_projects import (
 )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "fusion: needs the dbt Fusion engine; excluded from the dbt Core envs"
+    )
+    config.addinivalue_line(
+        "markers",
+        "dbt2: runs under the dbt v2 (Fusion, duckdb) env in addition to the dbt Core envs",
+    )
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> Iterator[None]:
     """Mark tests in the `cloud` directories. Mark other tests as `core`."""

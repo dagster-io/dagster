@@ -10,6 +10,8 @@ from dagster_dbt import DbtCliResource
 from dagster_dbt.asset_utils import _parse_selection_args, extract_runtime_selection_from_args
 from dagster_shared.yaml_utils import safe_load_yaml
 
+pytestmark = pytest.mark.dbt2
+
 
 class TestParseSelectionArgs:
     """Unit tests for _parse_selection_args helper function."""
