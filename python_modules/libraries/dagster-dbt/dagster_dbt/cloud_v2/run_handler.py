@@ -17,7 +17,7 @@ from dagster._time import get_current_timestamp
 from dateutil import parser
 from requests.exceptions import RequestException
 
-from dagster_dbt.asset_utils import get_asset_check_key_for_test
+from dagster_dbt.asset_utils import get_asset_check_key_for_test, get_materialization_type
 from dagster_dbt.cloud_v2.client import DbtCloudWorkspaceClient
 from dagster_dbt.cloud_v2.types import DbtCloudRun
 from dagster_dbt.compat import REFABLE_NODE_TYPES, SUCCESSFUL_NODE_STATUSES, NodeType, TestStatus
@@ -179,13 +179,7 @@ class DbtCloudJobRunResults:
 
             resource_type: str = dbt_resource_props["resource_type"]
             result_status: str = result["status"]
-            # dbt Fusion omits `config.materialized` for seeds; the resource type is what
-            # dbt Core records there anyway, and a seed is never ephemeral.
-            materialization: str = (
-                dbt_resource_props.get("config", {}).get("materialized") or resource_type
-            )
-
-            is_ephemeral = materialization == "ephemeral"
+            is_ephemeral = get_materialization_type(dbt_resource_props) == "ephemeral"
 
             if (
                 resource_type in REFABLE_NODE_TYPES

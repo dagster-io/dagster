@@ -667,6 +667,19 @@ def default_asset_key_fn(dbt_resource_props: Mapping[str, Any]) -> AssetKey:
     return AssetKey(components)
 
 
+def get_materialization_type(dbt_resource_props: Mapping[str, Any]) -> str | None:
+    """Return the node's ``config.materialized``.
+
+    dbt Fusion omits it for seeds, so seeds and snapshots fall back to their resource type,
+    which is what dbt Core records there.
+    """
+    materialized = dbt_resource_props.get("config", {}).get("materialized")
+    if materialized:
+        return materialized
+    resource_type = dbt_resource_props.get("resource_type")
+    return resource_type if resource_type in ("seed", "snapshot") else None
+
+
 def default_metadata_from_dbt_resource_props(
     dbt_resource_props: Mapping[str, Any],
 ) -> Mapping[str, Any]:
@@ -699,7 +712,7 @@ def default_metadata_from_dbt_resource_props(
     ]
     relation_name = ".".join(relation_parts) if relation_parts else None
 
-    materialization_type = dbt_resource_props.get("config", {}).get("materialized")
+    materialization_type = get_materialization_type(dbt_resource_props)
     return {
         **DbtMetadataSet(materialization_type=materialization_type),
         **TableMetadataSet(

@@ -41,6 +41,7 @@ from dagster_dbt.asset_utils import (
     default_group_from_dbt_resource_props,
     default_metadata_from_dbt_resource_props,
     default_owners_from_dbt_resource_props,
+    get_materialization_type,
     get_node,
     get_upstream_unique_ids,
     has_self_dependency,
@@ -70,6 +71,10 @@ class DagsterDbtTranslatorSettings(Resolvable):
         enable_dbt_views_as_virtual_assets (bool): Whether to treat dbt models with
             ``materialized: view`` as virtual assets. When enabled, view models will have
             ``is_virtual=True`` and ``"view"`` added to their kinds. Defaults to False.
+        enable_materialization_kinds (bool): Whether to add each model, seed, and snapshot's
+            ``config.materialized`` value (e.g. ``table``, ``incremental``, ``seed``, or a custom
+            materialization) as a Dagster kind. Defaults to False because enabling it changes
+            which assets existing ``kind:`` selections match.
     """
 
     enable_asset_checks: bool = True
@@ -79,6 +84,7 @@ class DagsterDbtTranslatorSettings(Resolvable):
     enable_source_tests_as_checks: bool = False
     enable_source_metadata: bool = True
     enable_dbt_views_as_virtual_assets: bool = False
+    enable_materialization_kinds: bool = False
 
 
 class DagsterDbtTranslator:
@@ -244,7 +250,7 @@ class DagsterDbtTranslator:
         else:
             owners_resource_props = resource_props
 
-        materialization_type = resource_props.get("config", {}).get("materialized")
+        materialization_type = get_materialization_type(resource_props)
         is_virtual = (
             self.settings.enable_dbt_views_as_virtual_assets and materialization_type == "view"
         )
@@ -252,6 +258,8 @@ class DagsterDbtTranslator:
         kinds = {"dbt", adapter_type or "dbt"}
         if is_virtual:
             kinds.add("view")
+        if self.settings.enable_materialization_kinds and materialization_type:
+            kinds.add(materialization_type)
 
         spec = AssetSpec(
             key=self.get_asset_key(resource_props),
