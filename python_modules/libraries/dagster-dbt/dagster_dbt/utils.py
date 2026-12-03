@@ -290,8 +290,13 @@ def _select_unique_ids_from_manifest(
 
     # execute this selection against the graph
     if DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION >= version.parse("1.12.0"):
-        # dbt-core 1.12 resolves selector references during node selection.
-        node_selector = graph_selector.NodeSelector(graph, manifest, selectors=parsed_selectors)
+        # dbt-core 1.12 resolves selector references during node selection. The ignore is
+        # needed because type checking runs against an older dbt-core without this parameter.
+        node_selector = graph_selector.NodeSelector(
+            graph,
+            manifest,
+            selectors=parsed_selectors,  # ty: ignore[unknown-argument]
+        )
     else:
         node_selector = graph_selector.NodeSelector(graph, manifest)
     with _dbt_selector_project_root(project):
