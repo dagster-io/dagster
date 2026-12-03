@@ -169,17 +169,24 @@ def test_dbt_v2_and_dbt_core_conflict() -> None:
 
 
 @pytest.mark.parametrize("status", ["pass", "success", "fail", "error"])
-def test_fusion_unit_test_result_is_not_a_result_event(status: str) -> None:
-    """A dbt Fusion unit test result yields no asset events, as on dbt Core.
+@pytest.mark.parametrize(
+    ("unique_id", "resource_type"),
+    [
+        ("unit_test.jaffle_shop.customers.test_customers", "unit_test"),
+        ("source.jaffle_shop.jaffle_shop.raw_customers", "source"),
+        ("function.jaffle_shop.is_positive_int", "function"),
+        ("operation.jaffle_shop.jaffle_shop-on-run-start-0", "operation"),
+    ],
+)
+def test_fusion_non_node_result_is_not_a_result_event(
+    status: str, unique_id: str, resource_type: str
+) -> None:
+    """A dbt Fusion result for a resource outside `nodes` yields no asset events, as on dbt Core.
 
-    Its unique id is under `unit_tests` rather than `nodes`, so treating it as a result
-    event raised a `KeyError` and failed any `dbt build` that ran a unit test.
+    Their unique ids are under `unit_tests` / `sources` / `functions` rather than `nodes`, so
+    treating them as result events raised a `KeyError`.
     """
-    event = _fusion_test_event(
-        status,
-        unique_id="unit_test.jaffle_shop.customers.test_customers",
-        resource_type="unit_test",
-    )
+    event = _fusion_test_event(status, unique_id=unique_id, resource_type=resource_type)
 
     assert not event.is_result_event
     assert list(event.to_default_asset_events(MANIFEST, DagsterDbtTranslator())) == []

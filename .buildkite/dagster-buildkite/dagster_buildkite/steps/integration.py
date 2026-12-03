@@ -132,8 +132,8 @@ def _get_library_version(version: str) -> str:
 
 def build_celery_k8s_suite_steps(ctx: BuildkiteContext) -> list[TopLevelStepConfiguration]:
     pytest_tox_factors = [
-        ToxFactor("-default"),
-        ToxFactor("-markredis"),
+        ToxFactor("default"),
+        ToxFactor("markredis"),
     ]
     directory = oss_path(os.path.join("integration_tests", "test_suites", "celery-k8s-test-suite"))
     return build_integration_suite_steps(
@@ -208,10 +208,10 @@ def build_k8s_suite_steps(ctx: BuildkiteContext) -> list[TopLevelStepConfigurati
     # significantly more imbalanced than count-based grouping — see the
     # post-merge regression on builds 155444 / 155446.
     pytest_tox_factors = [
-        ToxFactor("-default", splits=2, use_durations=False),
-        ToxFactor("-subchart", splits=2, use_durations=False),
-        ToxFactor("-default_monitoring"),
-        ToxFactor("-subchart_monitoring"),
+        ToxFactor("default", splits=2, use_durations=False),
+        ToxFactor("subchart", splits=2, use_durations=False),
+        ToxFactor("default_monitoring"),
+        ToxFactor("subchart_monitoring"),
     ]
     directory = oss_path(os.path.join("integration_tests", "test_suites", "k8s-test-suite"))
     return build_integration_suite_steps(

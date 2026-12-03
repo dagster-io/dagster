@@ -50,9 +50,11 @@ from dagster_dbt.asset_utils import (
 from dagster_dbt.compat import DBT_PYTHON_VERSION
 from dagster_dbt.core.resource import DbtCliResource
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator, DagsterDbtTranslatorSettings
+from dagster_dbt.dbt_project import DbtProject
 from packaging import version
 
 from dagster_dbt_tests.dbt_projects import (
+    IS_FUSION,
     test_dbt_alias_path,
     test_dbt_functions_path,
     test_dbt_model_versions_path,
@@ -1184,6 +1186,7 @@ def test_dbt_with_unit_tests(test_dbt_unit_tests_manifest: dict[str, Any], selec
     assert result.success
 
 
+@pytest.mark.dbt2
 @pytest.mark.skipif(
     DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.11.0"),
     reason="dbt udf support is only available in `dbt-core>=1.11.0`",
@@ -1193,6 +1196,8 @@ def test_dbt_with_functions(test_dbt_functions_manifest: dict[str, Any], select:
     @dbt_assets(
         manifest=test_dbt_functions_manifest,
         select=select,
+        # Without dbt-core, selection is evaluated with the dbt CLI, which needs the project.
+        project=DbtProject(project_dir=test_dbt_functions_path) if IS_FUSION else None,
     )
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
         # duckdb does not support building functions, so we exclude them here

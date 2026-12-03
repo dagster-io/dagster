@@ -19,7 +19,8 @@ class IDBError extends Error {
 }
 
 /**
- * A cache that uses IndexedDB to store and retrieve an in-memory LRUCache.
+ * A cache that uses IndexedDB to store and retrieve an in-memory LRUCache. Opening the database
+ * reads the whole cache into memory, so it's deferred until the first read or write.
  */
 class IDBLRUCache<T> {
   private dbName: string;
@@ -36,7 +37,6 @@ class IDBLRUCache<T> {
     this.maxCount = maxCount;
     this.dbVersion = dbVersion;
     this.lruCache = new LRUCache<T>(maxCount);
-    this.getDB();
   }
 
   private async initDB(): Promise<IDBDatabase> {
@@ -150,8 +150,13 @@ class IDBLRUCache<T> {
   }
 
   async close(): Promise<void> {
+    // Only close a connection that was open when close() was called, not one a later read opens.
+    const dbPromise = this.dbPromise;
     await this.syncToDB.flush();
-    const db = await this.getDB();
+    if (!dbPromise) {
+      return;
+    }
+    const db = await dbPromise;
     delete this.dbPromise;
     db?.close();
   }

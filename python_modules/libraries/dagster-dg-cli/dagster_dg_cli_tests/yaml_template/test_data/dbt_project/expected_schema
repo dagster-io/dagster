@@ -101,4 +101,6 @@ attributes:  # Optional: Attributes details
     enable_source_tests_as_checks: <one of: boolean, string>  # Optional: 
     enable_source_metadata: <one of: boolean, string>  # Optional: 
     enable_dbt_views_as_virtual_assets: <one of: boolean, string>  # Optional: 
+    enable_materialization_kinds: <one of: boolean, string>  # Optional: 
   prepare_if_dev: <one of: boolean, string>  # Optional: Whether to prepare the dbt project every time in `dagster dev` or `dg` cli calls.
+  dbt_executable: <string>  # Optional: The dbt executable to run: a name on PATH, or a path. A relative path is resolved from the folder containing this defs.yaml. Defaults to `dbtf` if it is on PATH, otherwise `dbt`.

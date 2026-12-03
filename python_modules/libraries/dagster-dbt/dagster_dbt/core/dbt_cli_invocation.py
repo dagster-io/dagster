@@ -23,6 +23,7 @@ from dagster import (
 )
 from dagster._annotations import public
 from dagster._core.errors import DagsterExecutionInterruptedError
+from dagster_shared.utils.fs import rmtree
 from packaging import version
 
 from dagster_dbt.compat import BaseAdapter, BaseColumn, BaseRelation
@@ -95,6 +96,8 @@ class DbtCliInvocation:
     cli_version: version.Version
     project: DbtProject | None = field(default=None)
     context: OpExecutionContext | AssetExecutionContext | None = field(default=None, repr=False)
+    # Temporary project copy dbt runs from (see asset_utils); removed once the process exits.
+    temp_project_dir: Path | None = field(default=None)
     termination_timeout_seconds: float = field(
         init=False, default=DAGSTER_DBT_TERMINATION_TIMEOUT_SECONDS
     )
@@ -153,6 +156,7 @@ class DbtCliInvocation:
         adapter: BaseAdapter | None,
         cli_version: version.Version,
         dbt_project: DbtProject | None = None,
+        temp_project_dir: Path | None = None,
     ) -> "DbtCliInvocation":
         # Attempt to take advantage of partial parsing. If there is a `partial_parse.msgpack` in
         # in the target folder, then copy it to the dynamic target path.
@@ -178,13 +182,19 @@ class DbtCliInvocation:
             shutil.copy(partial_parse_file_path, partial_parse_destination_target_path)
 
         # Create a subprocess that runs the dbt CLI command.
-        process = subprocess.Popen(
-            args=args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            env=env,
-            cwd=project_dir,
-        )
+        try:
+            process = subprocess.Popen(
+                args=args,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+                cwd=temp_project_dir or project_dir,
+            )
+        except BaseException:
+            if temp_project_dir is not None:
+                with contextlib.suppress(OSError):
+                    rmtree(temp_project_dir)
+            raise
 
         dbt_cli_invocation = cls(
             process=process,
@@ -197,6 +207,7 @@ class DbtCliInvocation:
             context=context,
             adapter=adapter,
             cli_version=cli_version,
+            temp_project_dir=temp_project_dir,
         )
         logger.info(f"Running dbt command: `{dbt_cli_invocation.dbt_command}`.")
 
@@ -242,8 +253,10 @@ class DbtCliInvocation:
                     ...
         """
         self._stdout = list(self._stream_stdout())
+        returncode = self.process.wait()
+        self._remove_temp_project_dir()
 
-        return self.process.wait() == 0 and not self._error_messages
+        return returncode == 0 and not self._error_messages
 
     @public
     def get_error(self) -> Exception | None:
@@ -451,6 +464,24 @@ class DbtCliInvocation:
             logger.info(f"dbt process terminated with exit code `{self.process.returncode}`.")
 
             raise
+        finally:
+            # Leaving the stream early keeps the process alive, so the copy stays until the
+            # invocation is waited on.
+            if self.process.poll() is not None:
+                self._remove_temp_project_dir()
+
+    def _remove_temp_project_dir(self) -> None:
+        """Delete the temporary project copy; a failed delete must not fail the run."""
+        if self.temp_project_dir is None:
+            return
+        try:
+            rmtree(self.temp_project_dir)
+        except OSError:
+            logger.warning(
+                f"Failed to remove temporary dbt project copy `{self.temp_project_dir}`.",
+                exc_info=True,
+            )
+        self.temp_project_dir = None
 
     def _format_error_messages(self) -> str:
         """Format the error messages from the dbt CLI process."""

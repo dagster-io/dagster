@@ -28,8 +28,9 @@ To install Fusion from PyPI with the `dagster-dbt[dbt]` extra, use a `dagster-db
 `DbtCliResource` chooses an executable in this order:
 
 1. The `dbt_executable` argument, if you set one.
-2. An executable named `dbtf` on `PATH`.
-3. An executable named `dbt` on `PATH`.
+2. The `dbt_executable` of the `DbtProject` it was built from, if set. `DbtProjectComponent` sets this from its own `dbt_executable` attribute.
+3. An executable named `dbtf` on `PATH`.
+4. An executable named `dbt` on `PATH`.
 
 Dagster resolves this through `PATH` in the process that runs your code location.
 
@@ -57,34 +58,42 @@ Do not install Fusion's `dbt` PyPI package into an environment that also has `db
 
 :::
 
-If you installed Fusion from PyPI, `dbt` already resolves to Fusion and you can skip to [Prepare warehouse drivers](#prepare-warehouse-drivers). Otherwise, set up your Dagster project to use the dbt Fusion executable by doing one of the following:
+If you installed Fusion from PyPI, `dbt` already resolves to Fusion and you can skip to [Prepare warehouse drivers](#prepare-warehouse-drivers). Otherwise, point Dagster at the Fusion binary:
 
-- [Add a dbtf executable to PATH](#add-a-dbtf-executable-to-path)
 - [Set the executable explicitly](#set-the-executable-explicitly)
-
-### Add a dbtf executable to PATH
-
-`DbtProjectComponent` constructs its own `DbtCliResource` and exposes no executable setting, so when `dbt` on `PATH` is not Fusion, adding a `dbtf` executable is the way to use Fusion with it.
-
-`dbtf` is a name Dagster looks for, not one any dbt installer provides, so you create it yourself. The dbt installer does define `dbtf`, but as a shell alias, and Dagster cannot see a shell alias. Add a real executable or symlink to `PATH` instead:
-
-```bash
-ln -s /path/to/fusion/dbt ~/.local/bin/dbtf
-```
-
-Dagster prefers `dbtf` over `dbt`, so this selects Fusion regardless of what `dbt` resolves to. Do this in your image build so it holds for the process that runs your code location.
+- [Add a dbtf executable to PATH](#add-a-dbtf-executable-to-path)
 
 ### Set the executable explicitly
 
-If you construct `DbtCliResource` yourself, you can instead point it at the Fusion binary by absolute path:
+If you use `DbtProjectComponent`, set `dbt_executable` in its `defs.yaml`. The component uses it both to prepare the project and to run your models. The value is a name on `PATH` or a path; a relative path is resolved from the folder containing the `defs.yaml`:
+
+```yaml
+type: dagster_dbt.DbtProjectComponent
+attributes:
+  project: '{{ project_root }}/path/to/dbt_project'
+  dbt_executable: /path/to/fusion/dbt
+```
+
+If you construct `DbtCliResource` yourself, pass the same setting to it, or to the `DbtProject` it is built from so preparation picks it up too:
 
 ```python
-from dagster_dbt import DbtCliResource
+from dagster_dbt import DbtCliResource, DbtProject
 
-dbt = DbtCliResource(
+project = DbtProject(
     project_dir="/path/to/dbt/project",
     dbt_executable="/path/to/fusion/dbt",
 )
+dbt = DbtCliResource(project_dir=project)
+```
+
+### Add a dbtf executable to PATH
+
+Alternatively, add an executable named `dbtf` to `PATH`. Dagster prefers `dbtf` over `dbt` when no executable is set, so this selects Fusion regardless of what `dbt` resolves to.
+
+`dbtf` is a name Dagster looks for, not one any dbt installer provides, so you create it yourself. The dbt installer does define `dbtf`, but as a shell alias, and Dagster cannot see a shell alias. Add a real executable or symlink to `PATH` instead, in your image build so it holds for the process that runs your code location:
+
+```bash
+ln -s /path/to/fusion/dbt ~/.local/bin/dbtf
 ```
 
 ### Prepare warehouse drivers
@@ -177,4 +186,4 @@ which dbtf || which dbt
 dbtf --version || dbt --version
 ```
 
-Dagster uses `dbtf` if it is on `PATH`, and otherwise falls back to `dbt`, so your models run on whichever engine that resolves to.
+Unless you set `dbt_executable`, Dagster uses `dbtf` if it is on `PATH` and otherwise falls back to `dbt`, so your models run on whichever engine that resolves to. If you did set it, run that executable with `--version` instead.

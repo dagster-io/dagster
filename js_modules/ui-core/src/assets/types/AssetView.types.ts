@@ -718,10 +718,6 @@ export type AssetViewDefinitionQuery = {
                   status: Types.InstigationStatus;
                   hasStartPermission: boolean;
                   hasStopPermission: boolean;
-                  typeSpecificData:
-                    | {__typename: 'ScheduleData'}
-                    | {__typename: 'SensorData'; lastCursor: string | null}
-                    | null;
                 };
               }
           >;
@@ -17197,10 +17193,6 @@ export type AssetViewDefinitionNodeFragment = {
           status: Types.InstigationStatus;
           hasStartPermission: boolean;
           hasStopPermission: boolean;
-          typeSpecificData:
-            | {__typename: 'ScheduleData'}
-            | {__typename: 'SensorData'; lastCursor: string | null}
-            | null;
         };
       }
   >;
@@ -32803,4 +32795,4 @@ export type AssetViewDefinitionNodeFragment = {
     | null;
 };
 
-export const AssetViewDefinitionQueryVersion = 'e0952601dac2b57a25d22e547d0c5b1d8680b366011467f959bcb4a6e0223bf6';
+export const AssetViewDefinitionQueryVersion = '716d65d741692d5380bbd28e03ff64921b717e7f3d28ae2c1adfe2019e9a79d9';

@@ -324,6 +324,9 @@ class BuildkiteContext(Generic[T_Config]):
 class BuildConfig:
     # Forces all steps to run, even if they would normally be skipped by the step filter.
     no_skip: bool
+    # Forces every test and check step to run, while image builds and pushes still
+    # skip when their inputs are unchanged.
+    no_skip_tests: bool
     # A substring that will be used to filter the steps to run. The filter
     # predicate is `substring in step["label"]`.
     step_filter: str | None
@@ -339,6 +342,10 @@ class BuildConfig:
     # the collected files.
     refresh_durations: bool
 
+    @property
+    def runs_all_tests(self) -> bool:
+        return self.no_skip or self.no_skip_tests
+
     @classmethod
     def from_raw(cls, raw: Mapping[str, str]) -> Self:
         repeat = raw.get("repeat", "1")
@@ -346,6 +353,7 @@ class BuildConfig:
             raise ValueError(f"REPEAT must be a positive integer, got {repeat!r}")
         return cls(
             no_skip=bool(raw.get("no_skip")),
+            no_skip_tests=bool(raw.get("no_skip_tests")),
             step_filter=raw.get("step_filter"),
             repeat=int(repeat),
             refresh_durations=bool(raw.get("refresh_durations")),

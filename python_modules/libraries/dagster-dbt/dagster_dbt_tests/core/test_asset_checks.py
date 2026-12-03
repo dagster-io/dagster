@@ -1,4 +1,5 @@
 import os
+from functools import cache
 from typing import Any, cast
 
 import pytest
@@ -21,15 +22,24 @@ from dagster import (
     materialize,
     op,
 )
+from dagster_dbt import DbtProject
 from dagster_dbt.asset_decorator import dbt_assets
 from dagster_dbt.asset_utils import DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
+from dagster_dbt.compat import DBT_PYTHON_VERSION
 from dagster_dbt.core.resource import DbtCliResource
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator, DagsterDbtTranslatorSettings
 from dagster_shared.record import replace
 
 from dagster_dbt_tests.dbt_projects import test_asset_checks_path, test_dbt_alias_path
 
-pytest.importorskip("dbt.version", "1.6")
+pytestmark = pytest.mark.dbt2
+
+
+@cache
+def selection_project() -> DbtProject | None:
+    """Without dbt-core, selection is evaluated by shelling out to the dbt CLI, which needs the project."""
+    return DbtProject(test_asset_checks_path) if DBT_PYTHON_VERSION is None else None
+
 
 dagster_dbt_translator_with_checks = DagsterDbtTranslator(
     settings=DagsterDbtTranslatorSettings(enable_asset_checks=True)
@@ -791,6 +801,7 @@ def test_select_model_with_tests(
         manifest=test_asset_checks_manifest,
         select=selection,
         dagster_dbt_translator=dagster_dbt_translator_with_checks,
+        project=selection_project(),
     )
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
         for dbt_command in dbt_commands:

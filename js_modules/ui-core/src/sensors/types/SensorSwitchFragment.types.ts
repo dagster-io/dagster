@@ -31,9 +31,5 @@ export type SensorSwitchFragment = {
     status: Types.InstigationStatus;
     hasStartPermission: boolean;
     hasStopPermission: boolean;
-    typeSpecificData:
-      | {__typename: 'ScheduleData'}
-      | {__typename: 'SensorData'; lastCursor: string | null}
-      | null;
   };
 };

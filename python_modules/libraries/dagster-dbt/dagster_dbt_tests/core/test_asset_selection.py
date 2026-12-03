@@ -1,5 +1,6 @@
 import copy
 import os
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
@@ -13,10 +14,20 @@ from dagster_dbt.asset_decorator import dbt_assets
 from dagster_dbt.asset_utils import DBT_DEFAULT_EXCLUDE, DBT_DEFAULT_SELECT
 from dagster_dbt.compat import DBT_PYTHON_VERSION
 from dagster_dbt.dbt_manifest_asset_selection import DbtManifestAssetSelection
+from dagster_dbt.errors import DagsterDbtCliRuntimeError
 from dagster_dbt.utils import _select_unique_ids_from_manifest
 from dagster_shared.check.functions import ParameterCheckError
 
 from dagster_dbt_tests.dbt_projects import test_jaffle_shop_path
+
+pytestmark = pytest.mark.dbt2
+
+
+@cache
+def selection_project() -> DbtProject | None:
+    """Without dbt-core, selection is evaluated by shelling out to the dbt CLI, which needs the project."""
+    return DbtProject(project_dir=test_jaffle_shop_path) if DBT_PYTHON_VERSION is None else None
+
 
 if TYPE_CHECKING:
     from dagster._core.definitions.asset_selection import AndAssetSelection
@@ -156,7 +167,7 @@ def test_dbt_asset_selection(
 ) -> None:
     expected_asset_keys = {AssetKey(key) for key in expected_dbt_resource_names}
 
-    @dbt_assets(manifest=test_jaffle_shop_manifest)
+    @dbt_assets(manifest=test_jaffle_shop_manifest, project=selection_project())
     def my_dbt_assets(): ...
 
     asset_graph = AssetGraph.from_assets([my_dbt_assets])
@@ -208,7 +219,9 @@ def test_dbt_asset_selection_on_asset_definition_with_existing_selection(
 ):
     expected_asset_keys = {AssetKey(key) for key in expected_dbt_resource_names}
 
-    @dbt_assets(manifest=test_jaffle_shop_manifest, select="+stg_customers")
+    @dbt_assets(
+        manifest=test_jaffle_shop_manifest, select="+stg_customers", project=selection_project()
+    )
     def my_dbt_assets(): ...
 
     asset_graph = AssetGraph.from_assets([my_dbt_assets])
@@ -317,7 +330,7 @@ def test_dbt_asset_selection_selector(
     expected_asset_keys = {AssetKey(key) for key in {"stg_customers", "customers"}}
 
     # selector defined on the asset selection
-    @dbt_assets(manifest=test_jaffle_shop_manifest)
+    @dbt_assets(manifest=test_jaffle_shop_manifest, project=selection_project())
     def all_dbt_assets(): ...
 
     asset_selection = build_dbt_asset_selection(
@@ -327,7 +340,11 @@ def test_dbt_asset_selection_selector(
     assert selected_asset_keys == expected_asset_keys
 
     # selector defined on the assets definition
-    @dbt_assets(manifest=test_jaffle_shop_manifest, selector="raw_customer_child_models")
+    @dbt_assets(
+        manifest=test_jaffle_shop_manifest,
+        selector="raw_customer_child_models",
+        project=selection_project(),
+    )
     def selected_dbt_assets(): ...
 
     assert selected_dbt_assets.keys == expected_asset_keys
@@ -337,6 +354,9 @@ def test_dbt_asset_selection_selector(
     assert selected_asset_keys == expected_asset_keys
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is None, reason="selection without a project needs the dbt Core library"
+)
 def test_dbt_asset_selection_path_selector_without_project_reproduces_issue(
     test_jaffle_shop_manifest: dict[str, Any],
 ) -> None:
@@ -414,6 +434,7 @@ def test_dbt_asset_selection_selector_invalid(
             manifest=test_jaffle_shop_manifest,
             select="stg_customers",
             selector="raw_customer_child_models",
+            project=selection_project(),
         )
         def selected_dbt_assets(): ...
 
@@ -423,14 +444,23 @@ def test_dbt_asset_selection_selector_invalid(
             manifest=test_jaffle_shop_manifest,
             exclude="stg_customers",
             selector="raw_customer_child_models",
+            project=selection_project(),
         )
         def selected_dbt_assets(): ...
 
-    with pytest.raises(ValueError):
+    # dbt Fusion reports an unknown selector from `dbt list` rather than raising in-process.
+    with (
+        pytest.raises(
+            DagsterDbtCliRuntimeError, match="Unknown selector `fake_selector_does_not_exist`"
+        )
+        if DBT_PYTHON_VERSION is None
+        else pytest.raises(ValueError)
+    ):
 
         @dbt_assets(
             manifest=test_jaffle_shop_manifest,
             selector="fake_selector_does_not_exist",
+            project=selection_project(),
         )
         def selected_dbt_assets(): ...
 
@@ -498,6 +528,10 @@ _FUSION_MANIFEST: dict[str, Any] = {
 }
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is None,
+    reason="selects from a synthetic manifest through the dbt Core graph library",
+)
 @pytest.mark.parametrize(
     "select, expected_unique_ids",
     [
@@ -571,6 +605,10 @@ _MANIFEST_WITH_HOOK_NODE: dict[str, Any] = {
 }
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is None,
+    reason="selects from a synthetic manifest through the dbt Core graph library",
+)
 def test_select_unique_ids_tolerates_hook_nodes_without_config() -> None:
     """A manifest.json with an on-run-start/on-run-end hook ("operation") node --
     which dbt-core never gives a `config` block, relying on its own dataclass

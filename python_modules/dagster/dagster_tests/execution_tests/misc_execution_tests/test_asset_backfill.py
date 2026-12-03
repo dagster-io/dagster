@@ -34,6 +34,7 @@ from dagster._core.definitions.selector import (
 from dagster._core.definitions.timestamp import TimestampWithTimezone
 from dagster._core.errors import DagsterBackfillFailedError
 from dagster._core.event_api import PartitionKeyFilter
+from dagster._core.execution import asset_backfill
 from dagster._core.execution.asset_backfill import (
     AssetBackfillData,
     AssetBackfillIterationResult,
@@ -2780,6 +2781,235 @@ def test_partition_outside_backfill_materialized():
         "2023-10-03"
         not in materialized_subset.get_partitions_subset(foo_child.key).get_partition_keys()
     )
+
+
+def test_materialized_subset_scan_does_not_load_runs():
+    """Materializations from other runs are filtered out without loading any runs."""
+    instance = DagsterInstance.ephemeral()
+
+    @dg.asset(partitions_def=dg.DailyPartitionsDefinition("2023-10-01"))
+    def foo():
+        pass
+
+    assets_by_repo_name = {"repo": [foo]}
+    asset_graph = get_asset_graph(assets_by_repo_name)
+    asset_backfill_data = AssetBackfillData.from_asset_partitions(
+        asset_graph=asset_graph,
+        partition_names=["2023-10-01", "2023-10-02"],
+        asset_selection=[foo.key],
+        dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
+        all_partitions=False,
+        backfill_start_timestamp=create_datetime(2023, 10, 3, 0, 0, 0).timestamp(),
+    )
+
+    backfill_data = asset_backfill_data.with_latest_storage_id(
+        instance.event_log_storage.get_maximum_record_id() or 0
+    )
+    # one materialization outside of the backfill, one inside
+    dg.materialize(assets=[foo], partition_key="2023-10-01", instance=instance)
+    dg.materialize(
+        assets=[foo],
+        partition_key="2023-10-02",
+        instance=instance,
+        tags={BACKFILL_ID_TAG: "apple"},
+    )
+
+    runs_loaded = AssertionError("runs should not be loaded")
+    with (
+        patch.object(instance, "get_run_records", side_effect=runs_loaded),
+        patch.object(instance, "get_runs", side_effect=runs_loaded),
+    ):
+        result = get_asset_backfill_iteration_materialized_subset(
+            "apple",
+            backfill_data,
+            asset_graph,
+            _get_instance_queryer(instance, asset_graph, create_datetime(2023, 10, 3)),
+        )
+
+    assert result.get_partitions_subset(foo.key).get_partition_keys() == ["2023-10-02"]
+
+
+def _foo_bar_backfill(partition_names: Sequence[str]):
+    """Daily assets foo and bar (bar depends on foo) and backfill data over the given partitions."""
+    instance = DagsterInstance.ephemeral()
+    partitions_def = dg.DailyPartitionsDefinition("2023-10-01")
+
+    @dg.asset(partitions_def=partitions_def)
+    def foo():
+        pass
+
+    @dg.asset(partitions_def=partitions_def, deps=[foo])
+    def bar():
+        pass
+
+    asset_graph = get_asset_graph({"repo": [foo, bar]})
+    backfill_data = AssetBackfillData.from_asset_partitions(
+        asset_graph=asset_graph,
+        partition_names=partition_names,
+        asset_selection=[foo.key, bar.key],
+        dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
+        all_partitions=False,
+        backfill_start_timestamp=create_datetime(2023, 10, 4, 0, 0, 0).timestamp(),
+    )
+    return instance, foo, bar, asset_graph, backfill_data
+
+
+def _scan_with_calls(instance, asset_graph, backfill_data, materialization_chunk_size):
+    """Run the materialized subset scan. Returns the subset and the summary-record calls it made."""
+    with (
+        patch.object(asset_backfill, "MATERIALIZATION_CHUNK_SIZE", materialization_chunk_size),
+        patch.object(
+            instance,
+            "get_asset_event_summary_records",
+            wraps=instance.get_asset_event_summary_records,
+        ) as get_asset_event_summary_records,
+    ):
+        result = get_asset_backfill_iteration_materialized_subset(
+            "apple",
+            backfill_data,
+            asset_graph,
+            _get_instance_queryer(instance, asset_graph, create_datetime(2023, 10, 4)),
+        )
+    return result, get_asset_event_summary_records.call_args_list
+
+
+def test_materialized_subset_scan_reads_each_target_asset_once_when_idle():
+    instance, foo, _, asset_graph, backfill_data = _foo_bar_backfill(["2023-10-01", "2023-10-02"])
+    for partition_key in ["2023-10-01", "2023-10-02"]:
+        dg.materialize(
+            assets=[foo],
+            partition_key=partition_key,
+            instance=instance,
+            tags={BACKFILL_ID_TAG: "apple"},
+        )
+    # nothing new since the cursor
+    backfill_data = backfill_data.with_latest_storage_id(
+        instance.event_log_storage.get_maximum_record_id() or 0
+    )
+
+    with patch.object(instance, "get_run_ids", wraps=instance.get_run_ids) as get_run_ids:
+        result, calls = _scan_with_calls(
+            instance, asset_graph, backfill_data, materialization_chunk_size=100
+        )
+
+    assert result == backfill_data.materialized_subset
+    # one empty page per target asset, and no lookup of the backfill's run ids
+    assert get_run_ids.call_count == 0
+    assert len(calls) == 2
+
+
+def test_materialized_subset_counts_run_launched_after_run_id_lookup():
+    """A backfill run that materializes right after a tick's run id lookup is counted next tick.
+
+    Relies on the daemon reading the next cursor before the scan, so this goes through a full
+    iteration rather than calling the scan directly.
+    """
+    instance, foo, _, asset_graph, backfill_data = _foo_bar_backfill(["2023-10-01", "2023-10-02"])
+    # the first iteration requests the roots and sets the cursor
+    backfill_data = execute_asset_backfill_iteration_consume_generator(
+        "apple", backfill_data, asset_graph, instance
+    ).backfill_data
+    tags = {BACKFILL_ID_TAG: "apple"}
+    dg.materialize(assets=[foo], partition_key="2023-10-01", instance=instance, tags=tags)
+
+    get_run_ids = instance.get_run_ids
+    launched = []
+
+    def get_run_ids_then_launch(*args, **kwargs):
+        run_ids = get_run_ids(*args, **kwargs)
+        filters = kwargs.get("filters", args[0] if args else None)
+        if not launched and filters.tags == tags and not filters.statuses:
+            launched.append(True)
+            dg.materialize(assets=[foo], partition_key="2023-10-02", instance=instance, tags=tags)
+        return run_ids
+
+    with patch.object(instance, "get_run_ids", side_effect=get_run_ids_then_launch):
+        backfill_data = execute_asset_backfill_iteration_consume_generator(
+            "apple", backfill_data, asset_graph, instance
+        ).backfill_data
+
+    assert launched
+    assert backfill_data.materialized_subset.get_partitions_subset(
+        foo.key
+    ).get_partition_keys() == ["2023-10-01"]
+
+    backfill_data = execute_asset_backfill_iteration_consume_generator(
+        "apple", backfill_data, asset_graph, instance
+    ).backfill_data
+
+    assert set(
+        backfill_data.materialized_subset.get_partitions_subset(foo.key).get_partition_keys()
+    ) == {"2023-10-01", "2023-10-02"}
+
+
+def test_materialized_subset_pages_each_asset_and_keeps_backfill_runs():
+    """Pages through each target asset's new rows by asset key and keeps only the backfill's runs."""
+    instance, foo, bar, asset_graph, backfill_data = _foo_bar_backfill(
+        ["2023-10-01", "2023-10-02", "2023-10-03"]
+    )
+    backfill_data = backfill_data.with_latest_storage_id(
+        instance.event_log_storage.get_maximum_record_id() or 0
+    )
+    for partition_key in ["2023-10-01", "2023-10-02"]:
+        dg.materialize(
+            assets=[foo, bar],
+            partition_key=partition_key,
+            instance=instance,
+            tags={BACKFILL_ID_TAG: "apple"},
+        )
+    dg.materialize(assets=[foo, bar], partition_key="2023-10-03", instance=instance)
+
+    result, calls = _scan_with_calls(
+        instance, asset_graph, backfill_data, materialization_chunk_size=1
+    )
+
+    for asset_key in [foo.key, bar.key]:
+        assert set(result.get_partitions_subset(asset_key).get_partition_keys()) == {
+            "2023-10-01",
+            "2023-10-02",
+        }
+    # three rows per asset in pages of one, then an empty page
+    assert sorted(c.kwargs["asset_key"] for c in calls) == sorted([foo.key] * 4 + [bar.key] * 4)
+
+
+def test_materialized_subset_ignores_materializations_before_wipe():
+    instance = DagsterInstance.ephemeral()
+
+    @dg.asset(partitions_def=dg.DailyPartitionsDefinition("2023-10-01"))
+    def foo():
+        pass
+
+    assets_by_repo_name = {"repo": [foo]}
+    asset_graph = get_asset_graph(assets_by_repo_name)
+    backfill_data = AssetBackfillData.from_asset_partitions(
+        asset_graph=asset_graph,
+        partition_names=["2023-10-01", "2023-10-02"],
+        asset_selection=[foo.key],
+        dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
+        all_partitions=False,
+        backfill_start_timestamp=create_datetime(2023, 10, 3, 0, 0, 0).timestamp(),
+    ).with_latest_storage_id(0)
+
+    def _materialized_partition_keys():
+        result = get_asset_backfill_iteration_materialized_subset(
+            "apple",
+            backfill_data,
+            asset_graph,
+            _get_instance_queryer(instance, asset_graph, create_datetime(2023, 10, 3)),
+        )
+        if foo.key not in result.partitions_subsets_by_asset_key:
+            return []
+        return result.get_partitions_subset(foo.key).get_partition_keys()
+
+    tags = {BACKFILL_ID_TAG: "apple"}
+    dg.materialize(assets=[foo], partition_key="2023-10-01", instance=instance, tags=tags)
+    instance.wipe_assets([foo.key])
+    # a wiped asset without a later materialization has no asset record
+    assert instance.get_asset_records([foo.key]) == []
+    assert _materialized_partition_keys() == []
+
+    dg.materialize(assets=[foo], partition_key="2023-10-02", instance=instance, tags=tags)
+    assert _materialized_partition_keys() == ["2023-10-02"]
 
 
 def test_asset_backfill_unpartitioned_downstream_of_partitioned():

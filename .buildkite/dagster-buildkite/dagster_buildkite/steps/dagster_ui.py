@@ -9,6 +9,8 @@ from dagster_buildkite.steps.packages import PackageSpec
 
 
 def skip_if_no_dagster_ui_components_changes(ctx: BuildkiteContext) -> str | None:
+    if ctx.config.runs_all_tests:
+        return None
     if not ctx.is_feature_branch:
         return None
 
@@ -33,6 +35,8 @@ def build_dagster_ui_components_steps(ctx: BuildkiteContext) -> list[CommandStep
 
 
 def skip_if_no_dagster_ui_core_changes(ctx: BuildkiteContext) -> str | None:
+    if ctx.config.runs_all_tests:
+        return None
     if not ctx.is_feature_branch:
         return None
     elif ctx.has_javascript_changes():

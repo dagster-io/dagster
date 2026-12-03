@@ -1,7 +1,7 @@
 import {Box, Heading, NonIdealState, Skeleton, Tag, Text} from '@dagster-io/ui-components';
 import {AssetAlertsSection} from '@shared/assets/AssetAlertsSection';
 import {AssetEventMetadataEntriesTable} from '@shared/assets/AssetEventMetadataEntriesTable';
-import React, {useMemo} from 'react';
+import React from 'react';
 import {Link} from 'react-router-dom';
 
 import {FreshnessPolicySection} from './FreshnessPolicySection';
@@ -15,7 +15,6 @@ import {FreshnessPolicyStatus} from './FreshnessPolicyStatus';
 import {LineageSection} from './LineageSection';
 import styles from './css/AssetNodeOverview.module.css';
 import {useIsMobile} from '../../app/layout/IsMobileContext';
-import {useAssetsLiveData} from '../../asset-data/AssetLiveDataProvider';
 import {LiveDataForNode} from '../../asset-graph/Utils';
 import {
   MetadataEntryLabelOnly,
@@ -84,17 +83,6 @@ export const AssetNodeOverview = ({
     assetKey,
     assetNodeLoadTimestamp,
     liveData,
-  );
-
-  // Start loading neighboring assets data immediately to avoid waterfall.
-  useAssetsLiveData(
-    useMemo(
-      () => [
-        ...(downstream || []).map((node) => node.assetKey),
-        ...(upstream || []).map((node) => node.assetKey),
-      ],
-      [downstream, upstream],
-    ),
   );
 
   if (loading || !cachedOrLiveAssetNode) {

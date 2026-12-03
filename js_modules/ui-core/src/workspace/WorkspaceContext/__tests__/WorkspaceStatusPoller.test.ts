@@ -14,6 +14,7 @@ const mockSetCodeLocationStatusAtom = jest.fn();
 jest.mock('../../../search/useIndexedDBCachedQuery', () => ({
   getCachedData: (...args: unknown[]) => mockGetCachedData(...args),
   useGetData: () => mockGetData,
+  stringified: jest.requireActual('../../../search/useIndexedDBCachedQuery').stringified,
 }));
 
 describe('WorkspaceStatusPoller', () => {
@@ -30,14 +31,31 @@ describe('WorkspaceStatusPoller', () => {
     versionKey,
   });
 
+  const makeData = (...entries: LocationStatusEntryFragment[]) => ({
+    locationStatusesOrError: {__typename: 'WorkspaceLocationStatusEntries', entries},
+  });
+
+  const makePoller = () =>
+    new WorkspaceStatusPoller({
+      localCacheIdPrefix,
+      getData: mockGetData,
+      setCodeLocationStatusAtom: mockSetCodeLocationStatusAtom,
+    });
+
+  const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
+    mockGetData.mockResolvedValue({data: undefined, error: new Error('test error')});
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     if (poller) {
       poller.destroy();
     }
+    jest.restoreAllMocks();
   });
 
   it('loads from cache and notifies subscribers', async () => {
@@ -197,5 +215,52 @@ describe('WorkspaceStatusPoller', () => {
     });
     jest.advanceTimersByTime(10000);
     expect(mockGetData).not.toHaveBeenCalled();
+  });
+
+  describe('atom updates', () => {
+    it('only updates the atom when a poll differs from the last one', async () => {
+      mockGetCachedData.mockResolvedValue(makeData(makeStatus('loc1', 'v1')));
+      mockGetData.mockImplementation(async () => ({data: makeData(makeStatus('loc1', 'v1'))}));
+      poller = makePoller();
+      await advance(20000);
+      expect(mockGetData).toHaveBeenCalledTimes(5);
+      expect(mockSetCodeLocationStatusAtom).toHaveBeenCalledTimes(1);
+
+      const loading = {
+        ...makeStatus('loc1', 'v1'),
+        loadStatus: RepositoryLocationLoadStatus.LOADING,
+      };
+      mockGetData.mockImplementation(async () => ({data: makeData(loading)}));
+      await advance(20000);
+      expect(mockSetCodeLocationStatusAtom).toHaveBeenCalledTimes(2);
+      expect(mockSetCodeLocationStatusAtom).toHaveBeenLastCalledWith(makeData(loading));
+    });
+
+    it('does not replace server data with cached data that loads later', async () => {
+      const server = makeData(makeStatus('loc1', 'v2'));
+      mockGetCachedData.mockImplementation(async () => {
+        await new Promise((res) => setTimeout(res, 1000));
+        return makeData(makeStatus('loc1', 'v1'));
+      });
+      mockGetData.mockResolvedValue({data: server});
+      poller = makePoller();
+      await advance(2000);
+      expect(mockSetCodeLocationStatusAtom.mock.calls).toEqual([[server]]);
+    });
+
+    it('ignores cached data that loads after a server error', async () => {
+      const serverError = {locationStatusesOrError: {__typename: 'PythonError', message: 'oops'}};
+      mockGetCachedData.mockImplementation(async () => {
+        await new Promise((res) => setTimeout(res, 1000));
+        return makeData(makeStatus('loc1', 'v1'));
+      });
+      mockGetData.mockResolvedValue({data: serverError});
+      poller = makePoller();
+      const subscriber = jest.fn();
+      poller.subscribe(subscriber);
+      await advance(2000);
+      expect(mockSetCodeLocationStatusAtom.mock.calls).toEqual([[serverError]]);
+      expect(subscriber).not.toHaveBeenCalled();
+    });
   });
 });

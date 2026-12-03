@@ -1,5 +1,5 @@
 jaffle_shop:
-  target: "{{ env_var('DAGSTER_DBT_FUSION_TARGET', 'snowflake') }}"
+  target: "{{ env_var('DAGSTER_DBT_FUSION_TARGET', 'dev') }}"
   outputs:
     snowflake:
       type: snowflake
@@ -10,7 +10,8 @@ jaffle_shop:
       database: TESTDB
       schema: TESTSCHEMA
       warehouse: BUILDKITE
-    duckdb:
+    dev:
       type: duckdb
-      path: target/local.duckdb
-      schema: dev
+      path: "{{ env_var('DAGSTER_DBT_PYTEST_XDIST_DUCKDB_DBFILE_PATH', 'target/local.duckdb') }}"
+      schema: "{{ env_var('DAGSTER_DBT_JAFFLE_SCHEMA', 'dev') }}"
+      threads: 24

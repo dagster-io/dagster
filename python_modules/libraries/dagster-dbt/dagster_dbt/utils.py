@@ -1,6 +1,8 @@
+import tempfile
 from argparse import Namespace
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, AbstractSet, Any, Optional, cast  # noqa: UP035
 
 import dagster_shared.check as check
@@ -50,6 +52,13 @@ def select_unique_ids(
     manifest_json: Mapping[str, Any],
 ) -> AbstractSet[str]:
     """Given dbt selection paramters, return the unique ids of all resources that match that selection."""
+    # Must precede every path-specific branch and early return, or a path can skip it.
+    select_specified = select and select != "fqn:*"
+    check.param_invariant(
+        not ((select_specified or exclude) and selector),
+        "selector",
+        "Cannot provide both a selector and a select/exclude param.",
+    )
     manifest_version = version.parse(manifest_json.get("metadata", {}).get("dbt_version", "0.0.0"))
     # dbt-core available, fastest to use the library directly
     if DBT_PYTHON_VERSION is not None:
@@ -101,19 +110,22 @@ def _select_unique_ids_from_cli(
         cmd.append("--selector")
         cmd.append(selector)
 
-    invocation = DbtCliResource(project_dir=project).cli(cmd)
     unique_ids = set()
-    for event in invocation._stream_stdout():  # noqa
-        if isinstance(event, dict):
-            try:
-                msg = orjson.loads(event.get("info", {}).get("msg", "{}"))
-            except orjson.JSONDecodeError:
-                continue
-            unique_ids.add(msg.get("unique_id"))
+    # This runs on every definitions load. Without a target path, each `dbt list` would leave a
+    # new <project>/target/<invocation-id>/ directory (manifest, logs) that nothing removes.
+    with tempfile.TemporaryDirectory() as target_dir:
+        invocation = DbtCliResource(project_dir=project).cli(cmd, target_path=Path(target_dir))
+        for event in invocation._stream_stdout():  # noqa
+            if isinstance(event, dict):
+                try:
+                    msg = orjson.loads(event.get("info", {}).get("msg", "{}"))
+                except orjson.JSONDecodeError:
+                    continue
+                unique_ids.add(msg.get("unique_id"))
 
-    # A failed `dbt list` (e.g. a project that no longer parses) streams no unique ids, which
-    # would otherwise load as an empty selection with no error.
-    invocation._raise_on_error()  # noqa
+        # A failed `dbt list` (e.g. a project that no longer parses) streams no unique ids, which
+        # would otherwise load as an empty selection with no error.
+        invocation._raise_on_error()  # noqa
 
     return unique_ids - {None}
 
@@ -133,13 +145,6 @@ def _select_unique_ids_from_manifest(
     from dbt.contracts.selection import SelectorFile
     from dbt.graph.selector_spec import IndirectSelection, SelectionSpec
     from networkx import DiGraph
-
-    select_specified = select and select != "fqn:*"
-    check.param_invariant(
-        not ((select_specified or exclude) and selector),
-        "selector",
-        "Cannot provide both a selector and a select/exclude param.",
-    )
 
     # NOTE: this was faster than calling `Manifest.from_dict`, so we are keeping this.
     class _DictShim(dict):

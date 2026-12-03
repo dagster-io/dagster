@@ -466,12 +466,15 @@ class DbtCliEventMessage(ABC):
     ##############
 
     def _get_check_execution_metadata(self, manifest: Mapping[str, Any]) -> dict[str, Any]:
-        failure_count = self._raw_data.get("num_failures")
+        failure_count = self._get_failure_count()
         return {
             **self._get_default_metadata(manifest),
             "status": self._get_node_status(),
             **({} if failure_count is None else {"dagster_dbt/failed_row_count": failure_count}),
         }
+
+    @abstractmethod
+    def _get_failure_count(self) -> int | None: ...
 
     @abstractmethod
     def _get_check_passed(self) -> bool: ...
@@ -650,6 +653,9 @@ class DbtCoreCliEventMessage(DbtCliEventMessage):
             ["LogSeedResult", "LogModelResult", "LogSnapshotResult", "LogTestResult"]
         ) and not unique_id.startswith("unit_test")
 
+    def _get_failure_count(self) -> int | None:
+        return self._raw_data.get("num_failures")
+
     def _get_check_passed(self) -> bool:
         return self._get_node_status() == TestStatus.Pass
 
@@ -660,18 +666,29 @@ class DbtCoreCliEventMessage(DbtCliEventMessage):
         )
 
 
+_RESULT_EVENT_RESOURCE_TYPES = frozenset(
+    {NodeType.Seed, NodeType.Model, NodeType.Snapshot, NodeType.Test}
+)
+
+
 class DbtFusionCliEventMessage(DbtCliEventMessage):
     """Represents a dbt CLI event that was produced using the dbt Fusion engine."""
 
     @property
     def is_result_event(self) -> bool:
-        unique_id = self.raw_event["data"].get("node_info", {}).get("unique_id")
-        if unique_id is None:
+        node_info = self.raw_event["data"].get("node_info", {})
+        if node_info.get("unique_id") is None:
             return False
 
-        return self.raw_event["info"]["name"] == "NodeFinished" and not unique_id.startswith(
-            "unit_test"
+        # Fusion emits NodeFinished for every node (unit tests, source freshness, functions, ...),
+        # so match dbt Core, which only treats seed, model, snapshot, and test results as results.
+        return (
+            self.raw_event["info"]["name"] == "NodeFinished"
+            and node_info.get("resource_type") in _RESULT_EVENT_RESOURCE_TYPES
         )
+
+    def _get_failure_count(self) -> int | None:
+        return (self._raw_data.get("run_result") or {}).get("num_failures")
 
     def _get_check_passed(self) -> bool:
         node_status = self._get_node_status()

@@ -77,7 +77,7 @@ def _build_lint_steps(
 
 
 def _get_helm_step_skip_reason(ctx: BuildkiteContext) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
 
     if not ctx.is_feature_branch:

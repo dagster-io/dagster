@@ -68,10 +68,6 @@ export type AssetAutomationQuery = {
             status: Types.InstigationStatus;
             hasStartPermission: boolean;
             hasStopPermission: boolean;
-            typeSpecificData:
-              | {__typename: 'ScheduleData'}
-              | {__typename: 'SensorData'; lastCursor: string | null}
-              | null;
           };
         }
     >;
@@ -121,10 +117,6 @@ export type AssetAutomationFragment = {
           status: Types.InstigationStatus;
           hasStartPermission: boolean;
           hasStopPermission: boolean;
-          typeSpecificData:
-            | {__typename: 'ScheduleData'}
-            | {__typename: 'SensorData'; lastCursor: string | null}
-            | null;
         };
       }
   >;
@@ -164,10 +156,6 @@ export type AssetInstigatorFragment_Sensor = {
     status: Types.InstigationStatus;
     hasStartPermission: boolean;
     hasStopPermission: boolean;
-    typeSpecificData:
-      | {__typename: 'ScheduleData'}
-      | {__typename: 'SensorData'; lastCursor: string | null}
-      | null;
   };
 };
 
@@ -175,4 +163,4 @@ export type AssetInstigatorFragment =
   | AssetInstigatorFragment_Schedule
   | AssetInstigatorFragment_Sensor;
 
-export const AssetAutomationQueryVersion = '619e116f0e9a85be3569b48658509b3808d117b8aa7ec7d6602ee0fa6b15aa3d';
+export const AssetAutomationQueryVersion = 'ebbd04ae78862eda0d51eb928fbaf6aefb7b0bc1a33b4486c65cf006570f7624';

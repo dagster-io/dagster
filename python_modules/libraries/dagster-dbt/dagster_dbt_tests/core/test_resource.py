@@ -8,6 +8,7 @@
 import os
 import shutil
 from dataclasses import replace
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -20,7 +21,7 @@ from dagster._core.execution.context.compute import AssetExecutionContext, OpExe
 from dagster_dbt import dbt_assets
 from dagster_dbt.asset_utils import build_dbt_asset_selection
 from dagster_dbt.compat import DBT_PYTHON_VERSION
-from dagster_dbt.core.dbt_cli_invocation import PARTIAL_PARSE_FILE_NAME
+from dagster_dbt.core.dbt_cli_invocation import PARTIAL_PARSE_FILE_NAME, DbtCliInvocation
 from dagster_dbt.core.resource import DbtCliResource
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator, DagsterDbtTranslatorSettings
 from dagster_dbt.dbt_project import DbtProject
@@ -30,11 +31,26 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
 from dagster_dbt_tests.dbt_projects import (
+    IS_FUSION,
+    test_dbt_functions_path,
     test_dbt_source_freshness_path,
     test_exceptions_path,
     test_jaffle_shop_path,
     test_jaffle_with_profile_vars_path,
     test_pre_packaged_jaffle_shop_path,
+)
+
+pytestmark = pytest.mark.dbt2
+
+
+@cache
+def selection_project() -> DbtProject | None:
+    """Without dbt-core, selection is evaluated by shelling out to the dbt CLI, which needs the project."""
+    return DbtProject(project_dir=test_jaffle_shop_path) if IS_FUSION else None
+
+
+UNKNOWN_SELECTOR_MESSAGE = (
+    "Unknown selector `nonexistent`" if IS_FUSION else "Could not find selector named nonexistent"
 )
 
 
@@ -83,6 +99,39 @@ def test_dbt_cli_executable() -> None:
         DbtCliResource(project_dir=os.fspath(test_jaffle_shop_path), dbt_executable="nonexistent")
 
 
+def test_dbt_cli_executable_from_project() -> None:
+    dbt_executable = cast("str", shutil.which("dbt"))
+    project = DbtProject(test_jaffle_shop_path, dbt_executable=dbt_executable)
+    assert project.dbt_executable == dbt_executable
+    assert DbtCliResource(project_dir=project).dbt_executable == dbt_executable
+
+    # a Path is resolved the same way as when passed to the resource directly
+    assert (
+        DbtCliResource(
+            project_dir=DbtProject(test_jaffle_shop_path, dbt_executable=Path(dbt_executable))
+        ).dbt_executable
+        == DbtCliResource(
+            project_dir=test_jaffle_shop_path, dbt_executable=Path(dbt_executable)
+        ).dbt_executable
+    )
+
+    # an explicit argument wins over the project setting
+    assert (
+        DbtCliResource(project_dir=project, dbt_executable=Path(dbt_executable)).dbt_executable
+        == dbt_executable
+    )
+    with pytest.raises(ValidationError, match="was not found on PATH"):
+        DbtCliResource(project_dir=project, dbt_executable="nonexistent")
+    # an empty string is an explicit (bad) value, not a request for the default
+    with pytest.raises(ValidationError, match="was not found on PATH"):
+        DbtCliResource(project_dir=project, dbt_executable="")
+
+    # without a project setting the PATH-based default applies
+    assert DbtCliResource(project_dir=DbtProject(test_jaffle_shop_path)).dbt_executable == (
+        DbtCliResource(project_dir=os.fspath(test_jaffle_shop_path)).dbt_executable
+    )
+
+
 def test_dbt_cli_project_dir_path() -> None:
     dbt = DbtCliResource(project_dir=test_jaffle_shop_path)
 
@@ -102,14 +151,12 @@ def test_dbt_cli_failure() -> None:
     dbt = DbtCliResource(project_dir=os.fspath(test_exceptions_path))
     dbt_cli_invocation = dbt.cli(["run", "--selector", "nonexistent"])
 
-    with pytest.raises(
-        DagsterDbtCliRuntimeError, match="Could not find selector named nonexistent"
-    ):
+    with pytest.raises(DagsterDbtCliRuntimeError, match=UNKNOWN_SELECTOR_MESSAGE):
         dbt_cli_invocation.wait()
 
     assert not dbt_cli_invocation.is_successful()
     assert dbt_cli_invocation.get_error()
-    assert dbt_cli_invocation.process.returncode == 2
+    assert dbt_cli_invocation.process.returncode == (1 if IS_FUSION else 2)
     assert dbt_cli_invocation.target_path.joinpath("dbt.log").exists()
 
     # If the exit code is 0, but error logs were emitted, the invocation is not successful.
@@ -119,12 +166,12 @@ def test_dbt_cli_failure() -> None:
 
     dbt = DbtCliResource(project_dir=os.fspath(test_exceptions_path), target="error_dev")
 
-    with pytest.raises(Exception, match="Env var required but not provided: 'DBT_DUCKDB_THREADS'"):
+    with pytest.raises(Exception, match="'DBT_DUCKDB_THREADS'"):
         dbt.cli(["parse"]).wait()
 
     project = DbtProject(project_dir=os.fspath(test_exceptions_path), target="error_dev")
     dbt = DbtCliResource(project_dir=project)
-    with pytest.raises(Exception, match="Env var required but not provided: 'DBT_DUCKDB_THREADS'"):
+    with pytest.raises(Exception, match="'DBT_DUCKDB_THREADS'"):
         dbt.cli(["parse"]).wait()
 
 
@@ -132,7 +179,7 @@ def test_dbt_cli_failure_no_raise() -> None:
     dbt = DbtCliResource(project_dir=os.fspath(test_exceptions_path))
     dbt_cli_invocation = dbt.cli(["run", "--selector", "nonexistent"], raise_on_error=False)
     dbt_cli_invocation.wait()
-    assert "Could not find selector named nonexistent" in dbt_cli_invocation.get_error().description  # type: ignore
+    assert UNKNOWN_SELECTOR_MESSAGE in dbt_cli_invocation.get_error().description  # type: ignore
 
 
 def test_dbt_cli_subprocess_cleanup(
@@ -334,6 +381,7 @@ def test_dbt_project_dir_conflicting_env_var(monkeypatch: pytest.MonkeyPatch) ->
     )
 
 
+@pytest.mark.skipif(IS_FUSION, reason="the dbt Fusion engine does not use partial parsing")
 def test_dbt_partial_parse(dbt: DbtCliResource) -> None:
     test_jaffle_shop_path.joinpath("target", PARTIAL_PARSE_FILE_NAME).unlink(missing_ok=True)
 
@@ -442,16 +490,51 @@ def test_dbt_retry_execution(
 
 
 def test_dbt_source_freshness_execution(test_dbt_source_freshness_manifest: dict[str, Any]) -> None:
+    freshness_invocations: list[DbtCliInvocation] = []
+
     @dbt_assets(manifest=test_dbt_source_freshness_manifest)
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
         yield from dbt.cli(["build"], context=context).stream()
-        yield from dbt.cli(["source", "freshness"], raise_on_error=False).stream()
+
+        freshness_invocation = dbt.cli(["source", "freshness"], raise_on_error=False)
+        freshness_invocations.append(freshness_invocation)
+        yield from freshness_invocation.stream()
 
     result = materialize(
         [my_dbt_assets],
         resources={"dbt": DbtCliResource(project_dir=os.fspath(test_dbt_source_freshness_path))},
     )
     assert result.success
+    assert {
+        event.asset_key for event in result.get_asset_materialization_events()
+    } == my_dbt_assets.keys
+
+    # The freshness check ran, but its source results yield no Dagster events.
+    [freshness_invocation] = freshness_invocations
+    freshness_results = freshness_invocation.get_artifact("sources.json")["results"]
+    assert "source.test_dagster_dbt_source_freshness.jaffle_shop.raw_customers" in {
+        r["unique_id"] for r in freshness_results
+    }
+
+
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.11.0"),
+    reason="dbt udf support is only available in `dbt-core>=1.11.0`",
+)
+def test_dbt_function_execution(test_dbt_functions_manifest: dict[str, Any]) -> None:
+    """A dbt function (UDF) result yields no Dagster events, as on dbt Core."""
+    dbt = DbtCliResource(project_dir=os.fspath(test_dbt_functions_path))
+
+    # duckdb can't create the Python UDF, but the failed node still produces a result.
+    invocation = dbt.cli(
+        ["build", "--select", "resource_type:function"],
+        manifest=test_dbt_functions_manifest,
+        raise_on_error=False,
+    )
+    assert list(invocation.stream()) == []
+
+    [function_result] = invocation.get_artifact("run_results.json")["results"]
+    assert function_result["unique_id"] == "function.test_dagster_dbt_functions.is_positive_int"
 
 
 @pytest.mark.parametrize(
@@ -477,7 +560,7 @@ def test_dbt_cli_asset_selection(
         ]
     )
 
-    @dbt_assets(manifest=test_jaffle_shop_manifest, select=dbt_select)
+    @dbt_assets(manifest=test_jaffle_shop_manifest, select=dbt_select, project=selection_project())
     def my_dbt_assets(context: context_type, dbt: DbtCliResource):  # ty: ignore
         dbt_cli_invocation = dbt.cli(["build"], context=context)
 
@@ -513,7 +596,11 @@ def test_dbt_cli_subsetted_execution(
             "stg_customers",
         ]
 
-    @dbt_assets(manifest=test_jaffle_shop_manifest, dagster_dbt_translator=dagster_dbt_translator)
+    @dbt_assets(
+        manifest=test_jaffle_shop_manifest,
+        dagster_dbt_translator=dagster_dbt_translator,
+        project=selection_project(),
+    )
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
         dbt_cli_invocation = dbt.cli(["build"], context=context)
 
@@ -540,7 +627,7 @@ def test_dbt_cli_subsetted_execution(
 def test_dbt_cli_default_selection(
     test_jaffle_shop_manifest: dict[str, Any], dbt: DbtCliResource, exclude: str
 ) -> None:
-    @dbt_assets(manifest=test_jaffle_shop_manifest, exclude=exclude)
+    @dbt_assets(manifest=test_jaffle_shop_manifest, exclude=exclude, project=selection_project())
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
         dbt_cli_invocation = dbt.cli(["build"], context=context)
 
@@ -623,6 +710,7 @@ def test_dbt_cli_op_execution(
     assert result.success
 
 
+@pytest.mark.skipif(IS_FUSION, reason="the dbt Fusion engine has no dbt Core adapter")
 def test_dbt_adapter(dbt: DbtCliResource) -> None:
     assert dbt.cli(["compile"]).adapter
     assert dbt.cli(["build"]).adapter
@@ -630,6 +718,7 @@ def test_dbt_adapter(dbt: DbtCliResource) -> None:
     assert dbt.cli(["source", "freshness"]).adapter
 
 
+@pytest.mark.skipif(IS_FUSION, reason="the dbt Fusion engine has no dbt Core adapter")
 def test_dbt_adapter_with_profile_vars(dbt_with_profile_vars: DbtCliResource) -> None:
     assert dbt_with_profile_vars.cli(
         ["build", '--vars={"duckdb_dbfile_path": "target/local.duckdb", "jaffle_schema": "dev"}']

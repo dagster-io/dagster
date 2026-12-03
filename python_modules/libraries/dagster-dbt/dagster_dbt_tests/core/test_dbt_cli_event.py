@@ -1,7 +1,13 @@
 import pytest
 from dagster import AssetCheckEvaluation, AssetCheckSeverity, AssetMaterialization
-from dagster_dbt.core.dbt_cli_event import DbtCoreCliEventMessage
+from dagster_dbt.core.dbt_cli_event import (
+    DbtCliEventMessage,
+    DbtCoreCliEventMessage,
+    DbtFusionCliEventMessage,
+)
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator
+
+pytestmark = pytest.mark.dbt2
 
 MANIFEST = {
     "metadata": {
@@ -118,35 +124,55 @@ WARNED_TEST_MANIFEST = {
 }
 
 
-def test_warn_on_a_test_is_still_a_warn_severity_check() -> None:
+WARNED_TEST_NODE_INFO = {
+    "node_status": "warn",
+    "node_name": "unique_orders",
+    "resource_type": "test",
+    "unique_id": "test.pytest_dwh.unique_orders",
+    "node_started_at": "2025-03-10T12:53:36.820592",
+    "node_finished_at": "2025-03-10T12:53:48.818126",
+}
+
+
+# dbt-core reports `num_failures` at the top level of `data`; Fusion nests it under `run_result`.
+@pytest.mark.parametrize(
+    "event",
+    [
+        DbtCoreCliEventMessage(
+            raw_event={
+                "data": {"node_info": WARNED_TEST_NODE_INFO, "status": "WARN", "num_failures": 3},
+                "info": {
+                    "invocation_id": "c630c6bf-633e-4612-8e46-2f170224066c",
+                    "level": "warn",
+                    "msg": "1 of 1 WARN 3",
+                    "name": "LogTestResult",
+                },
+            },
+            event_history_metadata={},
+        ),
+        DbtFusionCliEventMessage(
+            raw_event={
+                "data": {
+                    "node_info": WARNED_TEST_NODE_INFO,
+                    "run_result": {"execution_time": 0.005, "num_failures": 3, "status": "warn"},
+                },
+                "info": {
+                    "invocation_id": "c630c6bf-633e-4612-8e46-2f170224066c",
+                    "level": "info",
+                    "msg": "",
+                    "name": "NodeFinished",
+                },
+            },
+            event_history_metadata={},
+        ),
+    ],
+    ids=["core", "fusion"],
+)
+def test_warn_on_a_test_is_still_a_warn_severity_check(event: DbtCliEventMessage) -> None:
     """`warn` means opposite things either side of the resource-type gate: a success for a
     refable node, but a warn-severity check failure for a test. dbt serializes both to the same
     string, so accepting `warn` for models must not leak into the test path.
     """
-    event = DbtCoreCliEventMessage(
-        raw_event={
-            "data": {
-                "node_info": {
-                    "node_status": "warn",
-                    "node_name": "unique_orders",
-                    "resource_type": "test",
-                    "unique_id": "test.pytest_dwh.unique_orders",
-                    "node_started_at": "2025-03-10T12:53:36.820592",
-                    "node_finished_at": "2025-03-10T12:53:48.818126",
-                },
-                "status": "WARN",
-                "num_failures": 3,
-            },
-            "info": {
-                "invocation_id": "c630c6bf-633e-4612-8e46-2f170224066c",
-                "level": "warn",
-                "msg": "1 of 1 WARN 3",
-                "name": "LogTestResult",
-            },
-        },
-        event_history_metadata={},
-    )
-
     events = list(event.to_default_asset_events(WARNED_TEST_MANIFEST, DagsterDbtTranslator()))
 
     # No materialization: a test is not a refable node.
@@ -156,3 +182,4 @@ def test_warn_on_a_test_is_still_a_warn_severity_check() -> None:
     assert len(evaluations) == 1
     assert evaluations[0].passed is False
     assert evaluations[0].severity == AssetCheckSeverity.WARN
+    assert evaluations[0].metadata["dagster_dbt/failed_row_count"].value == 3

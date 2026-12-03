@@ -1033,6 +1033,6 @@ def test_fan_in():
         traced_counter.get().counts()  # ty: ignore[unresolved-attribute]
         == {
             "DagsterInstance.get_asset_records": 1,
-            "DagsterInstance.get_run_record_by_id": 3,  # get_run_record_by_id called when handling events for the run
+            "DagsterInstance.get_run_record_by_id": 1,  # get_run_record_by_id called when handling events for the run
         }
     )
