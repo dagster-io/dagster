@@ -21,7 +21,7 @@ from dagster._core.execution.context.compute import AssetExecutionContext, OpExe
 from dagster_dbt import dbt_assets
 from dagster_dbt.asset_utils import build_dbt_asset_selection
 from dagster_dbt.compat import DBT_PYTHON_VERSION
-from dagster_dbt.core.dbt_cli_invocation import PARTIAL_PARSE_FILE_NAME
+from dagster_dbt.core.dbt_cli_invocation import PARTIAL_PARSE_FILE_NAME, DbtCliInvocation
 from dagster_dbt.core.resource import DbtCliResource
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator, DagsterDbtTranslatorSettings
 from dagster_dbt.dbt_project import DbtProject
@@ -488,23 +488,32 @@ def test_dbt_retry_execution(
     )
 
 
-@pytest.mark.xfail(
-    IS_FUSION,
-    strict=True,
-    reason="streaming `dbt source freshness` events without a manifest raises KeyError under the"
-    " dbt Fusion engine",
-)
 def test_dbt_source_freshness_execution(test_dbt_source_freshness_manifest: dict[str, Any]) -> None:
+    freshness_invocations: list[DbtCliInvocation] = []
+
     @dbt_assets(manifest=test_dbt_source_freshness_manifest)
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
         yield from dbt.cli(["build"], context=context).stream()
-        yield from dbt.cli(["source", "freshness"], raise_on_error=False).stream()
+
+        freshness_invocation = dbt.cli(["source", "freshness"], raise_on_error=False)
+        freshness_invocations.append(freshness_invocation)
+        yield from freshness_invocation.stream()
 
     result = materialize(
         [my_dbt_assets],
         resources={"dbt": DbtCliResource(project_dir=os.fspath(test_dbt_source_freshness_path))},
     )
     assert result.success
+    assert {
+        event.asset_key for event in result.get_asset_materialization_events()
+    } == my_dbt_assets.keys
+
+    # The freshness check ran, but its source results yield no Dagster events.
+    [freshness_invocation] = freshness_invocations
+    freshness_results = freshness_invocation.get_artifact("sources.json")["results"]
+    assert "source.test_dagster_dbt_source_freshness.jaffle_shop.raw_customers" in {
+        r["unique_id"] for r in freshness_results
+    }
 
 
 @pytest.mark.parametrize(
