@@ -671,6 +671,10 @@ def _manifest_with_tested_model(indirect_selection: str) -> dict[str, Any]:
     }
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is None,
+    reason="selects from a synthetic manifest through the dbt Core graph library",
+)
 @pytest.mark.parametrize(
     "indirect_selection, expected_unique_ids",
     [
@@ -691,8 +695,6 @@ def test_select_unique_ids_selector_with_indirect_selection(
     so dbt reads ``depends_on_nodes`` from the selected node's tests. Nodes are dict shims built
     from ``manifest.json``, which has no ``depends_on_nodes`` key, so this used to raise
     ``TypeError: 'NoneType' object is not iterable``.
-
-    Regression test for https://github.com/dagster-io/dagster/issues/34244.
     """
     selected = _select_unique_ids_from_manifest(
         select="fqn:*",
@@ -777,6 +779,10 @@ def _manifest_with_multi_parent_test(indirect_selection: str) -> dict[str, Any]:
     }
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is None,
+    reason="selects from a synthetic manifest through the dbt Core graph library",
+)
 @pytest.mark.parametrize(
     "indirect_selection, expected_unique_ids",
     [
