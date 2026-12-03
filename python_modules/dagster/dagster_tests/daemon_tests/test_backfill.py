@@ -2073,6 +2073,122 @@ def test_asset_backfill_submit_runs_in_chunks(
     assert instance.get_runs_count() == num_partitions
 
 
+def _add_daily_1_backfill(
+    instance: DagsterInstance, workspace_context: WorkspaceProcessContext, backfill_id: str
+) -> None:
+    instance.add_backfill(
+        PartitionBackfill.from_asset_partitions(
+            asset_graph=workspace_context.create_request_context().asset_graph,
+            backfill_id=backfill_id,
+            tags={},
+            backfill_timestamp=get_current_timestamp(),
+            asset_selection=[dg.AssetKey("daily_1")],
+            partition_names=daily_partitions_def.get_partition_keys()[0:3],
+            dynamic_partitions_store=instance,
+            all_partitions=False,
+            title=None,
+            description=None,
+            run_config=None,
+        )
+    )
+
+
+def test_asset_backfill_does_not_look_up_new_runs(
+    instance: DagsterInstance, workspace_context: WorkspaceProcessContext, set_default_chunk_size
+):
+    """A fresh iteration checks its reserved run ids in one query, so it never looks up a run that
+    hasn't been created yet.
+    """
+    _add_daily_1_backfill(instance, workspace_context, "backfill_without_lookups")
+
+    looked_up = []
+    original_get_run_by_id = instance.get_run_by_id
+
+    def get_run_by_id(run_id):
+        run = original_get_run_by_id(run_id)
+        looked_up.append(run)
+        return run
+
+    with mock.patch.object(instance, "get_run_by_id", side_effect=get_run_by_id):
+        assert all(
+            not error
+            for error in execute_backfill_iteration(
+                workspace_context, get_default_daemon_logger("BackfillDaemon")
+            )
+        )
+
+    assert instance.get_runs_count() == 3
+    assert None not in looked_up
+
+
+@pytest.mark.parametrize("failure", ["crash", "error"])
+def test_asset_backfill_resumes_with_runs_already_created(
+    instance: DagsterInstance,
+    workspace_context: WorkspaceProcessContext,
+    set_default_chunk_size,
+    failure: str,
+):
+    """An iteration interrupted after creating its second run but before submitting it submits that
+    run on resume instead of creating it again, whether it crashed (no progress written) or hit an
+    error (progress written up to the failed run).
+    """
+    backfill_id = "backfill_resumed"
+    _add_daily_1_backfill(instance, workspace_context, backfill_id)
+
+    created_run_ids = []
+    reserved_run_ids = []
+    original_create_run = instance.create_run
+    original_submit_run = instance.submit_run
+
+    def create_run(*args, **kwargs):
+        if not reserved_run_ids:
+            # the ids are reserved and persisted before any run is created
+            backfill = check.not_none(instance.get_backfill(backfill_id))
+            reserved_run_ids.extend(backfill.reserved_run_ids)
+        run = original_create_run(*args, **kwargs)
+        created_run_ids.append(run.run_id)
+        if failure == "crash" and len(created_run_ids) == 2:
+            raise KeyboardInterrupt("simulated crash")
+        return run
+
+    def submit_run(run_id, *args, **kwargs):
+        if failure == "error" and created_run_ids[1:2] == [run_id]:
+            raise Exception("simulated error")
+        return original_submit_run(run_id, *args, **kwargs)
+
+    with (
+        mock.patch.object(instance, "create_run", side_effect=create_run),
+        mock.patch.object(instance, "submit_run", side_effect=submit_run),
+    ):
+        iteration = execute_backfill_iteration(
+            workspace_context, get_default_daemon_logger("BackfillDaemon")
+        )
+        if failure == "crash":
+            with pytest.raises(KeyboardInterrupt):
+                list(iteration)
+        else:
+            assert len([error for error in iteration if error]) == 1
+
+    assert instance.get_runs_count() == 2
+    unsubmitted = instance.get_runs(dg.RunsFilter(statuses=[DagsterRunStatus.NOT_STARTED]))
+    assert [run.run_id for run in unsubmitted] == [created_run_ids[1]]
+
+    assert all(
+        not error
+        for error in execute_backfill_iteration(
+            workspace_context, get_default_daemon_logger("BackfillDaemon")
+        )
+    )
+
+    # every reserved id was used exactly once, including the one created before the failure
+    runs = instance.get_runs()
+    assert len(reserved_run_ids) == 3
+    assert sorted(run.run_id for run in runs) == sorted(reserved_run_ids)
+    assert all(run.status != DagsterRunStatus.NOT_STARTED for run in runs)
+    backfill = check.not_none(instance.get_backfill(backfill_id))
+    assert not backfill.submitting_run_requests
+
+
 def test_asset_backfill_mid_iteration_cancel(
     instance: DagsterInstance, workspace_context: WorkspaceProcessContext, set_default_chunk_size
 ):

@@ -737,6 +737,20 @@ def _write_updated_backfill_data(
     return updated_backfill
 
 
+RUN_ID_QUERY_CHUNK_SIZE = 1000
+
+
+def _get_existing_run_ids(instance: DagsterInstance, run_ids: Sequence[str]) -> set[str]:
+    existing_run_ids = set()
+    for start in range(0, len(run_ids), RUN_ID_QUERY_CHUNK_SIZE):
+        existing_run_ids.update(
+            instance.get_run_ids(
+                filters=RunsFilter(run_ids=run_ids[start : start + RUN_ID_QUERY_CHUNK_SIZE])
+            )
+        )
+    return existing_run_ids
+
+
 async def _submit_runs_and_update_backfill_in_chunks(
     asset_graph_view: AssetGraphView,
     workspace_process_context: IWorkspaceProcessContext,
@@ -762,6 +776,8 @@ async def _submit_runs_and_update_backfill_in_chunks(
     num_submitted = 0
 
     reserved_run_ids = asset_backfill_iteration_result.reserved_run_ids
+    # One query per batch of ids, instead of a lookup per run in submit_asset_run
+    existing_run_ids = _get_existing_run_ids(instance, reserved_run_ids)
 
     run_request_execution_data_cache = {}
 
@@ -789,6 +805,7 @@ async def _submit_runs_and_update_backfill_in_chunks(
                 run_request_execution_data_cache,
                 {},
                 logger,
+                run_id_is_new=run_id not in existing_run_ids,
             )
         except Exception:
             DaemonErrorCapture.process_exception(
