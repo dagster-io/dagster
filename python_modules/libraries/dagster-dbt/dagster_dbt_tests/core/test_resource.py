@@ -98,6 +98,39 @@ def test_dbt_cli_executable() -> None:
         DbtCliResource(project_dir=os.fspath(test_jaffle_shop_path), dbt_executable="nonexistent")
 
 
+def test_dbt_cli_executable_from_project() -> None:
+    dbt_executable = cast("str", shutil.which("dbt"))
+    project = DbtProject(test_jaffle_shop_path, dbt_executable=dbt_executable)
+    assert project.dbt_executable == dbt_executable
+    assert DbtCliResource(project_dir=project).dbt_executable == dbt_executable
+
+    # a Path is resolved the same way as when passed to the resource directly
+    assert (
+        DbtCliResource(
+            project_dir=DbtProject(test_jaffle_shop_path, dbt_executable=Path(dbt_executable))
+        ).dbt_executable
+        == DbtCliResource(
+            project_dir=test_jaffle_shop_path, dbt_executable=Path(dbt_executable)
+        ).dbt_executable
+    )
+
+    # an explicit argument wins over the project setting
+    assert (
+        DbtCliResource(project_dir=project, dbt_executable=Path(dbt_executable)).dbt_executable
+        == dbt_executable
+    )
+    with pytest.raises(ValidationError, match="was not found on PATH"):
+        DbtCliResource(project_dir=project, dbt_executable="nonexistent")
+    # an empty string is an explicit (bad) value, not a request for the default
+    with pytest.raises(ValidationError, match="was not found on PATH"):
+        DbtCliResource(project_dir=project, dbt_executable="")
+
+    # without a project setting the PATH-based default applies
+    assert DbtCliResource(project_dir=DbtProject(test_jaffle_shop_path)).dbt_executable == (
+        DbtCliResource(project_dir=os.fspath(test_jaffle_shop_path)).dbt_executable
+    )
+
+
 def test_dbt_cli_project_dir_path() -> None:
     dbt = DbtCliResource(project_dir=test_jaffle_shop_path)
 

@@ -62,3 +62,4 @@ attributes:
     enable_source_metadata: true
     enable_dbt_views_as_virtual_assets: true
   prepare_if_dev: true
+  dbt_executable: "example_string"
