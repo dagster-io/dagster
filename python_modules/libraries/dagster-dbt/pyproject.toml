@@ -18,13 +18,12 @@ dependencies = [
     "python-dateutil",
     "requests",
     "rich",
-    # FW-731 pinned <28.1.0 after that release's optimizer change crashed
-    # column lineage for CTE/join queries. Fixed by serializing the AST
-    # before calling lineage() (see dbt_cli_event.py) -- no longer needs
-    # an upper bound. sqlglot 30.0.0+ also adds lineage CTE memoization,
-    # a meaningful speedup for wide models with many columns.
-    # 24+ for lineage(scope=..., trim_selects=...).
-    "sqlglot[c]>=24",
+    # 29+ because the `c` extra (compiled sqlglotc parser) first exists there;
+    # older versions would silently install without it. No upper bound: the
+    # 28.1 optimizer change is handled by serializing the AST before
+    # lineage() (see dbt_cli_event.py). 30+ also memoizes CTEs in lineage,
+    # a meaningful speedup for wide models.
+    "sqlglot[c]>=29",
     "typer>=0.9.0",
     "packaging",
 ]
