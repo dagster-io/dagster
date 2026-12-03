@@ -960,49 +960,28 @@ def test_dbt_source_tests_checks_enabled(
     assert len(asset_check_results) == expected_num_source_test_execs
 
 
-def test_duplicate_asset_check_keys_are_rejected() -> None:
-    """Distinct dbt tests that generate the same AssetCheckKey must raise at definition time."""
-    from dagster_dbt.asset_utils import _validate_check_identifiers
-
-    manifest = {
-        "nodes": {
-            "test.test_project.test_name.abc123": {
-                "unique_id": "test.test_project.test_name.abc123",
-                "resource_type": "test",
-                "name": "test_name",
-                "original_file_path": "models/_models.yml",
-            },
-            "test.test_project.test_name.def456": {
-                "unique_id": "test.test_project.test_name.def456",
-                "resource_type": "test",
-                "name": "test_name",
-                "original_file_path": "models/_other.yml",
-            },
-        },
-        "sources": {},
-    }
-
-    check_key = AssetCheckKey(asset_key=AssetKey(["my_model"]), name="test_name")
-    check_identifier = AssetCheckSpec(
-        asset=check_key.asset_key, name=check_key.name
-    ).get_python_identifier()
-    test_check_keys_by_identifier = {
-        check_identifier: {
-            "test.test_project.test_name.abc123": check_key,
-            "test.test_project.test_name.def456": check_key,
-        }
-    }
+def test_colliding_test_names_are_rejected(
+    test_dbt_colliding_tests_manifest: dict[str, Any],
+) -> None:
+    colliding_unique_ids = sorted(
+        unique_id
+        for unique_id, node in test_dbt_colliding_tests_manifest["nodes"].items()
+        if node["resource_type"] == "test"
+    )
+    assert len(colliding_unique_ids) == 2
+    assert len({unique_id.rsplit(".", 1)[0] for unique_id in colliding_unique_ids}) == 1
 
     with pytest.raises(DagsterInvalidDefinitionError) as exc_info:
-        _validate_check_identifiers(manifest, test_check_keys_by_identifier)
+
+        @dbt_assets(manifest=test_dbt_colliding_tests_manifest)
+        def my_dbt_assets(): ...
 
     error_message = str(exc_info.value)
     assert "conflicting Dagster asset check identifiers" in error_message
-    assert check_identifier in error_message
-    assert "test.test_project.test_name.abc123" in error_message
-    assert "test.test_project.test_name.def456" in error_message
-    assert "models/_models.yml" in error_message
-    assert "models/_other.yml" in error_message
+    assert "orders:accepted_values_orders_status__a_b" in error_message
+    assert "models/schema.yml" in error_message
+    for unique_id in colliding_unique_ids:
+        assert unique_id in error_message
 
 
 def test_distinct_asset_check_keys_with_same_python_identifier_are_rejected() -> None:
