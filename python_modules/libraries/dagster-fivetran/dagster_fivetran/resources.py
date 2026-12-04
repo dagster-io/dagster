@@ -1,10 +1,12 @@
 import json
 import logging
+import math
 import os
 import time
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from functools import cached_property, partial
 from pathlib import Path
 from typing import Any
@@ -524,6 +526,38 @@ DAGSTER_FIVETRAN_LIST_CONNECTIONS_FOR_GROUP_INDIVIDUAL_REQUEST_LIMIT = int(
     os.getenv("DAGSTER_FIVETRAN_LIST_CONNECTIONS_FOR_GROUP_INDIVIDUAL_REQUEST_LIMIT", "1000")
 )
 
+FIVETRAN_MAX_RETRY_AFTER_SECONDS = 60
+
+
+def _is_retryable_request_error(e: RequestException) -> bool:
+    if isinstance(
+        e, (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)
+    ):
+        return True
+    return e.response is not None and (
+        e.response.status_code == 429 or e.response.status_code >= 500
+    )
+
+
+def _retry_after_seconds(response: requests.Response) -> float | None:
+    """Parse a Retry-After header (seconds or HTTP date), capped at FIVETRAN_MAX_RETRY_AFTER_SECONDS."""
+    value = response.headers.get("Retry-After")
+    if value is None:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
+        seconds = (retry_at - datetime.now(timezone.utc)).total_seconds()
+    if not math.isfinite(seconds):
+        return None
+    return min(max(seconds, 0.0), FIVETRAN_MAX_RETRY_AFTER_SECONDS)
+
 
 class FivetranClient:
     """This class exposes methods on top of the Fivetran REST API."""
@@ -624,6 +658,7 @@ class FivetranClient:
 
         num_retries = 0
         while True:
+            response = None
             try:
                 response = requests.request(
                     method=method,
@@ -637,11 +672,25 @@ class FivetranClient:
                 response.raise_for_status()
                 return response
             except RequestException as e:
-                self._log.error("Request to Fivetran API failed: %s", e)
-                if num_retries == self.request_max_retries:
-                    return response
+                retryable = _is_retryable_request_error(e)
+                if retryable:
+                    self._log.error("Request to Fivetran API failed: %s", e)
+                if not retryable or num_retries == self.request_max_retries:
+                    if response is not None:
+                        return response
+                    if retryable:
+                        raise Failure(
+                            f"Max retries ({self.request_max_retries}) exceeded with url: {url}. Caused by {e}"
+                        ) from e
+                    raise Failure(
+                        f"Request to Fivetran API failed with url: {url}. Caused by {e}"
+                    ) from e
                 num_retries += 1
                 delay = self.request_retry_delay * (self.request_backoff_factor**num_retries)
+                if response is not None and response.status_code == 429:
+                    retry_after = _retry_after_seconds(response)
+                    if retry_after is not None:
+                        delay = retry_after
                 self._log.info(
                     f"Retrying Fivetran API request in {delay:.2f}s "
                     f"(attempt {num_retries}/{self.request_max_retries})."
