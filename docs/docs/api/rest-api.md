@@ -54,7 +54,7 @@ The full URL you send requests to will vary depending on how you access your Dag
 
 ### Report an external materialization via the REST API \{#report-an-asset-materialization}
 
-This function sends the request and returns the response. It works against an open source webserver or a Dagster+ deployment. To report from code that can load your deployment's Dagster instance, use the [instance API](/api/dagster/external-assets-instance-api) instead.
+The following script reports a materialization from the last step of a job that runs outside Dagster. Set `DAGSTER_URL` to your open source webserver or Dagster+ deployment, and for Dagster+, set `DAGSTER_CLOUD_API_TOKEN` to a [user token](/deployment/dagster-plus/management/tokens/user-tokens). If your code runs inside your Dagster deployment, use the [instance API](/api/dagster/external-assets-instance-api#choose-rest-or-the-instance-api) instead.
 
 <CodeExample
   path="docs_snippets/docs_snippets/guides/build/external_assets_rest/report_materialization.py"
@@ -62,8 +62,6 @@ This function sends the request and returns the response. It works against an op
   title="report_materialization.py"
   trimMain={false}
 />
-
-A successful request returns `200 OK` with the body `{}`. `application/json` is the only supported content type, and `asset_key` is always required.
 
 Records an <PyObject section="ops" module="dagster" object="AssetMaterialization" /> event for an external asset. This event type notifies the Dagster framework that a materialized value has been produced for an asset.
 

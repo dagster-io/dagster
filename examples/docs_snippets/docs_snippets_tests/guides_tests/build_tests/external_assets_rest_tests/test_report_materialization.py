@@ -1,3 +1,4 @@
+import json
 from unittest import mock
 
 import pytest
@@ -11,7 +12,7 @@ from docs_snippets.guides.build.external_assets_rest.report_materialization impo
 def _response(status_code: int, body: dict) -> requests.Response:
     response = requests.Response()
     response.status_code = status_code
-    response._content = requests.models.complexjson.dumps(body).encode()  # noqa: SLF001
+    response._content = json.dumps(body).encode()  # noqa: SLF001
     return response
 
 

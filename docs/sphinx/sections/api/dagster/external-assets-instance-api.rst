@@ -8,11 +8,11 @@ As Dagster doesn't control scheduling or materializing `external assets <https:/
 Choose REST or the instance API
 *******************************
 
-Use the REST API when the code that reports the event runs outside your Dagster deployment: an Airflow task, a cron job, a webhook handler, or a script on another machine. It sends the event to your Dagster webserver or Dagster+ deployment via the REST API, and that deployment records it.
+Use the REST API when the code that reports the event runs outside your Dagster deployment, such as an Airflow task, a cron job, a webhook handler, or a script on another machine.
 
-Use the instance API, :py:func:`DagsterInstance.report_runless_asset_event`, only when your code can load the Dagster instance of your deployment, such as code that runs inside your deployment, for example in an op or a sensor.
+Use the instance API, :py:func:`DagsterInstance.report_runless_asset_event`, when the code runs inside your Dagster deployment and can load its instance, for example in an op or a sensor.
 
-To report a materialization via the REST API, see `Report an external materialization via the REST API <https://docs.dagster.io/api/rest-api#report-an-asset-materialization>`_.
+For an example of reporting a materialization via the REST API, see `Report an external materialization via the REST API <https://docs.dagster.io/api/rest-api#report-an-asset-materialization>`_.
 
 ************
 Instance API
