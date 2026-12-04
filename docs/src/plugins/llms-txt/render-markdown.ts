@@ -30,7 +30,7 @@ const PHRASING_TYPES = new Set([
 
 const MAX_PARTIAL_DEPTH = 5;
 
-const HEADING_ANCHOR = /^(#{1,6}\s.*?)\s*\{#[\w-]+\}[ \t]*$/gm;
+const HEADING_ANCHOR = /^(#{1,6}\s.*?)\s*\\?\{#[\w-]+\}[ \t]*$/gm;
 
 type Processor = {
   parse: (source: string) => Node;
