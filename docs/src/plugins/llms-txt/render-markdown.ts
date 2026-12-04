@@ -184,6 +184,10 @@ function codeNode(value: string, lang: string | null, title?: string): Node {
   return {type: 'code', lang, meta: title ? `title="${title}"` : null, value};
 }
 
+function labelNode(label: string): Node {
+  return {type: 'paragraph', children: [{type: 'strong', children: [{type: 'text', value: label}]}]};
+}
+
 function pyObjectText(node: Node): string {
   const object = attributeValue(node, 'object') ?? '';
   const module = attributeValue(node, 'module') ?? 'dagster';
@@ -304,9 +308,16 @@ class Renderer {
         return this.children(node.children ?? [], true);
       case 'TabItem': {
         const label = attributeValue(node, 'label') ?? attributeValue(node, 'value') ?? 'Tab';
+        return [labelNode(label), ...this.children(node.children ?? [], true)];
+      }
+      case 'PackageInstallInstructions': {
+        // Mirrors src/components/PackageInstall.tsx: a uv tab and a pip tab built from `packageName`.
+        const packageName = attributeValue(node, 'packageName') ?? '';
         return [
-          {type: 'paragraph', children: [{type: 'strong', children: [{type: 'text', value: label}]}]},
-          ...this.children(node.children ?? [], true),
+          labelNode('uv'),
+          codeNode(`uv add ${packageName}`, 'shell'),
+          labelNode('pip'),
+          codeNode(`pip install ${packageName}`, 'shell'),
         ];
       }
       case 'DocCardList':
@@ -329,7 +340,7 @@ class Renderer {
         return [{type: 'break'}];
       case 'img': {
         const src = attributeValue(node, 'src');
-        return src ? [{type: 'image', url: src, alt: attributeValue(node, 'alt') ?? ''}] : [];
+        return src ? [{type: 'image', url: this.resolveUrl(src), alt: attributeValue(node, 'alt') ?? ''}] : [];
       }
       default: {
         if (name && this.partials.has(name)) {
