@@ -1,8 +1,9 @@
 import sys
 import traceback
 from collections.abc import Mapping, Sequence
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, TypeVar, overload
+from typing import TYPE_CHECKING, Any, TypeVar, overload
 
 from dagster_shared.yaml_utils.source_position import SourcePositionTree
 from pydantic import BaseModel
@@ -15,7 +16,30 @@ from dagster._record import copy, record
 from dagster.components.resolved.errors import ResolutionException
 from dagster.components.resolved.scopes import DatetimeScope, DeprecatedScope, DgScope, EnvScope
 
+if TYPE_CHECKING:
+    from jinja2.nativetypes import NativeTemplate
+
 T = TypeVar("T")
+
+
+# Large projects resolve the same strings across many components. A compiled template holds no
+# render state, so renders with different scopes can share it. At roughly 2.5 KB per template,
+# the cache stays under about 40 MB.
+@lru_cache(maxsize=16384)
+def _native_template(source: str) -> "NativeTemplate":
+    # defer for import performance
+    from jinja2.nativetypes import NativeTemplate
+
+    return NativeTemplate(source)
+
+
+def _is_plain_string(val: Any) -> bool:
+    """Whether Jinja would render val as its own text.
+
+    Every Jinja delimiter starts with "{", and the lexer otherwise only rewrites line breaks. Str
+    subclasses, such as str Enum members, render as str(val) instead, so they go through Jinja.
+    """
+    return type(val) is str and "{" not in val and "\n" not in val and "\r" not in val
 
 
 @public
@@ -148,14 +172,18 @@ class ResolutionContext:
         # defer for import performance
         from jinja2 import Undefined
         from jinja2.exceptions import UndefinedError
-        from jinja2.nativetypes import NativeTemplate
+        from jinja2.nativetypes import native_concat
 
+        if _is_plain_string(val):
+            # Jinja renders a plain string as its own text, which NativeTemplate then reads as a
+            # Python literal with native_concat. Skip compiling and rendering it.
+            return native_concat([val])
         if (
             isinstance(val, str)
             and val  # evaluating empty string returns None so skip to preserve empty string values
         ):
             try:
-                val = NativeTemplate(val).render(**self.scope)
+                val = _native_template(val).render(**self.scope)
                 if isinstance(val, Undefined):
                     raise self._invalid_scope_exc(val._undefined_message) from None  # noqa: SLF001
                 return val
