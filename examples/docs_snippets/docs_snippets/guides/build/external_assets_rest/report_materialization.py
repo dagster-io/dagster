@@ -1,3 +1,5 @@
+import os
+
 import requests
 
 
@@ -18,13 +20,22 @@ def report_materialization(base_url, asset_key, metadata, token=None):
 
 
 if __name__ == "__main__":
-    # Open source webserver running locally
-    report_materialization("http://localhost:3000", "example_asset", {"rows": 10})
+    # The last step of a job that runs outside Dagster, such as a cron script that
+    # loads a partner's daily transaction file into your data lake. Once the load
+    # succeeds, tell Dagster that the `raw_transactions` external asset was updated.
+    rows_loaded = 1042
+
+    # Dagster open source webserver
+    report_materialization(
+        "http://localhost:3000",
+        "raw_transactions",
+        {"rows_loaded": rows_loaded},
+    )
 
     # Dagster+ deployment
     report_materialization(
         "https://my-org.dagster.cloud/prod",
-        "example_asset",
-        {"rows": 10},
-        token="YOUR_USER_TOKEN",
+        "raw_transactions",
+        {"rows_loaded": rows_loaded},
+        token=os.environ["DAGSTER_CLOUD_API_TOKEN"],
     )
