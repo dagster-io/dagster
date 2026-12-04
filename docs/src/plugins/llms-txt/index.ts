@@ -25,6 +25,7 @@ type DocMetadata = {
   description?: string;
   permalink: string;
   source: string;
+  frontMatter?: Record<string, unknown>;
 };
 
 type RenderedDoc = DocMetadata & {
@@ -99,6 +100,7 @@ module.exports = function (context, options) {
           const body = await renderMarkdown(source, {
             ...renderContext,
             sourcePath: sourceOf(doc),
+            frontMatter: doc.frontMatter,
             permalinksBySource,
             warn: (message) => warnings.push(`${doc.source}: ${message}`),
           });

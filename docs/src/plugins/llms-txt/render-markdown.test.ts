@@ -188,4 +188,78 @@ describe('renderMarkdown', () => {
       expect(await render('[Missing](missing.mdx#x)', context)).toBe('[Missing](missing.mdx#x)');
     });
   });
+
+  describe('HTML tables and lists', () => {
+    const parameterTable = [
+      '<table className="table" style={{width: \'100%\'}}>',
+      '  <thead>',
+      '    <tr>',
+      "      <th style={{width: '15%'}}>Name</th>",
+      '      <th>Required/Optional</th>',
+      '      <th>Description</th>',
+      '    </tr>',
+      '  </thead>',
+      '  <tbody>',
+      '    <tr>',
+      '      <td>asset_key</td>',
+      '      <td>Required</td>',
+      '      <td>',
+      '        The key of the asset. May be passed as:',
+      '        <ul>',
+      '          <li>',
+      '            <strong>URL path</strong> - Specified after',
+      '            <code>/report/</code>, as an',
+      '            <PyObject section="assets" module="dagster" object="AssetKey" />.',
+      '          </li>',
+      '          <li>',
+      '            <strong>JSON body</strong> - a value | with a pipe.',
+      '          </li>',
+      '        </ul>',
+      '      </td>',
+      '    </tr>',
+      '  </tbody>',
+      '</table>',
+    ].join('\n');
+
+    it('renders a table with a nested list as a GFM table with the list inline in the cell', async () => {
+      const out = await render(parameterTable);
+      expect(out).toBe(
+        [
+          '| Name       | Required/Optional | Description                                                                                                                                            |',
+          '| ---------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |',
+          '| asset\\_key | Required          | The key of the asset. May be passed as:<br>- **URL path** - Specified after `/report/`, as an `AssetKey`.<br>- **JSON body** - a value \\| with a pipe. |',
+        ].join('\n'),
+      );
+    });
+
+    it('uses an empty header for a table that has no header row', async () => {
+      const out = await render('<table><tbody><tr><td><strong>Method</strong></td><td>POST</td></tr></tbody></table>');
+      expect(out).toBe(['|            |      |', '| ---------- | ---- |', '| **Method** | POST |'].join('\n'));
+    });
+
+    it('renders top-level ul and ol as markdown lists', async () => {
+      const out = await render(
+        '<ul>\n  <li>One</li>\n  <li>Two <code>x</code></li>\n</ul>\n\n<ol>\n  <li>First</li>\n</ol>',
+      );
+      expect(out).toBe('- One\n- Two `x`\n\n1. First');
+    });
+  });
+
+  describe('expressions', () => {
+    it('renders {frontMatter.description} from the page front matter', async () => {
+      const out = await render('Intro.\n\n<p>{frontMatter.description}</p>\n\nMore.', {
+        frontMatter: {description: 'Integrate with Secoda.'},
+      });
+      expect(out).toBe('Intro.\n\nIntegrate with Secoda.\n\nMore.');
+    });
+
+    it('drops {frontMatter.key} when the key is missing and drops other expressions', async () => {
+      const out = await render('<p>{frontMatter.nope}</p>\n\nText{1 + 1} here{/* c */}.', {frontMatter: {}});
+      expect(out).toBe('Text here.');
+    });
+
+    it("keeps string literal expressions such as {' '}", async () => {
+      expect(await render("one{' '}**two**")).toBe('one **two**');
+    });
+  });
 });

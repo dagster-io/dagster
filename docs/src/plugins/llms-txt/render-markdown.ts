@@ -75,6 +75,8 @@ export type RenderContext = {
   baseUrl: string;
   /** Source path of the page being rendered, relative to `siteDir` (e.g. `docs/api/dagster/assets.mdx`). */
   sourcePath?: string;
+  /** Front matter of the page, used to resolve `{frontMatter.description}` expressions. */
+  frontMatter?: Record<string, unknown>;
   /** Maps the source path of every published page (relative to `siteDir`) to its permalink. */
   permalinksBySource?: Map<string, string>;
   warn: (message: string) => void;
@@ -230,6 +232,22 @@ function toFlowContent(nodes: Node[]): Node[] {
   return result;
 }
 
+/**
+ * Child elements of a JSX element. MDX wraps inline elements that sit alone on a line (`<td>` inside `<tr>`) in
+ * paragraphs, so look through those.
+ */
+function childElements(node: Node): Node[] {
+  const result: Node[] = [];
+  for (const child of node.children ?? []) {
+    if (child.type === 'paragraph') {
+      result.push(...childElements(child));
+    } else if (child.type === 'mdxJsxFlowElement' || child.type === 'mdxJsxTextElement') {
+      result.push(child);
+    }
+  }
+  return result;
+}
+
 class Renderer {
   constructor(
     private ctx: RenderContext,
@@ -237,6 +255,8 @@ class Renderer {
     private depth: number,
     private processors: {mdx: Processor; plain: Processor},
     private sourcePath: string | undefined = ctx.sourcePath,
+    /** True while rendering the content of a table cell, where lists are written inline. */
+    private inCell = false,
   ) {}
 
   /** Rewrites a list of child nodes. `flow` tells whether the list sits in a block context. */
@@ -252,10 +272,11 @@ class Renderer {
     switch (node.type) {
       case 'yaml':
       case 'mdxjsEsm':
-      case 'mdxFlowExpression':
-      case 'mdxTextExpression':
       case 'html':
         return [];
+      case 'mdxFlowExpression':
+      case 'mdxTextExpression':
+        return this.expression(node, flow);
       case 'mdxJsxFlowElement':
       case 'mdxJsxTextElement':
         return this.element(node, node.type === 'mdxJsxFlowElement' || flow);
@@ -279,6 +300,27 @@ class Renderer {
    * the page's `/docs/...` URL, like every other internal link. Links to files that are not published pages are
    * left as they are.
    */
+  /**
+   * Resolves the few expressions that carry content: `{frontMatter.description}` and string literals such as
+   * `{' '}`. Everything else (comments, computed values) is dropped.
+   */
+  expression(node: Node, flow: boolean): Node[] {
+    const value = String(node.value ?? '').trim();
+    let text: string | undefined;
+    const frontMatterKey = value.match(/^frontMatter\.([A-Za-z_][\w]*)$/);
+    if (frontMatterKey) {
+      const resolved = this.ctx.frontMatter?.[frontMatterKey[1]];
+      text = typeof resolved === 'string' || typeof resolved === 'number' ? String(resolved) : undefined;
+    } else {
+      const literal = value.match(/^(['"`])([^'"`]*)\1$/);
+      text = literal ? literal[2] : undefined;
+    }
+    if (text === undefined || (!text.trim() && flow)) {
+      return [];
+    }
+    return [{type: 'text', value: text}];
+  }
+
   resolveDocLink(url: string): string {
     const match = url.match(/^([^#?]*\.mdx?)(#.*)?$/);
     const map = this.ctx.permalinksBySource;
@@ -378,6 +420,13 @@ class Renderer {
       case 'Card':
       case 'TOCInline':
         return [];
+      case 'table':
+        return [this.table(node)];
+      case 'ul':
+      case 'ol':
+        return this.list(node);
+      case 'li':
+        return this.children(node.children ?? [], flow);
       case 'a': {
         const href = attributeValue(node, 'href');
         const children = this.children(node.children ?? [], false);
@@ -409,6 +458,89 @@ class Renderer {
         return children;
       }
     }
+  }
+
+  /** `<ul>`/`<ol>`: a markdown list, or `- a<br>- b` inside a table cell (GFM cells cannot hold blocks). */
+  list(node: Node): Node[] {
+    const items = childElements(node).filter((child: Node) => child.name === 'li');
+    const ordered = node.name === 'ol';
+    if (this.inCell) {
+      const result: Node[] = [];
+      items.forEach((item: Node, index: number) => {
+        result.push({type: 'html', value: '<br>'}, {type: 'text', value: ordered ? `${index + 1}. ` : '- '});
+        result.push(...this.children(item.children ?? [], false));
+      });
+      return result;
+    }
+    return [
+      {
+        type: 'list',
+        ordered,
+        start: ordered ? 1 : null,
+        spread: false,
+        children: items.map((item: Node) => ({
+          type: 'listItem',
+          spread: false,
+          children: this.children(item.children ?? [], true),
+        })),
+      },
+    ];
+  }
+
+  /** `<table>` (with optional `<thead>`/`<tbody>`) as a GFM table. */
+  table(node: Node): Node {
+    const rows: Node[] = [];
+    const collect = (parent: Node) => {
+      for (const child of childElements(parent)) {
+        if (child.name === 'tr') {
+          rows.push(child);
+        } else {
+          collect(child);
+        }
+      }
+    };
+    collect(node);
+
+    const cellsOf = (row: Node) => childElements(row).filter((child) => child.name === 'th' || child.name === 'td');
+    const width = Math.max(1, ...rows.map((row) => cellsOf(row).length));
+    const toRow = (row: Node): Node => ({
+      type: 'tableRow',
+      children: Array.from({length: width}, (_, index) => {
+        const cell = cellsOf(row)[index];
+        return {type: 'tableCell', children: cell ? this.cellContent(cell) : []};
+      }),
+    });
+
+    const hasHeader = rows.length > 0 && cellsOf(rows[0]).some((cell) => cell.name === 'th');
+    const header: Node = hasHeader
+      ? toRow(rows[0])
+      : {type: 'tableRow', children: Array.from({length: width}, () => ({type: 'tableCell', children: []}))};
+    const body = (hasHeader ? rows.slice(1) : rows).map(toRow);
+    return {type: 'table', align: Array.from({length: width}, () => null), children: [header, ...body]};
+  }
+
+  /** Inline content of a table cell: whitespace collapsed, no leading or trailing line break. */
+  cellContent(cell: Node): Node[] {
+    const renderer = new Renderer(this.ctx, this.partials, this.depth, this.processors, this.sourcePath, true);
+    const nodes = renderer.children(cell.children ?? [], false);
+    const collapse = (list: Node[]): Node[] =>
+      list.map((child) => {
+        if (child.type === 'text') {
+          return {...child, value: child.value.replace(/\s+/g, ' ')};
+        }
+        return child.children ? {...child, children: collapse(child.children)} : child;
+      });
+    const isBreak = (child: Node) => child.type === 'html' && child.value === '<br>';
+    const collapsed = collapse(nodes);
+    while (collapsed.length && isBreak(collapsed[0])) {
+      collapsed.shift();
+    }
+    // Collapsing whitespace can leave a space right before a `<br>`; drop it.
+    return collapsed.map((child, index) =>
+      child.type === 'text' && collapsed[index + 1] && isBreak(collapsed[index + 1])
+        ? {...child, value: child.value.replace(/\s+$/, '')}
+        : child,
+    );
   }
 
   plainText(node: Node): string {
