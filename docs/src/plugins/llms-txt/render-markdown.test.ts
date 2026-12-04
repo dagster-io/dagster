@@ -48,6 +48,13 @@ describe('renderMarkdown', () => {
     );
   });
 
+  it('keeps the __main__ block when trimMain={false} and trims it otherwise', async () => {
+    const kept = await render('<CodeExample path="snippets/example.py" trimMain={false} />');
+    expect(kept).toContain("if __name__ == '__main__':\n    run()");
+    const trimmed = await render('<CodeExample path="snippets/example.py" />');
+    expect(trimmed).not.toContain('__main__');
+  });
+
   it('selects lines between startAfter and endBefore markers', async () => {
     const out = await render('<CodeExample path="snippets/example.py" startAfter="start_here" endBefore="end_here" />');
     expect(out).toBe('```python\nx = 1\ny = 2\n```');
