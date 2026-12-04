@@ -594,6 +594,86 @@ class TestRunStorage:
         assert fired["b"] and fired["c"]
         assert _run_tag_values(sql_storage, run_id, "tag1") == ["val1"]
 
+    def test_add_run_tags_upsert_insert_error_recovery(self, storage: RunStorage):
+        # Regression test for Greptile P2 on
+        # https://github.com/dagster-io/dagster/pull/34439: the batch case
+        # above no longer reaches the INSERT-error recovery inside
+        # _upsert_run_tag, so this case drives the helper directly. Writer
+        # B inserts after the helper's zero-row UPDATE and writer C changes
+        # the value after the helper's failed INSERT; the batch INSERT is
+        # failed once so the tag falls through to the per-tag cycle.
+        sql_storage = cast(
+            "SqlRunStorage",
+            storage if hasattr(storage, "connect") else getattr(storage, "_storage").run_storage,
+        )
+        _ensure_unique_run_tags_index(sql_storage)
+
+        run_id = make_new_run_id()
+        storage.add_run(create_dagster_run(run_id=run_id, job_name="foo"))
+
+        fired = {"batch": False, "b": False, "c": False}
+
+        def _fail_batch_insert(conn, statement):
+            if not fired["batch"]:
+                fired["batch"] = True
+                raise db_exc.IntegrityError(
+                    "INSERT INTO run_tags (run_id, key, value) VALUES (?, ?, ?)",
+                    None,
+                    Exception(
+                        "UNIQUE constraint failed: run_tags.key, run_tags.value, run_tags.run_id"
+                    ),
+                )
+
+        def _writer_b(conn):
+            # Writer B inserts the tag between A's UPDATE (0 rows) and A's
+            # INSERT, so A's INSERT raises IntegrityError.
+            conn.execute(RunTagsTable.insert().values(run_id=run_id, key="tag1", value="val1"))
+            fired["b"] = True
+
+        def _writer_c(conn):
+            # Writer C changes the row's value after A's INSERT failed and
+            # before A's recovery runs.
+            conn.execute(
+                RunTagsTable.update()
+                .where(
+                    db.and_(
+                        RunTagsTable.c.run_id == run_id,
+                        RunTagsTable.c.key == "tag1",
+                    )
+                )
+                .values(value="val2")
+            )
+            fired["c"] = True
+
+        def _maybe_writer_b(conn):
+            if not fired["b"]:
+                _writer_b(conn)
+
+        def _maybe_writer_c(conn):
+            if not fired["c"]:
+                _writer_c(conn)
+
+        orig_connect = sql_storage.connect
+
+        @contextmanager
+        def _hooked_connect():
+            with orig_connect() as real_conn:
+                yield _HookedConnection(
+                    real_conn,
+                    before_insert=_fail_batch_insert,
+                    after_empty_update=_maybe_writer_b,
+                    on_insert_error=_maybe_writer_c,
+                )
+
+        try:
+            sql_storage.connect = _hooked_connect
+            storage.add_run_tags(run_id, {"tag1": "val1"})
+        finally:
+            sql_storage.connect = orig_connect
+
+        assert fired["batch"] and fired["b"] and fired["c"]
+        assert _run_tag_values(sql_storage, run_id, "tag1") == ["val1"]
+
     def test_add_run_tags_prefix_collision_not_swallowed(self, storage: RunStorage):
         # Regression test for the independent-review finding on
         # https://github.com/dagster-io/dagster/issues/34436: on MySQL,
@@ -674,6 +754,43 @@ class TestRunStorage:
         assert len(insert_statements) == 1
         for i in range(10):
             assert _run_tag_values(sql_storage, run_id, f"tag{i}") == [f"val{i}"]
+
+    def test_add_run_tags_batch_insert_chunks_large_tag_map(self, storage: RunStorage):
+        # Regression test for Greptile P1 on
+        # https://github.com/dagster-io/dagster/pull/34439: SQLite caps a
+        # statement at 999 bound variables, so a large tag map must be
+        # split across several INSERT statements instead of one.
+        sql_storage = cast(
+            "SqlRunStorage",
+            storage if hasattr(storage, "connect") else getattr(storage, "_storage").run_storage,
+        )
+        _ensure_unique_run_tags_index(sql_storage)
+
+        run_id = make_new_run_id()
+        storage.add_run(create_dagster_run(run_id=run_id, job_name="foo"))
+
+        insert_statements = []
+
+        orig_connect = sql_storage.connect
+
+        @contextmanager
+        def _hooked_connect():
+            with orig_connect() as real_conn:
+                yield _HookedConnection(
+                    real_conn,
+                    before_insert=lambda conn, statement: insert_statements.append(statement),
+                )
+
+        tags = {f"tag{i}": f"val{i}" for i in range(350)}
+        try:
+            sql_storage.connect = _hooked_connect
+            storage.add_run_tags(run_id, tags)
+        finally:
+            sql_storage.connect = orig_connect
+
+        assert len(insert_statements) == 2
+        for key, value in tags.items():
+            assert _run_tag_values(sql_storage, run_id, key) == [value]
 
     def test_get_run_tags(self, storage: RunStorage):
         one = make_new_run_id()
