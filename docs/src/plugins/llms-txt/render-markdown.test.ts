@@ -4,13 +4,14 @@ import path from 'node:path';
 
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 
-import {renderMarkdown} from './render-markdown';
+import {renderMarkdown, type RenderContext} from './render-markdown';
 
 let root: string;
 let siteDir: string;
 const warnings: string[] = [];
 
-const render = (source: string) => renderMarkdown(source, {siteDir, baseUrl: '/docs/', warn: (m) => warnings.push(m)});
+const render = (source: string, extra: Partial<RenderContext> = {}) =>
+  renderMarkdown(source, {siteDir, baseUrl: '/docs/', warn: (m) => warnings.push(m), ...extra});
 
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'llms-txt-test-'));
@@ -31,6 +32,7 @@ beforeAll(() => {
       '    run()',
     ].join('\n'),
   );
+  fs.writeFileSync(path.join(root, 'CHANGES.md'), '## 1.0.0\n\n### New\n\n- Added a thing\n');
   fs.writeFileSync(path.join(siteDir, 'docs', 'partials', '_Note.md'), ':::info\n\nPartial text.\n\n:::\n');
 });
 
@@ -129,5 +131,61 @@ describe('renderMarkdown', () => {
   it('prefixes root-relative JSX and markdown images with the base URL', async () => {
     const out = await render('<img src="/images/a.png" alt="A" />\n\n![B](/images/b.png)');
     expect(out).toBe('![A](/docs/images/a.png)\n\n![B](/docs/images/b.png)');
+  });
+
+  it('renders the Changelog component from CHANGES.md', async () => {
+    const out = await render('<Changelog />');
+    expect(out).toBe('## 1.0.0\n\n### New\n\n- Added a thing');
+  });
+
+  it('renders CodeReferenceLink and Link', async () => {
+    const out = await render(
+      '<CodeReferenceLink filePath="examples/foo/" />\n\nSee <Link to="/guides/x">the guide</Link>.',
+    );
+    expect(out).toBe(
+      'You can find the code for this example on [GitHub](https://github.com/dagster-io/dagster/tree/master/examples/foo/).\n\nSee [the guide](/docs/guides/x).',
+    );
+  });
+
+  it('renders ThemedImage as the light image', async () => {
+    const out = await render(
+      "<ThemedImage alt=\"Graph\" sources={{light: useBaseUrl('/img/a-light.jpg'), dark: useBaseUrl('/img/a-dark.jpg')}} />",
+    );
+    expect(out).toBe('![Graph](/docs/img/a-light.jpg)');
+  });
+
+  it('drops presentation-only components without a warning', async () => {
+    warnings.length = 0;
+    expect(await render('Text\n\n<TOCInline toc={[]} />\n\n<DocCardList />')).toBe('Text');
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns when it drops an unknown component that has no children', async () => {
+    warnings.length = 0;
+    expect(await render('Text\n\n<Mystery value="1" />')).toBe('Text');
+    expect(warnings).toEqual(['dropped <Mystery /> (a component with no children and no markdown rendering)']);
+  });
+
+  describe('links to other docs files', () => {
+    const context = {
+      sourcePath: 'docs/api/dagster/assets.mdx',
+      permalinksBySource: new Map([
+        ['docs/api/dagster/internals.mdx', '/docs/api/dagster/internals'],
+        ['docs/guides/intro.md', '/docs/guides/intro'],
+      ]),
+    };
+
+    it('resolves .mdx links with a fragment to the page URL', async () => {
+      const out = await render('[DagsterInstance](internals.mdx#dagster.DagsterInstance)', context);
+      expect(out).toBe('[DagsterInstance](/docs/api/dagster/internals#dagster.DagsterInstance)');
+    });
+
+    it('resolves .md links relative to the source file', async () => {
+      expect(await render('[Intro](../../guides/intro.md)', context)).toBe('[Intro](/docs/guides/intro)');
+    });
+
+    it('leaves links to files that are not published pages as they are', async () => {
+      expect(await render('[Missing](missing.mdx#x)', context)).toBe('[Missing](missing.mdx#x)');
+    });
   });
 });

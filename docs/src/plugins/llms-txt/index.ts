@@ -85,16 +85,21 @@ module.exports = function (context, options) {
         return;
       }
 
+      const sourceOf = (doc: DocMetadata) => doc.source.replace(/^@site\//, '');
+      const permalinksBySource = new Map(docs.map((doc) => [sourceOf(doc), doc.permalink]));
+
       const warnings: string[] = [];
       const renderContext = {siteDir, baseUrl, warn: (message: string) => warnings.push(message)};
 
       const rendered: RenderedDoc[] = [];
       for (const doc of [...docs].sort((a, b) => a.permalink.localeCompare(b.permalink))) {
-        const sourcePath = path.join(siteDir, doc.source.replace(/^@site\//, ''));
+        const sourcePath = path.join(siteDir, sourceOf(doc));
         const source = await fs.promises.readFile(sourcePath, 'utf8');
         try {
           const body = await renderMarkdown(source, {
             ...renderContext,
+            sourcePath: sourceOf(doc),
+            permalinksBySource,
             warn: (message) => warnings.push(`${doc.source}: ${message}`),
           });
           rendered.push({...doc, body, outputPath: markdownOutputPath(doc.permalink, baseUrl)});
