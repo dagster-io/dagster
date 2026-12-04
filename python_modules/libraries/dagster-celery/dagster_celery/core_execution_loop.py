@@ -115,6 +115,10 @@ def core_celery_execution_loop(job_context, execution_plan, step_execution_fn):
 
                 # don't add any new steps if we are stopping
                 if stopping or step_errors:
+                    # steps left in the plan will never be submitted, so stop once nothing is in flight
+                    if not step_results:
+                        break
+                    time.sleep(TICK_SECONDS)
                     continue
 
                 # This is a slight refinement. If we have n workers idle and schedule m > n steps for
