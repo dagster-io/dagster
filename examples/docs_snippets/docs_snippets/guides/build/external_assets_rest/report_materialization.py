@@ -11,6 +11,7 @@ def report_materialization(base_url, asset_key, metadata, token=None):
         f"{base_url}/report_asset_materialization/",
         json={"asset_key": asset_key, "metadata": metadata},
         headers=headers,
+        timeout=30,
     )
     response.raise_for_status()
     return response.json()

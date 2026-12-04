@@ -4,15 +4,13 @@ External assets instance API
 
 As Dagster doesn't control scheduling or materializing `external assets <https://docs.dagster.io/guides/build/assets/external-assets>`_, it's up to you to keep their metadata updated. The APIs in this reference can be used to keep external assets updated in Dagster.
 
-.. TODO(content): Confirm with the Dagster team that the instance API cannot record events in a Dagster+ deployment, as the "Choose REST or the instance API" section says.
-
 *******************************
 Choose REST or the instance API
 *******************************
 
-Use the REST API when the code that reports the event runs outside your Dagster deployment: an Airflow task, a cron job, a webhook handler, or a script on another machine. It sends an HTTP request to your Dagster webserver or Dagster+ deployment, and that deployment records the event. If you use Dagster+, use the REST API.
+Use the REST API when the code that reports the event runs outside your Dagster deployment: an Airflow task, a cron job, a webhook handler, or a script on another machine. It sends an HTTP request to your Dagster webserver or Dagster+ deployment, and that deployment records the event. If your code runs outside a Dagster+ deployment, use the REST API.
 
-Use the instance API, :py:func:`DagsterInstance.report_runless_asset_event`, only when your code can load the same Dagster instance your deployment uses, for example a script on the machine that runs an open source deployment with ``DAGSTER_HOME`` set to its instance. It writes the event directly to that instance's storage and makes no HTTP request.
+Use the instance API, :py:func:`DagsterInstance.report_runless_asset_event`, only when your code can load the same Dagster instance your deployment uses. Two examples are a script on the machine that runs an open source deployment with ``DAGSTER_HOME`` set to its instance, and code that runs inside a Dagster+ deployment, such as an op or a sensor. The event is recorded through that instance's storage. An open source instance writes to its own storage and makes no HTTP request. A Dagster+ instance forwards the event to Dagster+ over the network.
 
 To report a materialization over HTTP, see `Report an external materialization over HTTP <https://docs.dagster.io/api/rest-api#report-an-asset-materialization>`_.
 

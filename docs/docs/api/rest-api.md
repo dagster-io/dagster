@@ -52,11 +52,11 @@ The full URL you send requests to will vary depending on how you access your Dag
 | [`POST /report_asset_check/`](#report-an-asset-check-evaluation)          | Records an <PyObject section="asset-checks" module="dagster" object="asset_check" /> evaluation for an external asset. |
 | [`POST /report_asset_observation/`](#report-an-asset-observation)         | Records an <PyObject section="assets" module="dagster" object="AssetObservation" /> event for an external asset.       |
 
-### Report an external materialization over HTTP {#report-an-asset-materialization}
+### Report an external materialization over HTTP \{#report-an-asset-materialization}
 
 {/* TODO(content): The URL table above says {ORGANIZATION}.dagster.plus but most examples use .dagster.cloud. Confirm which is current and make them consistent. */}
 
-This function sends the request and returns the response. It works against an open source webserver or a Dagster+ deployment. To report from code that runs on the same machine as an open source Dagster instance without sending HTTP, use the [instance API](/api/dagster/external-assets-instance-api) instead.
+This function sends the request and returns the response. It works against an open source webserver or a Dagster+ deployment. To report from code that can load your deployment's Dagster instance, use the [instance API](/api/dagster/external-assets-instance-api) instead.
 
 <CodeExample
   path="docs_snippets/docs_snippets/guides/build/external_assets_rest/report_materialization.py"
@@ -64,7 +64,7 @@ This function sends the request and returns the response. It works against an op
   title="report_materialization.py"
 />
 
-A successful request returns `200 OK` with the body `{}`. An invalid request returns `400` with a body of the form `{"error": ...}`, and `raise_for_status()` raises an exception.
+A successful request returns `200 OK` with the body `{}`. A request with a missing asset key, a content type other than `application/json`, or invalid metadata returns `400` with a body of the form `{"error": ...}`, and `raise_for_status()` raises an exception. Other malformed requests, such as a body that is not valid JSON or an `asset_key` of `null`, can return a `500` response without a JSON body.
 
 Records an <PyObject section="ops" module="dagster" object="AssetMaterialization" /> event for an external asset. This event type notifies the Dagster framework that a materialized value has been produced for an asset.
 
