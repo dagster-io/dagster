@@ -52,7 +52,7 @@ The full URL you send requests to will vary depending on how you access your Dag
 | [`POST /report_asset_check/`](#report-an-asset-check-evaluation)          | Records an <PyObject section="asset-checks" module="dagster" object="asset_check" /> evaluation for an external asset. |
 | [`POST /report_asset_observation/`](#report-an-asset-observation)         | Records an <PyObject section="assets" module="dagster" object="AssetObservation" /> event for an external asset.       |
 
-### Report an external materialization via the REST API \{#report-an-asset-materialization}
+### Report an asset materialization
 
 The following script reports a materialization from the last step of a job that runs outside Dagster. Set `DAGSTER_URL` to your open source webserver or Dagster+ deployment, and for Dagster+, set `DAGSTER_CLOUD_API_TOKEN` to a [user token](/deployment/dagster-plus/management/tokens/user-tokens). If your code runs inside your Dagster deployment, use the [instance API](/api/dagster/external-assets-instance-api#choose-rest-or-the-instance-api) instead.
 
