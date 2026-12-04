@@ -21,6 +21,7 @@ class SyncConfig:
     dest_repo_url: str = ""  # URL copybara pushes to (rewritten to local path by `run`)
     file_renames: dict[str, str] = field(default_factory=dict)
     known_incorrect: list[str] = field(default_factory=list)
+    known_unsynced: list[str] = field(default_factory=list)
     source_repo_name: str = ""
     dest_repo_name: str = ""
 
@@ -188,6 +189,21 @@ KNOWN_SKILLS_OUTBOUND_INCORRECTLY_SYNCED_COMMITS: list[str] = [
     "3f04acfbd53705f63124c034f74966339cc04481",
 ]
 
+# Source commits that never got their own sync commit. Each entry is the hash of the
+# **source** commit. Add one only after its changes have been brought into the destination
+# some other way, so the completeness check stops reporting it.
+
+KNOWN_DAGSTER_INBOUND_UNSYNCED_COMMITS: list[str] = [
+    # dagster-dbt commits skipped by the per-push inbound import during a burst of merges.
+    # Some of their content arrived inside later sync commits that touched the same files;
+    # the rest was applied by hand in one internal commit.
+    "3313e96bc9990deb14587080fdc432238cb05426",  # Serialize dbt deps and dbt parse
+    "163964a4f6ac3d682aa184fd484f3c771fa19ed2",  # Preserve meta.dagster.asset_key
+    "44b769e28de28ebfeca587a0cf883978d48bc7ba",  # Honor DBT_PROFILE/DBT_TARGET
+    "30a2e03671af960350d7264da5ab1a4cb195856c",  # Fix cautious/buildable indirect selection
+    "7a26d39ecacb4c6ec10edd39580c2954765a5874",  # Error on mixed partitions definitions
+]
+
 
 SYNC_CONFIGS: list[SyncConfig] = [
     SyncConfig(
@@ -203,6 +219,7 @@ SYNC_CONFIGS: list[SyncConfig] = [
         dest_repo_url=INTERNAL_REPO_URL,
         file_renames=DAGSTER_FILE_RENAMES,
         known_incorrect=KNOWN_DAGSTER_INBOUND_INCORRECTLY_SYNCED_COMMITS,
+        known_unsynced=KNOWN_DAGSTER_INBOUND_UNSYNCED_COMMITS,
         source_repo_name="dagster-io/dagster",
         dest_repo_name="dagster-io/internal",
     ),
