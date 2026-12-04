@@ -2246,7 +2246,6 @@ version = "1!0+dev"
 source = { editable = "../python_modules/libraries/dagster-dbt" }
 dependencies = [
     { name = "dagster" },
-    { name = "gitpython" },
     { name = "jinja2" },
     { name = "networkx" },
     { name = "orjson" },
@@ -2264,7 +2263,6 @@ requires-dist = [
     { name = "dagster", editable = "../python_modules/dagster" },
     { name = "dbt", marker = "extra == 'dbt'", specifier = ">=2,<3" },
     { name = "dbt-core", marker = "extra == 'dbt-core'", specifier = ">=1.7,<1.13" },
-    { name = "gitpython" },
     { name = "jinja2" },
     { name = "networkx" },
     { name = "orjson" },
