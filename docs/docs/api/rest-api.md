@@ -58,36 +58,11 @@ The full URL you send requests to will vary depending on how you access your Dag
 
 This function sends the request and returns the response. It works against an open source webserver or a Dagster+ deployment. To report from code that runs on the same machine as an open source Dagster instance without sending HTTP, use the [instance API](/api/dagster/external-assets-instance-api) instead.
 
-```python
-import requests
-
-
-def report_materialization(base_url, asset_key, metadata, token=None):
-    headers = {"Content-Type": "application/json"}
-    if token:
-        # Required for Dagster+, not needed for an open source webserver
-        headers["Dagster-Cloud-Api-Token"] = token
-
-    response = requests.post(
-        f"{base_url}/report_asset_materialization/",
-        json={"asset_key": asset_key, "metadata": metadata},
-        headers=headers,
-    )
-    response.raise_for_status()
-    return response.json()
-
-
-# Open source webserver running locally
-report_materialization("http://localhost:3000", "example_asset", {"rows": 10})
-
-# Dagster+ deployment
-report_materialization(
-    "https://my-org.dagster.cloud/prod",
-    "example_asset",
-    {"rows": 10},
-    token="YOUR_USER_TOKEN",
-)
-```
+<CodeExample
+  path="docs_snippets/docs_snippets/guides/build/external_assets_rest/report_materialization.py"
+  language="python"
+  title="report_materialization.py"
+/>
 
 A successful request returns `200 OK` with the body `{}`. An invalid request returns `400` with a body of the form `{"error": ...}`, and `raise_for_status()` raises an exception.
 

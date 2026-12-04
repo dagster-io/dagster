@@ -55,7 +55,7 @@ Refer to the [Sensors guide](/guides/automate/sensors) for more information abou
 
 ### Pushing with the REST API
 
-You can inform Dagster that an external asset has materialized by pushing the event from an external system to the REST API. The following examples demonstrate how to inform Dagster that a materialization of the `raw_transactions` external asset has occurred.
+You can inform Dagster that an external asset has materialized by pushing the event from an external system to the REST API. The following examples demonstrate how to inform Dagster that a materialization of the `raw_transactions` external asset has occurred. If the code that reports the event runs outside your Dagster deployment, or you use Dagster+, use the REST API. To see when the instance API is the better fit, read [Choose REST or the instance API](/api/dagster/external-assets-instance-api).
 
 The required headers for the REST API depend on whether you're using Dagster+ or OSS. Use the tabs to view an example API request for each Dagster type.
 
