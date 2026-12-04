@@ -891,7 +891,11 @@ def default_asset_check_fn(
         return None
 
     test_resource_props = get_node(manifest, test_unique_id)
-    parent_unique_ids: set[str] = set(manifest["parent_map"].get(test_unique_id, []))
+    parent_unique_ids: set[str] = {
+        unique_id
+        for unique_id in manifest["parent_map"].get(test_unique_id, [])
+        if not is_function_unique_id(unique_id)
+    }
 
     asset_check_key = get_asset_check_key_for_test(
         manifest=manifest,
@@ -933,6 +937,11 @@ def default_code_version_fn(dbt_resource_props: Mapping[str, Any]) -> str | None
 ###################
 # DEPENDENCIES
 ###################
+
+
+def is_function_unique_id(unique_id: str) -> bool:
+    """Functions (UDFs) appear in dbt ``depends_on.nodes`` but aren't assets."""
+    return unique_id.startswith("function.")
 
 
 def is_non_asset_node(dbt_resource_props: Mapping[str, Any]):
@@ -1209,7 +1218,11 @@ def get_asset_check_key_for_test(
         return None
 
     test_resource_props = get_node(manifest, test_unique_id)
-    upstream_unique_ids: AbstractSet[str] = set(test_resource_props["depends_on"]["nodes"])
+    upstream_unique_ids: AbstractSet[str] = {
+        unique_id
+        for unique_id in test_resource_props["depends_on"]["nodes"]
+        if not is_function_unique_id(unique_id)
+    }
 
     # If the test is generic, it will have an attached node that we can use.
     attached_node_unique_id = test_resource_props.get("attached_node")

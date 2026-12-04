@@ -34,6 +34,7 @@ from dagster_dbt.asset_utils import (
     default_metadata_from_dbt_resource_props,
     get_asset_check_key_for_test,
     get_checks_on_sources_upstream_of_selected_assets,
+    is_function_unique_id,
 )
 from dagster_dbt.compat import (
     REFABLE_NODE_TYPES,
@@ -169,6 +170,8 @@ def _build_column_lineage_metadata(
     # 3. For each column, retrieve its dependencies on upstream columns from direct parents.
     dbt_parent_resource_props_by_relation_name: dict[str, dict[str, Any]] = {}
     for parent_unique_id in dbt_resource_props["depends_on"]["nodes"]:
+        if is_function_unique_id(parent_unique_id):
+            continue
         is_resource_type_source = parent_unique_id.startswith("source")
         parent_dbt_resource_props = (
             manifest["sources"] if is_resource_type_source else manifest["nodes"]
@@ -548,6 +551,8 @@ class DbtCliEventMessage(ABC):
             logger.warning(message)
 
         for upstream_unique_id in resource_props["depends_on"]["nodes"]:
+            if is_function_unique_id(upstream_unique_id):
+                continue
             upstream_resource_props: dict[str, Any] = validated_manifest["nodes"].get(
                 upstream_unique_id
             ) or validated_manifest["sources"].get(upstream_unique_id)

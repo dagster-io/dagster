@@ -1312,11 +1312,17 @@ def test_dbt_with_functions(test_dbt_functions_manifest: dict[str, Any], select:
         project=DbtProject(project_dir=test_dbt_functions_path) if IS_FUSION else None,
     )
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
-        # duckdb does not support building functions, so we exclude them here
-        # we only want to test a manifest with function nodes works
-        yield from dbt.cli(
-            ["build", "--exclude", "resource_type:function"], context=context
-        ).stream()
+        # duckdb can't create the Python UDF
+        yield from dbt.cli(["build", "--exclude", "is_positive_int"], context=context).stream()
+
+    # A singular test that calls a function is still a check on its one model.
+    [check_spec] = [
+        spec
+        for spec in my_dbt_assets.check_specs
+        if spec.name == "assert_doubled_order_id_matches_function"
+    ]
+    assert check_spec.asset_key == AssetKey(["doubled_orders"])
+    assert list(check_spec.additional_deps) == []
 
     result = materialize(
         [my_dbt_assets],
