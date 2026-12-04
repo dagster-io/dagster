@@ -24,6 +24,7 @@ from dagster import (
     DagsterInvariantViolationError,
     DefaultScheduleStatus,
     OpExecutionContext,
+    PartitionsDefinition,
     RunConfig,
     ScheduleDefinition,
     TableColumn,
@@ -140,6 +141,14 @@ DUPLICATE_ASSET_KEY_ERROR_MESSAGE = (
     " Please ensure that each dbt resource generates a unique Dagster asset key."
     " See the reference for configuring Dagster asset keys for your dbt project:"
     " https://docs.dagster.io/integrations/libraries/dbt/reference#customizing-asset-keys."
+)
+
+DUPLICATE_ASSET_CHECK_IDENTIFIER_ERROR_MESSAGE = (
+    "The following dbt tests generate conflicting Dagster asset check identifiers."
+    " This typically happens when two tests generate the same asset check key, or when distinct"
+    " asset check keys normalize to the same Python identifier."
+    " To fix this, add a unique `name` to each test in your dbt schema YAML, or customize the"
+    " asset keys so that their Python identifiers are unique."
 )
 
 logger = get_dagster_logger()
@@ -992,6 +1001,41 @@ def _build_child_map(manifest: Mapping[str, Any]) -> Mapping[str, AbstractSet[st
     return child_map
 
 
+def _validate_no_mixed_partitions_defs(specs: Sequence[AssetSpec]) -> None:
+    """Raise DagsterInvalidDefinitionError if specs contain two or more distinct non-None partitions_defs.
+
+    dbt's execution model uses a single op with a single execution context and a single
+    partition_key. It cannot simultaneously satisfy two incompatible partition key formats within
+    the same op run, so mixed partitions definitions are not supported within a single
+    @dbt_assets decorator or DbtProjectComponent.
+    """
+    partitions_defs_by_key: dict[AssetKey, PartitionsDefinition] = {
+        spec.key: spec.partitions_def for spec in specs if spec.partitions_def is not None
+    }
+    unique_partitions_defs = set(partitions_defs_by_key.values())
+    if len(unique_partitions_defs) <= 1:
+        return
+
+    assets_by_partitions_def: dict[PartitionsDefinition, list[str]] = defaultdict(list)
+    for key, partitions_def in partitions_defs_by_key.items():
+        assets_by_partitions_def[partitions_def].append(key.to_user_string())
+
+    details = "\n".join(
+        f"  {partitions_def!r}: {asset_keys}"
+        for partitions_def, asset_keys in assets_by_partitions_def.items()
+    )
+    raise DagsterInvalidDefinitionError(
+        "dbt assets cannot include assets with more than one distinct partitions definition."
+        " dbt's execution model uses a single op context with a single partition key, which"
+        " cannot simultaneously satisfy incompatible partition key formats.\n\n"
+        f"Detected {len(unique_partitions_defs)} distinct partitions definitions:\n{details}\n\n"
+        "To resolve this, split the assets into separate @dbt_assets decorators or"
+        " DbtProjectComponent instances — one per partitions definition. When using"
+        " DbtProjectComponent, set a unique `op.name` on each component to avoid op-name"
+        " collisions."
+    )
+
+
 def build_dbt_specs(
     *,
     translator: "DagsterDbtTranslator",
@@ -1009,6 +1053,7 @@ def build_dbt_specs(
     specs: list[AssetSpec] = []
     check_specs: dict[str, AssetCheckSpec] = {}
     key_by_unique_id: dict[str, AssetKey] = {}
+    test_check_keys_by_identifier: dict[str, dict[str, AssetCheckKey]] = defaultdict(dict)
 
     child_map = _build_child_map(manifest)
     for unique_id in selected_unique_ids:
@@ -1046,7 +1091,9 @@ def build_dbt_specs(
             )
 
             if check_spec:
-                check_specs[check_spec.get_python_identifier()] = check_spec
+                check_identifier = check_spec.get_python_identifier()
+                check_specs[check_identifier] = check_spec
+                test_check_keys_by_identifier[check_identifier][child_unique_id] = check_spec.key
 
         # update the keys_by_unqiue_id dictionary to include keys created for upstream
         # assets. note that this step may need to change once the translator is updated
@@ -1068,9 +1115,14 @@ def build_dbt_specs(
                         project=project,
                     )
                     if check_spec:
-                        check_specs[check_spec.get_python_identifier()] = check_spec
+                        check_identifier = check_spec.get_python_identifier()
+                        check_specs[check_identifier] = check_spec
+                        test_check_keys_by_identifier[check_identifier][child_unique_id] = (
+                            check_spec.key
+                        )
 
     _validate_asset_keys(translator, manifest, key_by_unique_id)
+    _validate_check_identifiers(manifest, test_check_keys_by_identifier)
     return specs, list(check_specs.values())
 
 
@@ -1109,6 +1161,34 @@ def _validate_asset_keys(
     if error_messages:
         raise DagsterInvalidDefinitionError(
             "\n\n".join([DUPLICATE_ASSET_KEY_ERROR_MESSAGE, *error_messages])
+        )
+
+
+def _validate_check_identifiers(
+    manifest: Mapping[str, Any],
+    test_check_keys_by_identifier: Mapping[str, Mapping[str, AssetCheckKey]],
+) -> None:
+    error_messages = []
+    for check_identifier, check_keys_by_unique_id in test_check_keys_by_identifier.items():
+        if len(check_keys_by_unique_id) <= 1:
+            continue
+        formatted_ids = [
+            f"  - `{unique_id}` ({get_node(manifest, unique_id)['original_file_path']}; "
+            f"asset check key `{check_key.to_user_string()}`)"
+            for unique_id, check_key in sorted(check_keys_by_unique_id.items())
+        ]
+        error_messages.append(
+            "\n".join(
+                [
+                    f"The following dbt tests have the Python identifier `{check_identifier}`:",
+                    *formatted_ids,
+                ]
+            )
+        )
+
+    if error_messages:
+        raise DagsterInvalidDefinitionError(
+            "\n\n".join([DUPLICATE_ASSET_CHECK_IDENTIFIER_ERROR_MESSAGE, *error_messages])
         )
 
 
@@ -1326,16 +1406,23 @@ def get_subset_selection_for_context(
         selected_dbt_resources = selected_asset_resources
         indirect_selection_override = None
 
-    logger.info(
-        "A dbt subsetted execution is being performed. Overriding default dbt selection"
-        f" arguments `{default_dbt_selection}` with arguments: `{selected_dbt_resources}`."
-    )
-
     # Take the union of all the selected resources.
     # https://docs.getdbt.com/reference/node-selection/set-operators#unions
-    union_selected_dbt_resources = ["--select"] + [" ".join(selected_dbt_resources)]
+    subset_dbt_selection = ["--select", " ".join(selected_dbt_resources)]
 
-    return union_selected_dbt_resources, indirect_selection_override
+    # Keep the definition's exclusion. Every selected asset and check already passed it when the
+    # definition was built, so it cannot drop anything selected above. What it still drops is what
+    # dbt adds around the selected models on its own, such as unit tests and singular tests: without
+    # it, `exclude="resource_type:unit_test"` holds for a full run but not for a subsetted one.
+    if exclude:
+        subset_dbt_selection += ["--exclude", exclude]
+
+    logger.info(
+        "A dbt subsetted execution is being performed. Overriding default dbt selection"
+        f" arguments `{default_dbt_selection}` with arguments: `{subset_dbt_selection}`."
+    )
+
+    return subset_dbt_selection, indirect_selection_override
 
 
 def get_dbt_resource_names_for_asset_keys(

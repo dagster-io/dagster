@@ -558,6 +558,33 @@ By default, Dagster does not load dbt source tests as asset checks. To enable th
   path="docs_snippets/docs_snippets/integrations/dbt/dbt.py"
 />
 
+### dbt unit tests
+
+Dagster doesn't model [dbt unit tests](https://docs.getdbt.com/docs/build/unit-tests) as asset checks. A unit test runs a model's logic against mocked inputs, so its result says nothing about the data in the asset. They're best run in CI rather than in production runs.
+
+`dbt build` runs unit tests by default. To keep them out of the runs Dagster launches, exclude them in your definition. The exclusion also applies when only some of the dbt assets are materialized.
+
+```python
+@dbt_assets(manifest=my_dbt_project.manifest_path, exclude="resource_type:unit_test")
+def my_dbt_assets(context: dg.AssetExecutionContext, dbt: DbtCliResource):
+    yield from dbt.cli(["build"], context=context).stream()
+```
+
+If you use the `DbtProjectComponent`, set `exclude` in `defs.yaml`:
+
+```yaml
+type: dagster_dbt.DbtProjectComponent
+attributes:
+  project: '{{ project_root }}/path/to/dbt_project'
+  exclude: 'resource_type:unit_test'
+```
+
+Then run the unit tests in CI with dbt directly:
+
+```shell
+dbt test --select "test_type:unit"
+```
+
 ## Customizing asset materialization metadata
 
 Dagster supports fetching additional metadata at dbt execution time to attach as [materialization metadata](/guides/build/assets/metadata-and-tags), which is recorded each time your models are rebuilt and displayed in the Dagster UI.

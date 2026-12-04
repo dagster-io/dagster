@@ -1,5 +1,6 @@
 import inspect
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,7 @@ from dagster_dbt.dagster_dbt_translator import (
 )
 from dagster_shared.record import as_dict
 
-from dagster_dbt_tests.dbt_projects import test_jaffle_shop_path
+from dagster_dbt_tests.dbt_projects import test_asset_checks_path, test_jaffle_shop_path
 
 JAFFLE_SHOP_ROOT_PATH = os.path.normpath(test_jaffle_shop_path)
 
@@ -182,3 +183,70 @@ def test_attach_code_reference_with_string_project_dir(
     assert len(references) == 1
     assert isinstance(references[0], LocalFileCodeReference)
     assert os.path.exists(references[0].file_path), references[0].file_path
+
+
+def test_code_references_do_not_conflict_across_distinct_project_copies(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Components that each use their own copy of one dbt project must not conflict on the code
+    references of a shared source, which point at a different absolute path in each copy.
+    """
+    # `dbt parse` doesn't need real data, just a value for the profile's env_var() call.
+    monkeypatch.setenv("DAGSTER_DBT_PYTEST_XDIST_DUCKDB_DBFILE_PATH", "unused.duckdb")
+    manifest = (
+        DbtCliResource(project_dir=os.fspath(test_asset_checks_path))
+        .cli(["parse"])
+        .wait()
+        .get_artifact("manifest.json")
+    )
+
+    other_project_dir = tmp_path / "other_project_copy"
+    shutil.copytree(test_asset_checks_path, other_project_dir)
+
+    settings = DagsterDbtTranslatorSettings(
+        enable_source_metadata=True, enable_code_references=True
+    )
+
+    @dbt_assets(
+        manifest=manifest,
+        select="stg_customers",
+        dagster_dbt_translator=DagsterDbtTranslator(settings=settings),
+        project=DbtProject(project_dir=os.fspath(test_asset_checks_path)),
+    )
+    def project_a_assets(): ...
+
+    @dbt_assets(
+        manifest=manifest,
+        select="stg_customers_again",
+        dagster_dbt_translator=DagsterDbtTranslator(settings=settings),
+        project=DbtProject(project_dir=os.fspath(other_project_dir)),
+    )
+    def project_b_assets(): ...
+
+    Definitions(assets=[project_a_assets, project_b_assets]).resolve_asset_graph()
+
+    raw_customers_key = dg.AssetKey(["jaffle_shop", "raw_customers"])
+    checked_at_least_one_dep = False
+    for assets_def in (project_a_assets, project_b_assets):
+        for spec in assets_def.specs:
+            # Code references are only dropped from source deps, not from the specs themselves.
+            assert "dagster/code_references" in spec.metadata
+            for dep in spec.deps:
+                if dep.asset_key == raw_customers_key:
+                    checked_at_least_one_dep = True
+                    assert "dagster/table_name" in dep.metadata
+                    assert "dagster/storage_kind" in dep.metadata
+                    assert "dagster/code_references" not in dep.metadata
+    assert checked_at_least_one_dep
+
+    source_id = next(
+        unique_id
+        for unique_id, props in manifest["sources"].items()
+        if props["source_name"] == "jaffle_shop" and props["name"] == "raw_customers"
+    )
+    source_spec = DagsterDbtTranslator(settings=settings).get_asset_spec(
+        manifest, source_id, DbtProject(project_dir=os.fspath(test_asset_checks_path))
+    )
+    assert source_spec.key == raw_customers_key
+    assert "dagster/code_references" in source_spec.metadata
