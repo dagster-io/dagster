@@ -34,6 +34,8 @@ from dagster_dbt.asset_utils import (
     default_metadata_from_dbt_resource_props,
     get_asset_check_key_for_test,
     get_checks_on_sources_upstream_of_selected_assets,
+    get_node,
+    get_upstream_unique_ids,
     is_function_unique_id,
 )
 from dagster_dbt.compat import (
@@ -168,14 +170,10 @@ def _build_column_lineage_metadata(
     sqlglot_column_names = set(optimized_node_ast.named_selects)
 
     # 3. For each column, retrieve its dependencies on upstream columns from direct parents.
-    dbt_parent_resource_props_by_relation_name: dict[str, dict[str, Any]] = {}
-    for parent_unique_id in dbt_resource_props["depends_on"]["nodes"]:
-        if is_function_unique_id(parent_unique_id):
-            continue
-        is_resource_type_source = parent_unique_id.startswith("source")
-        parent_dbt_resource_props = (
-            manifest["sources"] if is_resource_type_source else manifest["nodes"]
-        )[parent_unique_id]
+    # Ephemeral parents are inlined as CTEs, so sqlglot sees through them to their ancestors.
+    dbt_parent_resource_props_by_relation_name: dict[str, Mapping[str, Any]] = {}
+    for parent_unique_id in get_upstream_unique_ids(manifest, dbt_resource_props):
+        parent_dbt_resource_props = get_node(manifest, parent_unique_id)
         parent_relation_name = normalize_table_name(
             to_table(parent_dbt_resource_props["relation_name"], dialect=sql_dialect),
             dialect=sql_dialect,
