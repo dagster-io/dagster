@@ -11,3 +11,11 @@ functions:
         description: The string that I want to check if it's representing a positive integer (like "10")
     returns:
       data_type: integer
+
+  - name: double_it
+    description: A SQL UDF that doubles an integer.
+    arguments:
+      - name: a_number
+        data_type: integer
+    returns:
+      data_type: integer

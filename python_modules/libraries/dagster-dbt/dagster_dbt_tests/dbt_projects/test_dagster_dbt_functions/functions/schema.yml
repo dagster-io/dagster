@@ -12,3 +12,11 @@ functions:
         default_value: "'1'"
     returns:
       data_type: integer
+
+  - name: double_it
+    description: A SQL UDF that doubles an integer.
+    arguments:
+      - name: a_number
+        data_type: integer
+    returns:
+      data_type: integer

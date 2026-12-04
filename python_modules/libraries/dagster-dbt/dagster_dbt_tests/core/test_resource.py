@@ -14,7 +14,18 @@ from typing import Any, cast
 
 import pydantic
 import pytest
-from dagster import In, Nothing, Out, job, materialize, op
+from dagster import (
+    AssetCheckEvaluation,
+    AssetCheckKey,
+    AssetKey,
+    AssetObservation,
+    In,
+    Nothing,
+    Out,
+    job,
+    materialize,
+    op,
+)
 from dagster._core.definitions.metadata.metadata_value import FloatMetadataValue, TextMetadataValue
 from dagster._core.errors import DagsterExecutionInterruptedError
 from dagster._core.execution.context.compute import AssetExecutionContext, OpExecutionContext
@@ -585,7 +596,7 @@ def test_dbt_function_execution(test_dbt_functions_manifest: dict[str, Any]) -> 
 
     # duckdb can't create the Python UDF, but the failed node still produces a result.
     invocation = dbt.cli(
-        ["build", "--select", "resource_type:function"],
+        ["build", "--select", "is_positive_int"],
         manifest=test_dbt_functions_manifest,
         raise_on_error=False,
     )
@@ -593,6 +604,59 @@ def test_dbt_function_execution(test_dbt_functions_manifest: dict[str, Any]) -> 
 
     [function_result] = invocation.get_artifact("run_results.json")["results"]
     assert function_result["unique_id"] == "function.test_dagster_dbt_functions.is_positive_int"
+
+
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.11.0"),
+    reason="dbt udf support is only available in `dbt-core>=1.11.0`",
+)
+def test_dbt_test_depending_on_function(test_dbt_functions_manifest: dict[str, Any]) -> None:
+    """Function dependencies of a dbt test are ignored when mapping it to assets."""
+    project_name = "test_dagster_dbt_functions"
+    check_test_id = f"test.{project_name}.assert_doubled_order_id_matches_function"
+    observation_test_id = f"test.{project_name}.assert_doubled_orders_match_orders"
+    nodes = test_dbt_functions_manifest["nodes"]
+    assert set(nodes[check_test_id]["depends_on"]["nodes"]) == {
+        f"model.{project_name}.doubled_orders",
+        f"function.{project_name}.double_it",
+    }
+    assert set(nodes[observation_test_id]["depends_on"]["nodes"]) == {
+        f"model.{project_name}.doubled_orders",
+        f"model.{project_name}.orders",
+        f"function.{project_name}.double_it",
+    }
+
+    dbt = DbtCliResource(project_dir=os.fspath(test_dbt_functions_path))
+    events = list(
+        dbt.cli(
+            ["build", "--exclude", "is_positive_int"], manifest=test_dbt_functions_manifest
+        ).stream()
+    )
+
+    # One model plus a function: a check on that model.
+    [evaluation] = [
+        event
+        for event in events
+        if isinstance(event, AssetCheckEvaluation)
+        and event.metadata["unique_id"].value == check_test_id
+    ]
+    assert evaluation.asset_check_key == AssetCheckKey(
+        asset_key=AssetKey(["doubled_orders"]),
+        name="assert_doubled_order_id_matches_function",
+    )
+    assert evaluation.passed
+
+    # Two models plus a function: no check key, so observations on the models only.
+    observations = [
+        event
+        for event in events
+        if isinstance(event, AssetObservation)
+        and event.metadata["unique_id"].value == observation_test_id
+    ]
+    assert {observation.asset_key for observation in observations} == {
+        AssetKey(["doubled_orders"]),
+        AssetKey(["orders"]),
+    }
 
 
 @pytest.mark.parametrize(
