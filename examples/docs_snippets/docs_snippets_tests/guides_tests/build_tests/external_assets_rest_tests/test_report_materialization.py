@@ -26,6 +26,7 @@ def test_report_materialization_oss_sends_no_token() -> None:
         "http://localhost:3000/report_asset_materialization/",
         json={"asset_key": "example_asset", "metadata": {"rows": 10}},
         headers={"Content-Type": "application/json"},
+        timeout=30,
     )
 
 
