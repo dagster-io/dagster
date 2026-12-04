@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 COMMIT_SEPARATOR = "---COMMIT_BOUNDARY_8f3a1b---"
+_LS_TREE_BATCH_SIZE = 500
 
 
 def git(args: list[str], cwd: Path | None = None) -> str:
@@ -85,6 +86,30 @@ def get_changed_files(repo_path: Path, commit_hash: str) -> set[str] | None:
     except subprocess.CalledProcessError:
         return None
     return {line.strip() for line in raw.strip().splitlines() if line.strip()}
+
+
+def get_tree_entries(repo_path: Path, commit_hash: str, paths: list[str]) -> dict[str, str]:
+    """Map each of `paths` present at `commit_hash` to "<mode> <object id>".
+
+    Missing paths, and paths in a batch git fails on, are omitted.
+    """
+    entries: dict[str, str] = {}
+    # Batched to stay under ARG_MAX; literal pathspecs so names with `*`/`[` match only themselves.
+    for start in range(0, len(paths), _LS_TREE_BATCH_SIZE):
+        batch = paths[start : start + _LS_TREE_BATCH_SIZE]
+        try:
+            raw = git(
+                ["--literal-pathspecs", "ls-tree", "-z", commit_hash, "--", *batch], cwd=repo_path
+            )
+        except subprocess.CalledProcessError:
+            continue
+        for record in raw.split("\0"):
+            if not record:
+                continue
+            meta, path = record.split("\t", 1)
+            mode, _obj_type, obj = meta.split()
+            entries[path] = f"{mode} {obj}"
+    return entries
 
 
 def get_committer_date(repo_path: Path, commit_hash: str) -> str:

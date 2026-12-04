@@ -27,6 +27,7 @@ from dagster_dbt.asset_utils import (
     DBT_DEFAULT_EXCLUDE,
     DBT_DEFAULT_SELECT,
     DBT_DEFAULT_SELECTOR,
+    _validate_no_mixed_partitions_defs,
     build_dbt_specs,
     get_node,
 )
@@ -393,6 +394,9 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
             project=project,
             io_manager_key=None,
         )
+
+        _validate_no_mixed_partitions_defs(asset_specs)
+
         op_spec = self._get_op_spec(project)
 
         @dg.multi_asset(
@@ -510,6 +514,11 @@ class DbtProjectComponentTranslator(
         else:
             dbt_props = get_node(manifest, unique_id)
             spec = self.component.translation(base_spec, dbt_props)
+            # Preserve explicit meta.dagster.asset_key on the dbt node so component-level
+            # key/key_prefix translation does not override it and break dependencies.
+            dbt_meta = dbt_props.get("config", {}).get("meta", {}) or dbt_props.get("meta", {})
+            if dbt_meta.get("dagster", {}).get("asset_key"):
+                spec = spec.replace_attributes(key=base_spec.key)
         return spec.merge_attributes(metadata={DAGSTER_DBT_TRANSLATOR_METADATA_KEY: self})
 
 
