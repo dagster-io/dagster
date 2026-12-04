@@ -26,7 +26,7 @@ External asset events can be recorded using :py:func:`DagsterInstance.report_run
 
     from dagster import DagsterInstance, AssetMaterialization, AssetKey
 
-    # Writes to the local instance's storage. No HTTP request is sent.
+    # On an open source instance, this writes to local storage and sends no HTTP request.
     instance = DagsterInstance.get()
     instance.report_runless_asset_event(AssetMaterialization(AssetKey("example_asset")))
 
@@ -36,7 +36,7 @@ External asset events can be recorded using :py:func:`DagsterInstance.report_run
 
     from dagster import DagsterInstance, AssetCheckEvaluation, AssetKey
 
-    # Writes to the local instance's storage. No HTTP request is sent.
+    # On an open source instance, this writes to local storage and sends no HTTP request.
     instance = DagsterInstance.get()
     instance.report_runless_asset_event(
       AssetCheckEvaluation(

@@ -62,6 +62,7 @@ This function sends the request and returns the response. It works against an op
   path="docs_snippets/docs_snippets/guides/build/external_assets_rest/report_materialization.py"
   language="python"
   title="report_materialization.py"
+  trimMain={false}
 />
 
 A successful request returns `200 OK` with the body `{}`. A request with a missing asset key, a content type other than `application/json`, or invalid metadata returns `400` with a body of the form `{"error": ...}`, and `raise_for_status()` raises an exception. Other malformed requests, such as a body that is not valid JSON or an `asset_key` of `null`, can return a `500` response without a JSON body.
