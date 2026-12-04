@@ -18,7 +18,11 @@ from dagster._core.utils import exhaust_iterator_and_yield_results_with_exceptio
 from dagster._utils import pushd
 from typing_extensions import TypeVar
 
-from dagster_dbt.asset_utils import default_metadata_from_dbt_resource_props, is_function_unique_id
+from dagster_dbt.asset_utils import (
+    default_metadata_from_dbt_resource_props,
+    get_node,
+    get_upstream_unique_ids,
+)
 from dagster_dbt.core.dbt_cli_event import EventHistoryMetadata, _build_column_lineage_metadata
 
 if TYPE_CHECKING:
@@ -103,15 +107,10 @@ def _fetch_column_metadata(
         if with_column_lineage:
             try:
                 parents = {}
-                parent_unique_ids = invocation.manifest["parent_map"].get(
-                    dbt_resource_props["unique_id"], []
-                )
-                for parent_unique_id in parent_unique_ids:
-                    if is_function_unique_id(parent_unique_id):
-                        continue
-                    dbt_parent_resource_props = invocation.manifest["nodes"].get(
-                        parent_unique_id
-                    ) or invocation.manifest["sources"].get(parent_unique_id)
+                for parent_unique_id in get_upstream_unique_ids(
+                    invocation.manifest, dbt_resource_props
+                ):
+                    dbt_parent_resource_props = get_node(invocation.manifest, parent_unique_id)
 
                     parent_name, parent_columns = invocation._get_columns_from_dbt_resource_props(  # noqa: SLF001
                         adapter=adapter, dbt_resource_props=dbt_parent_resource_props

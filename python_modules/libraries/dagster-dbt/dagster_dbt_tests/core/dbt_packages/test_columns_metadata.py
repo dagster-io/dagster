@@ -550,6 +550,13 @@ EXPECTED_COLUMN_LINEAGE_FOR_METADATA_PROJECT = {
             ],
         }
     ),
+    # Lineage traces through a chain of two ephemeral models to `orders`.
+    AssetKey(["orders_from_ephemeral"]): TableColumnLineage(
+        deps_by_column={
+            "order_id": [TableColumnDep(asset_key=AssetKey(["orders"]), column_name="order_id")],
+            "amount_2x": [TableColumnDep(asset_key=AssetKey(["orders"]), column_name="amount")],
+        }
+    ),
     AssetKey(["customers"]): TableColumnLineage(
         deps_by_column={
             "customer_id": [
