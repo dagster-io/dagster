@@ -6,6 +6,7 @@ import sqlalchemy.exc as db_exc
 import sqlalchemy.pool as db_pool
 from dagster._config.config_schema import UserConfigSchema
 from dagster._core.event_api import EventHandlerFn
+from dagster._core.events import DagsterEventType
 from dagster._core.events.log import EventLogEntry
 from dagster._core.storage.config import MySqlStorageConfig, mysql_config
 from dagster._core.storage.event_log import (
@@ -160,6 +161,12 @@ class MySQLEventLogStorage(SqlEventLogStorage, ConfigurableClass):
         # See SqlEventLogStorage.store_asset_event method for more details
 
         if not (event.dagster_event and event.dagster_event.asset_key):
+            return
+
+        # A freshness state change is the freshness daemon's evaluation of an asset definition, not
+        # an event about the asset's data, so it must not register the asset key. See
+        # PostgresEventLogStorage._store_asset_event.
+        if event.dagster_event_type == DagsterEventType.FRESHNESS_STATE_CHANGE:
             return
 
         values = self._get_asset_entry_values(
