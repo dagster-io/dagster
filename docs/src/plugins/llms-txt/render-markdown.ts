@@ -73,6 +73,10 @@ export type RenderContext = {
   siteDir: string;
   /** Site base URL, e.g. `/docs/`. Used to make root-relative links resolvable from a markdown copy. */
   baseUrl: string;
+  /** Source path of the page being rendered, relative to `siteDir` (e.g. `docs/api/dagster/assets.mdx`). */
+  sourcePath?: string;
+  /** Maps the source path of every published page (relative to `siteDir`) to its permalink. */
+  permalinksBySource?: Map<string, string>;
   warn: (message: string) => void;
 };
 
@@ -232,6 +236,7 @@ class Renderer {
     private partials: Map<string, string>,
     private depth: number,
     private processors: {mdx: Processor; plain: Processor},
+    private sourcePath: string | undefined = ctx.sourcePath,
   ) {}
 
   /** Rewrites a list of child nodes. `flow` tells whether the list sits in a block context. */
@@ -269,7 +274,24 @@ class Renderer {
     }
   }
 
+  /**
+   * Links to other docs files (`assets.mdx#dagster.AssetKey`, `../guide.md`) point at source files. Turn them into
+   * the page's `/docs/...` URL, like every other internal link. Links to files that are not published pages are
+   * left as they are.
+   */
+  resolveDocLink(url: string): string {
+    const match = url.match(/^([^#?]*\.mdx?)(#.*)?$/);
+    const map = this.ctx.permalinksBySource;
+    if (!match || !this.sourcePath || !map || /^([a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(url)) {
+      return url;
+    }
+    const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(this.sourcePath), match[1]));
+    const permalink = map.get(resolved);
+    return permalink ? `${permalink}${match[2] ?? ''}` : url;
+  }
+
   resolveUrl(url: string): string {
+    url = this.resolveDocLink(url);
     // Root-relative links are relative to the docs site, so add the base URL to keep them valid in a copy.
     if (url.startsWith('/') && !url.startsWith('//') && !url.startsWith(this.ctx.baseUrl)) {
       return `${this.ctx.baseUrl.replace(/\/$/, '')}${url}`;
@@ -320,8 +342,41 @@ class Renderer {
           codeNode(`pip install ${packageName}`, 'shell'),
         ];
       }
+      case 'Changelog':
+        // The component renders CHANGES.md, which lives one level above the docs site.
+        return this.renderFile(path.join(this.ctx.siteDir, '..', 'CHANGES.md'), 'CHANGES.md', true);
+      case 'CodeReferenceLink': {
+        const filePath = attributeValue(node, 'filePath') ?? '';
+        const url = `https://github.com/dagster-io/dagster/tree/master/${filePath}`;
+        if (flagValue(node, 'isInline')) {
+          return [{type: 'link', url, children: this.children(node.children ?? [], false)}];
+        }
+        return [
+          {
+            type: 'paragraph',
+            children: [
+              {type: 'text', value: 'You can find the code for this example on '},
+              {type: 'link', url, children: [{type: 'text', value: 'GitHub'}]},
+              {type: 'text', value: '.'},
+            ],
+          },
+        ];
+      }
+      case 'Link': {
+        const href = attributeValue(node, 'to') ?? attributeValue(node, 'href');
+        const children = this.children(node.children ?? [], false);
+        return href ? [{type: 'link', url: this.resolveUrl(href), children}] : children;
+      }
+      case 'ThemedImage': {
+        // `sources={{light: useBaseUrl('/img/a.jpg'), dark: ...}}`: use the light image.
+        const sources = attributeValue(node, 'sources') ?? '';
+        const light = sources.match(/light:\s*(?:useBaseUrl\()?\s*['"`]([^'"`]+)['"`]/);
+        return light ? [{type: 'image', url: this.resolveUrl(light[1]), alt: attributeValue(node, 'alt') ?? ''}] : [];
+      }
+      // Presentation only: navigation widgets that carry no content of their own.
       case 'DocCardList':
       case 'Card':
+      case 'TOCInline':
         return [];
       case 'a': {
         const href = attributeValue(node, 'href');
@@ -347,7 +402,11 @@ class Renderer {
           return this.partial(this.partials.get(name) as string, flow);
         }
         // Unknown component or HTML wrapper (`<div>`, `<WideContent>`, `<dl>`, ...): keep what it wraps.
-        return this.children(node.children ?? [], flow);
+        const children = this.children(node.children ?? [], flow);
+        if (name && /^[A-Z]/.test(name) && !(node.children ?? []).length) {
+          this.ctx.warn(`dropped <${name} /> (a component with no children and no markdown rendering)`);
+        }
+        return children;
       }
     }
   }
@@ -365,22 +424,30 @@ class Renderer {
       return [];
     }
     const relative = source.replace(/^@site\//, '');
-    const filePath = path.join(this.ctx.siteDir, relative);
-    let text: string;
-    try {
-      text = fs.readFileSync(filePath, 'utf8');
-    } catch {
-      this.ctx.warn(`Could not read partial ${source}`);
-      return [];
-    }
-    const tree = this.processors.mdx.parse(text.replace(HEADING_ANCHOR, '$1'));
-    const renderer = new Renderer(this.ctx, collectPartialImports(tree), this.depth + 1, this.processors);
-    const blocks = renderer.children(tree.children ?? [], true);
+    const blocks = this.renderFile(path.join(this.ctx.siteDir, relative), relative, true);
     // A partial used inline (for example inside a sentence) contributes its text without the paragraph wrapper.
     if (!flow && blocks.length === 1 && blocks[0].type === 'paragraph') {
       return blocks[0].children;
     }
     return blocks;
+  }
+
+  /** Renders another markdown file (a partial or the changelog) into mdast nodes. */
+  renderFile(filePath: string, sourcePath: string, flow: boolean): Node[] {
+    if (this.depth >= MAX_PARTIAL_DEPTH) {
+      this.ctx.warn(`${sourcePath} is nested too deeply`);
+      return [];
+    }
+    let text: string;
+    try {
+      text = fs.readFileSync(filePath, 'utf8');
+    } catch {
+      this.ctx.warn(`Could not read ${sourcePath}`);
+      return [];
+    }
+    const tree = this.processors.mdx.parse(text.replace(HEADING_ANCHOR, '$1'));
+    const renderer = new Renderer(this.ctx, collectPartialImports(tree), this.depth + 1, this.processors, sourcePath);
+    return renderer.children(tree.children ?? [], flow);
   }
 }
 
