@@ -1,5 +1,6 @@
 """Soda Core component for running data quality scans and mapping SodaCL checks to Dagster asset checks."""
 
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -54,9 +55,49 @@ def _add_sodacl_file(scan: Any, checks_path: str) -> None:
         raise AttributeError("Scan has neither add_sodacl_yaml_file nor add_sodacl")
 
 
-def _parse_check_identifiers_from_yaml(yaml_path: Path, dataset: str) -> list[str]:
-    """Extract individual check identifiers for a dataset from a SodaCL YAML file."""
+def _field(obj: Any, *names: str) -> Any:
+    """Read the first present field from a Soda result: an object attribute or a dict key.
+
+    soda-core 3 returns ``Scan.get_scan_results()`` as a dict of plain dicts; other
+    versions return objects, so both shapes are read.
+    """
+    for name in names:
+        value = obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+        if value:
+            return value
+    return None
+
+
+def _resolve_checks_paths(checks_paths: list[str], base_dir: Path) -> list[Path]:
+    """Resolve check paths against ``base_dir``, expanding a directory to its SodaCL files.
+
+    ``soda scan`` accepts a directory and scans every ``.yml`` / ``.yaml`` file in it.
+    """
+    resolved: list[Path] = []
+    for checks_path in checks_paths:
+        path = Path(checks_path)
+        if not path.is_absolute():
+            path = base_dir / path
+        if path.is_dir():
+            resolved.extend(
+                sorted(f for f in path.iterdir() if f.is_file() and f.suffix in (".yml", ".yaml"))
+            )
+        elif path.exists():
+            resolved.append(path)
+    return resolved
+
+
+def _parse_check_identifiers_from_yaml(
+    yaml_path: Path, dataset: str, variables: dict[str, str] | None = None
+) -> list[str]:
+    """Extract individual check identifiers for a dataset from a SodaCL YAML file.
+
+    Soda reports a check with its scan variables already substituted, so ``${NAME}`` is
+    substituted here too for the identifiers to match the results.
+    """
     content = yaml_path.read_text(encoding="utf-8")
+    for name, value in (variables or {}).items():
+        content = content.replace("${" + name + "}", str(value))
     parsed = safe_load_yaml(content) or {}
     key = f"{SODACL_CHECKS_FOR_PREFIX}{dataset}"
     if key not in parsed:
@@ -98,19 +139,14 @@ def _collect_check_identifiers_for_dataset(
     checks_paths: list[str],
     project_root: Path,
     dataset: str,
+    variables: dict[str, str] | None = None,
 ) -> list[str]:
     """Collect check identifiers for a dataset from all YAML files."""
     all_identifiers: list[str] = []
     seen: set[str] = set()
 
-    for checks_path in checks_paths:
-        yaml_path = Path(checks_path)
-        if not yaml_path.is_absolute():
-            yaml_path = project_root / yaml_path
-        if not yaml_path.exists():
-            continue
-
-        identifiers = _parse_check_identifiers_from_yaml(yaml_path, dataset)
+    for yaml_path in _resolve_checks_paths(checks_paths, project_root):
+        identifiers = _parse_check_identifiers_from_yaml(yaml_path, dataset, variables)
         for base_ident in identifiers:
             unique_ident = base_ident
             suffix = 0
@@ -125,14 +161,14 @@ def _collect_check_identifiers_for_dataset(
 
 def _filter_results_for_dataset(scan_results: Any, dataset: str) -> list[Any]:
     """Filter scan results to only include checks for the given dataset."""
-    checks = getattr(scan_results, "checks", None) or getattr(scan_results, "check_results", [])
+    checks = _field(scan_results, "checks", "check_results") or []
     if not isinstance(checks, (list, tuple)):
         return []
 
     filtered: list[Any] = []
     for check in checks:
-        table = getattr(check, "table", None) or getattr(check, "table_name", None)
-        dataset_attr = getattr(check, "dataset", None) or getattr(check, "dataset_name", None)
+        table = _field(check, "table", "table_name")
+        dataset_attr = _field(check, "dataset", "dataset_name")
         check_dataset = table or dataset_attr
         if check_dataset and str(check_dataset) == dataset:
             filtered.append(check)
@@ -142,23 +178,19 @@ def _filter_results_for_dataset(scan_results: Any, dataset: str) -> list[Any]:
 
 def _get_outcome(soda_check: Any) -> str:
     """Extract outcome (pass, warn, fail) from a Soda check result."""
-    outcome = getattr(soda_check, "outcome", None) or getattr(soda_check, "result", None)
+    outcome = _field(soda_check, "outcome", "result")
     return str(outcome).lower() if outcome else "unknown"
 
 
 def _get_check_name(soda_check: Any) -> str:
     """Extract check name from a Soda check result."""
-    name = (
-        getattr(soda_check, "name", None)
-        or getattr(soda_check, "check_name", None)
-        or getattr(soda_check, "identity", None)
-    )
+    name = _field(soda_check, "name", "check_name", "identity")
     return str(name) if name else "unknown"
 
 
 def _get_severity(soda_check: Any, default_severity: str = "warn") -> str:
     """Extract severity from a Soda check result."""
-    severity = getattr(soda_check, "severity", None) or default_severity
+    severity = _field(soda_check, "severity") or default_severity
     return str(severity).lower() if severity else "warn"
 
 
@@ -189,7 +221,7 @@ def _build_soda_result_map(
                     "Duplicate key collision in Soda result map for key: %s", name_key
                 )
             result_map[name_key] = soda_check
-        definition = getattr(soda_check, "definition", None)
+        definition = _field(soda_check, "definition")
         if definition:
             def_key = _sanitize_check_name(str(definition))
             if def_key and def_key != "check":
@@ -217,6 +249,36 @@ class SodaScanComponent(Component, Model, Resolvable):
     default_severity: str = Field(
         default="warn", description="Default severity level (e.g., warn, error) if not specified."
     )
+    blocking: bool = Field(
+        default=False,
+        description=(
+            "When true, the checks are blocking: a failed ERROR-severity check stops downstream "
+            "assets in the run, as a non-zero ``soda scan`` exit code stops a pipeline."
+        ),
+    )
+    blocking_by_asset_key: dict[str, bool] | None = Field(
+        default=None,
+        description=(
+            "Per-asset override of ``blocking``, keyed by asset key (for example "
+            "``warehouse/orders``). Assets not listed use ``blocking``."
+        ),
+    )
+    variables: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "Scan variables, the equivalent of ``soda scan -v NAME=value``. They resolve "
+            "``${NAME}`` in the SodaCL checks and the configuration."
+        ),
+    )
+    working_directory: str | None = Field(
+        default=None,
+        description=(
+            "Directory the scan runs in, relative to the project root. Relative paths inside "
+            "the Soda configuration (for example a DuckDB ``path:``) resolve against it, as they "
+            "do when ``soda scan`` is run from that directory. The configuration and checks "
+            "paths are resolved against it too."
+        ),
+    )
 
     def _parse_datasets_from_yaml(self, yaml_path: Path) -> list[str]:
         """Extract dataset names from a SodaCL YAML file."""
@@ -231,6 +293,16 @@ class SodaScanComponent(Component, Model, Resolvable):
                     datasets.append(dataset_name)
 
         return datasets
+
+    def _base_dir(self, project_root: Path) -> Path:
+        """Directory the configuration and checks paths resolve against."""
+        if not self.working_directory:
+            return project_root
+        working_directory = Path(self.working_directory)
+        return working_directory if working_directory.is_absolute() else project_root / working_directory
+
+    def _is_blocking(self, asset_key: AssetKey) -> bool:
+        return (self.blocking_by_asset_key or {}).get(asset_key.to_user_string(), self.blocking)
 
     def _resolve_asset_key(self, soda_dataset: str) -> AssetKey:
         """Map Soda dataset name to Dagster AssetKey using asset_key_map."""
@@ -257,14 +329,7 @@ class SodaScanComponent(Component, Model, Resolvable):
         check_defs: list[AssetChecksDefinition] = []
         seen_datasets: set[str] = set()
 
-        for checks_path in self.checks_paths:
-            yaml_path = Path(checks_path)
-            if not yaml_path.is_absolute():
-                yaml_path = project_root / yaml_path
-
-            if not yaml_path.exists():
-                continue
-
+        for yaml_path in _resolve_checks_paths(self.checks_paths, self._base_dir(project_root)):
             datasets = self._parse_datasets_from_yaml(yaml_path)
 
             for soda_dataset in datasets:
@@ -278,8 +343,9 @@ class SodaScanComponent(Component, Model, Resolvable):
 
                 check_identifiers = _collect_check_identifiers_for_dataset(
                     self.checks_paths,
-                    project_root,
+                    self._base_dir(project_root),
                     soda_dataset,
+                    self.variables,
                 )
                 if not check_identifiers:
                     continue
@@ -290,7 +356,11 @@ class SodaScanComponent(Component, Model, Resolvable):
                     spec_names: list[str],
                 ) -> AssetChecksDefinition:
                     asset_key = self._resolve_asset_key(dataset)
-                    specs = [AssetCheckSpec(name=name, asset=asset_key) for name in spec_names]
+                    blocking = self._is_blocking(asset_key)
+                    specs = [
+                        AssetCheckSpec(name=name, asset=asset_key, blocking=blocking)
+                        for name in spec_names
+                    ]
 
                     @multi_asset_check(
                         specs=specs,
@@ -312,26 +382,34 @@ class SodaScanComponent(Component, Model, Resolvable):
                                 )
 
                         try:
+                            base_dir = self._base_dir(proj_root)
                             config_path = Path(self.configuration_path)
                             if not config_path.is_absolute():
-                                config_path = proj_root / config_path
+                                config_path = base_dir / config_path
 
-                            resolved_checks_paths: list[Path] = []
-                            for cp in self.checks_paths:
-                                p = Path(cp)
-                                if not p.is_absolute():
-                                    p = proj_root / p
-                                if p.exists():
-                                    resolved_checks_paths.append(p)
+                            resolved_checks_paths = _resolve_checks_paths(
+                                self.checks_paths, base_dir
+                            )
 
-                            scan = Scan()
-                            scan.set_data_source_name(self.data_source_name)
-                            _add_configuration(scan, str(config_path))
+                            previous_cwd = os.getcwd()
+                            if self.working_directory:
+                                os.chdir(base_dir)
+                            try:
+                                scan = Scan()
+                                scan.set_data_source_name(self.data_source_name)
+                                if self.variables:
+                                    scan.add_variables(
+                                        {k: str(v) for k, v in self.variables.items()}
+                                    )
+                                _add_configuration(scan, str(config_path))
 
-                            for checks_file in resolved_checks_paths:
-                                _add_sodacl_file(scan, str(checks_file))
+                                for checks_file in resolved_checks_paths:
+                                    _add_sodacl_file(scan, str(checks_file))
 
-                            scan.execute()
+                                scan.execute()
+                            finally:
+                                if self.working_directory:
+                                    os.chdir(previous_cwd)
 
                             has_errors = getattr(scan, "has_errors", None)
                             if callable(has_errors):
@@ -406,8 +484,9 @@ class SodaScanComponent(Component, Model, Resolvable):
                                     "Check name resolved to unknown for spec '%s'",
                                     check_name,
                                 )
-                            if hasattr(soda_check, "definition") and soda_check.definition:
-                                metadata["check_definition"] = str(soda_check.definition)
+                            definition = _field(soda_check, "definition")
+                            if definition:
+                                metadata["check_definition"] = str(definition)
 
                             yield AssetCheckResult(
                                 passed=passed,
