@@ -1353,13 +1353,13 @@ wheels = [
 
 [[package]]
 name = "dbt"
-version = "2.0.12"
+version = "2.0.14"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mashumaro", version = "3.14", source = { registry = "https://pypi.org/simple" }, extra = ["msgpack"], marker = "python_full_version < '3.14'" },
     { name = "mashumaro", version = "3.17", source = { registry = "https://pypi.org/simple" }, extra = ["msgpack"], marker = "python_full_version >= '3.14'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/17/6a/e92066c6293a06835155ccd13d15bf0b7a47b4e1c0b4739d3c7d4ab42ce8/dbt-2.0.12.tar.gz", hash = "sha256:b12c71e1fb10734f310b002892a2a44a98db5c09e9d8671b60b5eb34c235e239", size = 3292, upload-time = "2026-11-16T16:19:28.983Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/2e/075512fb72ce59e1d7cb58ecd7d3308536112af516c581cd081621afd453/dbt-2.0.14.tar.gz", hash = "sha256:80f20bc6db0a46883d6cefd6b51c99633528e3acb14b4707c148c39b9b429883", size = 3337, upload-time = "2026-12-02T07:43:41.244Z" }
 
 [[package]]
 name = "dbt-adapters"
