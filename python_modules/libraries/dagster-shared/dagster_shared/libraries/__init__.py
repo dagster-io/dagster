@@ -42,17 +42,20 @@ def check_dagster_package_version(library_name: str, library_version: str) -> No
     # This import must be internal in order for this function to be testable
     from dagster_shared.version import __version__
 
+    parsed_current = parse_package_version(__version__)
     parsed_lib_version = parse_package_version(library_version)
+    # Only compare the release segment so that pre/post releases (e.g. a `post` release
+    # used to patch a single package) do not trigger a mismatch warning.
     if parsed_lib_version.release[0] >= 1:
-        if library_version != __version__:
+        if parsed_lib_version.release != parsed_current.release:
             message = (
-                f"Found version mismatch between `dagster-shared` ({__version__})"
+                f"Found version mismatch between `dagster-shared` ({__version__}) "
                 f"and `{library_name}` ({library_version})"
             )
             warnings.warn(message)
     else:
         target_version = library_version_from_core_version(__version__)
-        if library_version != target_version:
+        if parsed_lib_version.release != parse_package_version(target_version).release:
             message = (
                 f"Found version mismatch between `dagster-shared` ({__version__}) "
                 f"expected library version ({target_version}) "
