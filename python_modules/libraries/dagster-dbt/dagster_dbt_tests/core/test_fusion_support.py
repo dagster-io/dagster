@@ -116,3 +116,43 @@ def test_select_from_cli_leaves_no_target_directory(tmp_path: Path) -> None:
         assert unique_ids
 
     assert target_entries() == before
+
+
+@pytest.mark.fusion
+@pytest.mark.parametrize(
+    "exclude, selection, expected_unit_tests",
+    [
+        # without the exclude, dbt runs the unit test on `customers` alongside the model
+        (None, dg.AssetSelection.assets("customers").upstream(), ["test_first_order"]),
+        ("resource_type:unit_test", None, []),
+        ("resource_type:unit_test", dg.AssetSelection.assets("customers").upstream(), []),
+    ],
+    ids=["subset-no-exclude", "full", "subset"],
+)
+def test_exclude_unit_tests(
+    project: DbtProject,
+    exclude: str | None,
+    selection: dg.AssetSelection | None,
+    expected_unit_tests: list[str],
+) -> None:
+    unit_tests_run: list[str] = []
+
+    @dbt_assets(manifest=project.manifest_path, project=project, exclude=exclude)
+    def the_assets(context: dg.AssetExecutionContext, dbt: DbtCliResource):
+        dbt_cli_invocation = dbt.cli(["build"], context=context)
+        yield from dbt_cli_invocation.stream()
+
+        run_results = dbt_cli_invocation.get_artifact("run_results.json")
+        unit_tests_run.extend(
+            result["unique_id"].split(".")[-1]
+            for result in run_results["results"]
+            if result["unique_id"].startswith("unit_test.")
+        )
+
+    result = dg.materialize(
+        [the_assets],
+        resources={"dbt": DbtCliResource(project_dir=project.project_dir)},
+        selection=selection,
+    )
+    assert result.success
+    assert unit_tests_run == expected_unit_tests

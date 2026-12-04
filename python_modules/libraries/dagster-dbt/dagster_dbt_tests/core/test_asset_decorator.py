@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from dagster import (
     AssetKey,
+    AssetSelection,
     AutoMaterializePolicy,
     AutomationCondition,
     BackfillPolicy,
@@ -61,6 +62,7 @@ from dagster_dbt_tests.dbt_projects import (
     test_dbt_python_interleaving_path,
     test_dbt_semantic_models_path,
     test_dbt_unit_tests_path,
+    test_jaffle_shop_path,
     test_meta_config_path,
 )
 
@@ -1217,6 +1219,83 @@ def test_dbt_with_unit_tests(test_dbt_unit_tests_manifest: dict[str, Any], selec
         resources={"dbt": DbtCliResource(project_dir=os.fspath(test_dbt_unit_tests_path))},
     )
     assert result.success
+
+
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.8.0"),
+    reason="dbt unit test support is only available in `dbt-core>=1.8.0`",
+)
+@pytest.mark.parametrize(
+    "selection",
+    # the subset leaves out `orders`, and builds the upstream seeds and views `customers` reads
+    [None, AssetSelection.assets("customers").upstream()],
+    ids=["full", "subset"],
+)
+def test_dbt_exclude_unit_tests(
+    test_dbt_unit_tests_manifest: dict[str, Any], selection: AssetSelection | None
+) -> None:
+    # Unit tests aren't asset checks, so the definition's exclude is what keeps them out of a run.
+    # A subset builds its own --select, and dbt adds the selected models' unit tests back.
+    unit_tests_run: list[str] = []
+
+    @dbt_assets(manifest=test_dbt_unit_tests_manifest, exclude="resource_type:unit_test")
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        dbt_cli_invocation = dbt.cli(["build"], context=context)
+        yield from dbt_cli_invocation.stream()
+
+        run_results = dbt_cli_invocation.get_artifact("run_results.json")
+        unit_tests_run.extend(
+            result["unique_id"]
+            for result in run_results["results"]
+            if result["unique_id"].startswith("unit_test.")
+        )
+
+    result = materialize(
+        [my_dbt_assets],
+        resources={"dbt": DbtCliResource(project_dir=os.fspath(test_dbt_unit_tests_path))},
+        selection=selection,
+    )
+    assert result.success
+    assert unit_tests_run == []
+
+
+@pytest.mark.dbt2
+def test_dbt_selector_subset(test_jaffle_shop_manifest: dict[str, Any]) -> None:
+    # `selector` can't be combined with `exclude`, so a subset of a selector-based definition
+    # selects only the subsetted nodes and gets no `--exclude`.
+    dbt_args: list[str] = []
+
+    @dbt_assets(
+        manifest=test_jaffle_shop_manifest,
+        selector="raw_customer_child_models",
+        # Without dbt-core, selection is evaluated with the dbt CLI, which needs the project.
+        project=DbtProject(project_dir=test_jaffle_shop_path) if IS_FUSION else None,
+    )
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        dbt_cli_invocation = dbt.cli(["build"], context=context)
+        yield from dbt_cli_invocation.stream()
+        args = dbt_cli_invocation.process.args
+        assert isinstance(args, list)
+        dbt_args.extend(str(arg) for arg in args)
+
+    assert my_dbt_assets.keys == {AssetKey("stg_customers"), AssetKey("customers")}
+
+    # the selector leaves out the seeds `stg_customers` reads
+    dbt = DbtCliResource(project_dir=os.fspath(test_jaffle_shop_path))
+    dbt.cli(["seed"], manifest=test_jaffle_shop_manifest).wait()
+
+    result = materialize(
+        [my_dbt_assets],
+        resources={"dbt": dbt},
+        selection=AssetSelection.assets("stg_customers"),
+    )
+    assert result.success
+    assert {event.asset_key for event in result.get_asset_materialization_events()} == {
+        AssetKey("stg_customers")
+    }
+    assert "--select" in dbt_args
+    assert "--selector" not in dbt_args
+    assert "--exclude" not in dbt_args
 
 
 @pytest.mark.dbt2

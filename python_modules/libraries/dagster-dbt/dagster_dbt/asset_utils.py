@@ -1406,16 +1406,23 @@ def get_subset_selection_for_context(
         selected_dbt_resources = selected_asset_resources
         indirect_selection_override = None
 
-    logger.info(
-        "A dbt subsetted execution is being performed. Overriding default dbt selection"
-        f" arguments `{default_dbt_selection}` with arguments: `{selected_dbt_resources}`."
-    )
-
     # Take the union of all the selected resources.
     # https://docs.getdbt.com/reference/node-selection/set-operators#unions
-    union_selected_dbt_resources = ["--select"] + [" ".join(selected_dbt_resources)]
+    subset_dbt_selection = ["--select", " ".join(selected_dbt_resources)]
 
-    return union_selected_dbt_resources, indirect_selection_override
+    # Keep the definition's exclusion. Every selected asset and check already passed it when the
+    # definition was built, so it cannot drop anything selected above. What it still drops is what
+    # dbt adds around the selected models on its own, such as unit tests and singular tests: without
+    # it, `exclude="resource_type:unit_test"` holds for a full run but not for a subsetted one.
+    if exclude:
+        subset_dbt_selection += ["--exclude", exclude]
+
+    logger.info(
+        "A dbt subsetted execution is being performed. Overriding default dbt selection"
+        f" arguments `{default_dbt_selection}` with arguments: `{subset_dbt_selection}`."
+    )
+
+    return subset_dbt_selection, indirect_selection_override
 
 
 def get_dbt_resource_names_for_asset_keys(
