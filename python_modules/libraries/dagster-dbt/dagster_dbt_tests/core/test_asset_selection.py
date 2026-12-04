@@ -8,8 +8,15 @@ from unittest import mock
 import pytest
 from dagster._core.definitions.assets.graph.asset_graph import AssetGraph
 from dagster._core.definitions.events import AssetKey
+from dagster._core.errors import DagsterInvariantViolationError
 from dagster._record import replace
-from dagster_dbt import DagsterDbtTranslator, DbtProject, build_dbt_asset_selection
+from dagster_dbt import (
+    DagsterDbtTranslator,
+    DbtProject,
+    build_dbt_asset_selection,
+    build_schedule_from_dbt_selection,
+    get_asset_key_for_model,
+)
 from dagster_dbt.asset_decorator import dbt_assets
 from dagster_dbt.asset_utils import DBT_DEFAULT_EXCLUDE, DBT_DEFAULT_SELECT
 from dagster_dbt.compat import DBT_PYTHON_VERSION
@@ -266,6 +273,34 @@ def test_dbt_asset_selection_manifest_argument(
         selected_asset_keys = asset_selection.resolve(all_assets=asset_graph)
 
         assert selected_asset_keys == expected_asset_keys
+
+
+def test_dbt_asset_selection_from_empty_dbt_assets_raises(
+    test_jaffle_shop_manifest: dict[str, Any],
+) -> None:
+    @dbt_assets(
+        manifest=test_jaffle_shop_manifest,
+        # Excluding everything leaves no nodes without raising on older dbt-core, which errors
+        # when a select criterion matches nothing.
+        select="fqn:*",
+        exclude="fqn:*",
+        project=selection_project(),
+    )
+    def my_dbt_assets(): ...
+
+    assert not my_dbt_assets.keys
+
+    match = "'my_dbt_assets' contains no assets"
+    with pytest.raises(DagsterInvariantViolationError, match=match):
+        build_dbt_asset_selection([my_dbt_assets], dbt_select="customers")
+
+    with pytest.raises(DagsterInvariantViolationError, match=match):
+        build_schedule_from_dbt_selection(
+            [my_dbt_assets], job_name="dbt_job", cron_schedule="0 0 * * *"
+        )
+
+    with pytest.raises(DagsterInvariantViolationError, match=match):
+        get_asset_key_for_model([my_dbt_assets], "customers")
 
 
 def test_dbt_asset_selection_equality(

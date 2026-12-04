@@ -468,8 +468,14 @@ def get_manifest_and_translator_from_dbt_assets(
     check.invariant(len(dbt_assets) == 1, "Exactly one dbt AssetsDefinition is required")
     dbt_assets_def = dbt_assets[0]
     metadata_by_key = dbt_assets_def.metadata_by_key or {}
-    first_asset_key = next(iter(dbt_assets_def.metadata_by_key.keys()))
-    first_metadata = metadata_by_key.get(first_asset_key, {})
+    if not metadata_by_key:
+        name = f" '{dbt_assets_def.node_def.name}'" if dbt_assets_def.is_executable else ""
+        raise DagsterInvariantViolationError(
+            f"The assets definition{name} contains no assets. If it was built with @dbt_assets,"
+            " its dbt selection matched no nodes in the manifest: check the select, exclude, and"
+            " selector arguments passed to @dbt_assets, and that the manifest is complete."
+        )
+    first_asset_key, first_metadata = next(iter(metadata_by_key.items()))
     manifest_wrapper: DbtManifestWrapper | None = first_metadata.get(
         DAGSTER_DBT_MANIFEST_METADATA_KEY
     )
