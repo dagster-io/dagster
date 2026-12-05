@@ -60,16 +60,24 @@ def test_definitions_decorator_with_context():
     assert asset_def.key.path[0] == "asset1"
 
 
-def test_definitions_decorator_with_postponed_context_annotation(tmp_path: Path):
+@pytest.mark.parametrize("return_annotation", ["dg.Definitions", "Definitions"])
+def test_definitions_decorator_with_postponed_context_annotation(
+    tmp_path: Path, return_annotation: str
+):
     module_path = tmp_path / "defs_with_postponed_annotations.py"
     module_path.write_text(
-        textwrap.dedent("""\
+        textwrap.dedent(f"""\
             from __future__ import annotations
+
+            from typing import TYPE_CHECKING
 
             import dagster as dg
 
+            if TYPE_CHECKING:
+                from dagster import Definitions
+
             @dg.definitions
-            def defs(context: dg.ComponentLoadContext) -> dg.Definitions:
+            def defs(context: dg.ComponentLoadContext) -> {return_annotation}:
                 assert isinstance(context, dg.ComponentLoadContext)
                 return dg.Definitions()
             """),

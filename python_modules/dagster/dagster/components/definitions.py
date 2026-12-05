@@ -133,7 +133,7 @@ def definitions(
         first_param = next(iter(sig.parameters.values()))
         annotation = first_param.annotation
         if len(sig.parameters) == 1 and isinstance(annotation, str):
-            annotation = get_type_hints(fn).get(first_param.name)
+            annotation = get_type_hints(fn, include_return=False).get(first_param.name)
         if len(sig.parameters) != 1 or annotation != ComponentLoadContext:
             raise DagsterInvariantViolationError(
                 "Function must accept either no parameters or exactly one ComponentLoadContext parameter"
