@@ -60,12 +60,6 @@ def sensor(
 ) -> Callable[[RawSensorEvaluationFunction], SensorDefinition]:
     """Creates a sensor where the decorated function is used as the sensor's evaluation function.
 
-    The cursor is managed by the asset sensor and tracks the storage ID of the last
-    processed materialization. A value supplied with ``context.update_cursor`` during
-    evaluation is overwritten after the evaluation completes. Do not use this cursor
-    for application state. Use a regular :py:func:`sensor` when you need to manage a
-    custom cursor and explicitly query the asset events to process.
-
     The decorated function may:
 
     1. Return a `RunRequest` object.
@@ -159,6 +153,12 @@ def asset_sensor(
 
     If the asset has been materialized multiple times between since the last sensor tick, the
     evaluation function will only be invoked once, with the latest materialization.
+
+    The cursor is managed by the asset sensor and tracks the storage ID of the last
+    processed materialization. A value supplied with ``context.update_cursor`` during
+    evaluation is overwritten after the evaluation completes. Do not use this cursor
+    for application state. Use a regular :py:func:`sensor` when you need to manage a
+    custom cursor and explicitly query the asset events to process.
 
     The decorated function may:
 
