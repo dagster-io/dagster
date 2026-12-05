@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import Generic, TypeVar, cast
 
 from dagster._annotations import public
+from dagster._core.decorator_utils import get_type_hints
 from dagster._core.definitions.definitions_class import Definitions
 from dagster._core.definitions.repository_definition.repository_definition import (
     RepositoryDefinition,
@@ -130,16 +131,14 @@ def definitions(
 
     if len(sig.parameters) > 0:
         first_param = next(iter(sig.parameters.values()))
-        if first_param.annotation == ComponentLoadContext:
-            has_context_arg = True
-            if len(sig.parameters) > 1:
-                raise DagsterInvariantViolationError(
-                    "Function must accept either no parameters or exactly one ComponentLoadContext parameter"
-                )
-        else:
+        annotation = first_param.annotation
+        if len(sig.parameters) == 1 and isinstance(annotation, str):
+            annotation = get_type_hints(fn).get(first_param.name)
+        if len(sig.parameters) != 1 or annotation != ComponentLoadContext:
             raise DagsterInvariantViolationError(
                 "Function must accept either no parameters or exactly one ComponentLoadContext parameter"
             )
+        has_context_arg = True
 
     lazy_defs = LazyDefinitions[Definitions](load_fn=fn, has_context_arg=has_context_arg)
     return cast("Callable[..., Definitions]", lazy_defs)
