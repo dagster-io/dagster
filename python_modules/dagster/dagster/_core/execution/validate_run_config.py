@@ -34,7 +34,7 @@ def validate_run_config(
             assets=[greeting],
             jobs=[dg.define_asset_job("greeting_job", selection=[greeting])],
         )
-        job = defs.get_job_def("greeting_job")
+        job = defs.resolve_job_def("greeting_job")
         validated = dg.validate_run_config(
             job, dg.RunConfig(ops={"greeting": GreetingConfig(name="Dagster")})
         )
