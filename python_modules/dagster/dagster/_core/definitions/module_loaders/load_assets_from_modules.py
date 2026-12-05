@@ -216,7 +216,11 @@ def load_assets_from_package_module(
     """Constructs a list of assets and source assets that includes all asset
     definitions, source assets, and cacheable assets in all sub-modules of the given package module.
 
-    A package module is the result of importing a package.
+    A package module is the result of importing a package. This function recursively imports
+    the package's submodules to discover assets, executing their module-level code. Import
+    errors in those submodules propagate to the caller. Keep unrelated or optional-dependency
+    modules outside the scanned package, or use ``load_assets_from_modules`` to supply an
+    explicit set of already-imported modules.
 
     Args:
         package_module (ModuleType): The package module to looks for assets inside.
