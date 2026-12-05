@@ -6,6 +6,7 @@ from typing import cast
 import dagster as dg
 import pytest
 from dagster import ComponentLoadContext
+from dagster._core.code_pointer import load_python_file
 from dagster._core.errors import DagsterImportError
 from dagster._core.instance_for_test import instance_for_test
 from dagster._core.remote_representation.external_data import RepositorySnap
@@ -57,6 +58,26 @@ def test_definitions_decorator_with_context():
     assert len(assets) == 1
     asset_def = cast("dg.AssetsDefinition", assets[0])
     assert asset_def.key.path[0] == "asset1"
+
+
+def test_definitions_decorator_with_postponed_context_annotation(tmp_path: Path):
+    module_path = tmp_path / "defs_with_postponed_annotations.py"
+    module_path.write_text(
+        textwrap.dedent("""\
+            from __future__ import annotations
+
+            import dagster as dg
+
+            @dg.definitions
+            def defs(context: dg.ComponentLoadContext) -> dg.Definitions:
+                assert isinstance(context, dg.ComponentLoadContext)
+                return dg.Definitions()
+            """),
+        encoding="utf-8",
+    )
+
+    module = load_python_file(module_path, working_directory=None)
+    assert isinstance(module.defs(ComponentTree.for_test().load_context), dg.Definitions)
 
 
 def test_definitions_decorator_invalid_signature():
