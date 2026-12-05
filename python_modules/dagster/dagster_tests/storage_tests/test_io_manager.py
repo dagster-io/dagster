@@ -765,11 +765,11 @@ def test_partition_key():
 )
 def test_op_job_loads_matching_source_asset_partitions(
     partition_key: str | None, expected_keys: list[str]
-):
+) -> None:
     partitions = dg.DailyPartitionsDefinition(start_date="2024-01-01", end_date="2024-01-04")
 
     class SourceIOManager(dg.IOManager):
-        def load_input(self, context: InputContext):
+        def load_input(self, context: InputContext) -> None:
             assert context.asset_partition_keys == expected_keys
             time_window = context.asset_partitions_time_window
             assert (
@@ -780,20 +780,20 @@ def test_op_job_loads_matching_source_asset_partitions(
                 time_window.end == partitions.time_window_for_partition_key(expected_keys[-1]).end
             )
 
-        def handle_output(self, context, obj):
+        def handle_output(self, context: OutputContext, obj: object) -> None:
             pass
 
     source = dg.AssetSpec("source", partitions_def=partitions).with_io_manager_key("loader")
 
     @dg.op
-    def downstream(upstream):
+    def downstream(upstream: object) -> None:
         pass
 
     @dg.job(
         partitions_def=partitions,
         resource_defs={"loader": IOManagerDefinition.hardcoded_io_manager(SourceIOManager())},
     )
-    def partitioned_job():
+    def partitioned_job() -> None:
         downstream(source)
 
     assert partitioned_job.execute_in_process(partition_key=partition_key).success
