@@ -7,6 +7,7 @@ from typing_extensions import Self
 
 import dagster._check as check
 from dagster._annotations import public
+from dagster._core.asset_graph_view.timing_metadata import TimingMetadata
 from dagster._core.definitions.asset_key import T_EntityKey
 from dagster._core.definitions.declarative_automation.automation_condition import (
     AutomationCondition,
@@ -66,7 +67,14 @@ class AndAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
             ).evaluate_async()
             child_results.append(child_result)
             true_subset = true_subset.compute_intersection(child_result.true_subset)
-        return AutomationResult(context, true_subset, child_results=child_results)
+        timing_metadata = TimingMetadata.merge_for_subsets(
+            [(r.timing_metadata, r.true_subset) for r in child_results],
+            true_subset=true_subset,
+            empty=context.get_empty_subset(),
+        )
+        return AutomationResult(
+            context, true_subset, child_results=child_results, timing_metadata=timing_metadata
+        )
 
     def without(self, condition: AutomationCondition) -> "AndAutomationCondition":
         """Returns a copy of this condition without the specified child condition."""
@@ -198,7 +206,14 @@ class OrAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
         for child_result in child_results:
             true_subset = true_subset.compute_union(child_result.true_subset)
 
-        return AutomationResult(context, true_subset, child_results=child_results)
+        timing_metadata = TimingMetadata.merge_for_subsets(
+            [(r.timing_metadata, r.true_subset) for r in child_results],
+            true_subset=true_subset,
+            empty=context.get_empty_subset(),
+        )
+        return AutomationResult(
+            context, true_subset, child_results=child_results, timing_metadata=timing_metadata
+        )
 
     @public
     def replace(
