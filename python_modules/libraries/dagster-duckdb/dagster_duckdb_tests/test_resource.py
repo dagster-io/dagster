@@ -1,5 +1,7 @@
 import os
+from pathlib import Path
 
+import duckdb
 import pandas as pd
 import pytest
 from dagster import asset, job, materialize, op
@@ -53,3 +55,13 @@ def test_config(tmp_path, connection_config):
         check_config_op()
 
     assert check_config_job.execute_in_process().success
+
+
+def test_get_connection_closes_on_error(tmp_path: Path) -> None:
+    resource = DuckDBResource(database=str(tmp_path / "closed_on_error.duckdb"))
+
+    with pytest.raises(RuntimeError, match="test error"), resource.get_connection() as conn:
+        raise RuntimeError("test error")
+
+    with pytest.raises(duckdb.ConnectionException, match="Connection already closed"):
+        conn.execute("SELECT 1")
