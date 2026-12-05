@@ -485,6 +485,13 @@ def validate_and_get_schedule_resource_dict(
 class ScheduleDefinition(IHasInternalInit):
     """Defines a schedule that targets a job.
 
+    A schedule does not wait for a previous run of its job to finish before requesting
+    another run. Scheduled runs can overlap with each other and with manually launched
+    runs of the same job. Use run queue concurrency limits when runs must execute
+    serially; stopping or slowing the schedule does not constrain manual launches.
+
+    A run key deduplicates requests; it is not a lock that prevents concurrent runs.
+
     Args:
         name (Optional[str]): The name of the schedule to create. Defaults to the job name plus
             ``_schedule``.
