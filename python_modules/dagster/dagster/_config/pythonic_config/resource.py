@@ -597,7 +597,11 @@ class ConfigurableResourceFactory(  # ty: ignore[conflicting-metaclass]
 class ConfigurableResource(ConfigurableResourceFactory[TResValue]):
     """Base class for Dagster resources that utilize structured config.
 
-    This class is a subclass of both :py:class:`ResourceDefinition` and :py:class:`Config`.
+    This class inherits from :py:class:`Config` through ``ConfigurableResourceFactory``;
+    it is not a subclass of :py:class:`ResourceDefinition`. Pass instances to the
+    ``resources`` argument of :py:class:`Definitions`, which converts them to resource
+    definitions. For APIs that explicitly require a :py:class:`ResourceDefinition`, use
+    ``get_resource_definition()``.
 
     Example definition:
 
