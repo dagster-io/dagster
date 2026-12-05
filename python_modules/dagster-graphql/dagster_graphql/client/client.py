@@ -266,6 +266,16 @@ class DagsterGraphQLClient:
     ) -> str:
         """Submits a job with attached configuration for execution.
 
+        ``repository_location_name`` identifies the code location loaded by the Dagster
+        deployment, as shown in the Deployment page of the UI. ``repository_name``
+        identifies the repository within that code location, not a Git repository or
+        Python package name. Together with ``job_name``, they identify the job to launch.
+        Use the names exposed by the deployment, rather than filesystem paths or hostnames.
+
+        When these names are omitted, the client looks up the job by name. If multiple
+        locations or repositories contain a job with that name, provide both identifiers
+        explicitly to disambiguate the target.
+
         Args:
             job_name (str): The job's name
             repository_location_name (Optional[str]): The name of the repository location where
