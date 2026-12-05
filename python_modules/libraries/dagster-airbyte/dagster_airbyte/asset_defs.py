@@ -58,6 +58,15 @@ def _table_to_output_name_fn(table: str) -> str:
     return table.replace("-", "_")
 
 
+def _output_names_for_tables(tables: Iterable[str]) -> dict[str, str]:
+    output_names = {table: _table_to_output_name_fn(table) for table in tables}
+    if len(output_names) != len(set(output_names.values())):
+        raise DagsterInvalidDefinitionError(
+            "Airbyte table names must map to unique Dagster output names after replacing hyphens."
+        )
+    return output_names
+
+
 def _build_airbyte_asset_defn_metadata(
     connection_id: str,
     destination_tables: Sequence[str],
@@ -90,11 +99,10 @@ def _build_airbyte_asset_defn_metadata(
         )
     )
 
+    output_names = _output_names_for_tables(tables)
     outputs = {
-        _table_to_output_name_fn(table): AssetKey(
-            [*asset_key_prefix, *table_to_asset_key_fn(table).path]
-        )
-        for table in tables
+        output_name: AssetKey([*asset_key_prefix, *table_to_asset_key_fn(table).path])
+        for table, output_name in output_names.items()
     }
 
     internal_deps: dict[str, set[AssetKey]] = {}
@@ -108,13 +116,13 @@ def _build_airbyte_asset_defn_metadata(
     if len(metadata_encodable_normalization_tables) > 0:
         for base_table, derived_tables in metadata_encodable_normalization_tables.items():
             for derived_table in derived_tables:
-                internal_deps[derived_table] = {
+                internal_deps[output_names[derived_table]] = {
                     AssetKey([*asset_key_prefix, *table_to_asset_key_fn(base_table).path])
                 }
 
     # All non-normalization tables depend on any user-provided upstream assets
     for table in destination_tables:
-        internal_deps[table] = set(upstream_assets or [])
+        internal_deps[output_names[table]] = set(upstream_assets or [])
 
     table_names: dict[str, str] = {}
     for table in destination_tables:
@@ -153,14 +161,14 @@ def _build_airbyte_asset_defn_metadata(
         can_subset=False,
         metadata_by_output_name=(
             {
-                table: {
+                output_name: {
                     **TableMetadataSet(
                         column_schema=schema_by_table_name.get(table),
                         table_name=table_names.get(table),
                         storage_kind=destination_type,
                     ),
                 }
-                for table in tables
+                for table, output_name in output_names.items()
             }
         ),
         legacy_freshness_policies_by_output_name=(
@@ -319,8 +327,9 @@ def build_airbyte_assets(
 
     schema_by_table_name = schema_by_table_name if schema_by_table_name else {}
 
+    output_names = _output_names_for_tables(tables)
     outputs = {
-        table: AssetOut(
+        output_name: AssetOut(
             key=AssetKey([*asset_key_prefix, table]),
             metadata=(
                 {
@@ -332,7 +341,7 @@ def build_airbyte_assets(
                 }
             ),
         )
-        for table in tables
+        for table, output_name in output_names.items()
     }
 
     internal_deps = {}
@@ -342,7 +351,9 @@ def build_airbyte_assets(
     if normalization_tables:
         for base_table, derived_tables in normalization_tables.items():
             for derived_table in derived_tables:
-                internal_deps[derived_table] = {AssetKey([*asset_key_prefix, base_table])}
+                internal_deps[output_names[derived_table]] = {
+                    AssetKey([*asset_key_prefix, base_table])
+                }
 
     upstream_deps = deps
     if upstream_assets is not None:
@@ -350,7 +361,7 @@ def build_airbyte_assets(
 
     # All non-normalization tables depend on any user-provided upstream assets
     for table in destination_tables:
-        internal_deps[table] = set(upstream_deps) if upstream_deps else set()
+        internal_deps[output_names[table]] = set(upstream_deps) if upstream_deps else set()
 
     @multi_asset(
         name=f"airbyte_sync_{connection_id.replace('-', '_')}",
