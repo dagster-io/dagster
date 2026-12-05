@@ -48,6 +48,26 @@ class SkipReason(NamedTuple("_SkipReason", [("skip_message", PublicAttr[str | No
     """Represents a skipped evaluation, where no runs are requested. May contain a message to indicate
     why no runs were requested.
 
+    A schedule can return a skip reason instead of requesting a run:
+
+    .. code-block:: python
+
+        import dagster as dg
+
+        @dg.job
+        def daily_job():
+            pass
+
+        @dg.schedule(job=daily_job, cron_schedule="0 9 * * *")
+        def weekday_schedule(context: dg.ScheduleEvaluationContext):
+            scheduled_time = context.scheduled_execution_time
+            if scheduled_time is not None and scheduled_time.weekday() >= 5:
+                return dg.SkipReason("No run is needed on weekends")
+            return dg.RunRequest()
+
+    The message is displayed on the schedule tick in the Dagster UI. Returning a
+    ``SkipReason`` skips only that evaluation; it does not stop the schedule.
+
     Args:
         skip_message (Optional[str]): A message displayed in the Dagster UI for why this evaluation resulted
             in no requested runs.
