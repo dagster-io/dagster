@@ -756,6 +756,49 @@ def test_partition_key():
     assert my_job.execute_in_process(partition_key="2020-01-01").success
 
 
+@pytest.mark.parametrize(
+    ("partition_key", "expected_keys"),
+    [
+        ("2024-01-02", ["2024-01-02"]),
+        (None, ["2024-01-01", "2024-01-02", "2024-01-03"]),
+    ],
+)
+def test_op_job_loads_matching_source_asset_partitions(
+    partition_key: str | None, expected_keys: list[str]
+):
+    partitions = dg.DailyPartitionsDefinition(start_date="2024-01-01", end_date="2024-01-04")
+
+    class SourceIOManager(dg.IOManager):
+        def load_input(self, context: InputContext):
+            assert context.asset_partition_keys == expected_keys
+            time_window = context.asset_partitions_time_window
+            assert (
+                time_window.start
+                == partitions.time_window_for_partition_key(expected_keys[0]).start
+            )
+            assert (
+                time_window.end == partitions.time_window_for_partition_key(expected_keys[-1]).end
+            )
+
+        def handle_output(self, context, obj):
+            pass
+
+    source = dg.AssetSpec("source", partitions_def=partitions).with_io_manager_key("loader")
+
+    @dg.op
+    def downstream(upstream):
+        pass
+
+    @dg.job(
+        partitions_def=partitions,
+        resource_defs={"loader": IOManagerDefinition.hardcoded_io_manager(SourceIOManager())},
+    )
+    def partitioned_job():
+        downstream(source)
+
+    assert partitioned_job.execute_in_process(partition_key=partition_key).success
+
+
 def test_context_logging_user_events():
     class DummyIOManager(dg.IOManager):
         def __init__(self):
