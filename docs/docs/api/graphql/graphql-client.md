@@ -42,6 +42,12 @@ Note that all GraphQL methods on the API are not yet available in Python - the `
   />
   [shutdown_repository_location](#shutting-down-a-repository-location-server)
 
+## API stability
+
+GraphQL operations covered by the public Python client are the supported compatibility boundary. The GraphQL schema also contains fields and operations used internally by the Dagster UI; their availability in the schema does not make them stable public APIs.
+
+Prefer the Python client for the operations it supports. If you maintain custom GraphQL queries, check them when upgrading Dagster rather than assuming every schema field has the same compatibility guarantees as the public client.
+
 ## Using the GraphQL client
 
 The snippet below shows example instantiation of the client:
