@@ -159,6 +159,33 @@ def test_schedules_restart(gen_schedule_args):
 
 
 @pytest.mark.parametrize("gen_schedule_args", schedule_command_contexts())
+def test_schedules_restart_not_running(gen_schedule_args):
+    with gen_schedule_args as (cli_args, instance):
+        runner = CliRunner()
+        with mock.patch("dagster._core.instance.DagsterInstance.get") as _instance:
+            _instance.return_value = instance
+
+            result = runner.invoke(
+                schedule_restart_command,
+                cli_args + ["foo_schedule"],
+            )
+
+            assert result.exit_code == 2
+            assert (
+                "Cannot restart a schedule foo_schedule because it is not currently running"
+                in result.output
+            )
+
+            runner.invoke(schedule_start_command, cli_args + ["foo_schedule"])
+            runner.invoke(schedule_stop_command, cli_args + ["foo_schedule"])
+            result = runner.invoke(schedule_restart_command, cli_args + ["foo_schedule"])
+            assert result.exit_code == 2
+
+            result = runner.invoke(schedule_list_command, cli_args)
+            assert "Schedule: foo_schedule [STOPPED]" in result.output
+
+
+@pytest.mark.parametrize("gen_schedule_args", schedule_command_contexts())
 def test_schedules_restart_all(gen_schedule_args):
     with gen_schedule_args as (cli_args, instance):
         runner = CliRunner()

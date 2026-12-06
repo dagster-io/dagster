@@ -382,14 +382,14 @@ def execute_restart_command(
                 remote_schedule.get_remote_origin_id(),
                 remote_schedule.selector_id,
             )
-            if schedule_state is not None and schedule_state.status != InstigatorStatus.RUNNING:
-                click.UsageError(
-                    f"Cannot restart a schedule {schedule_state.instigator_name} because is not currently running"
+            if not remote_schedule.get_current_instigator_state(schedule_state).is_running:
+                raise click.UsageError(
+                    f"Cannot restart a schedule {schedule_name} because it is not currently running"
                 )
 
             try:
                 instance.stop_schedule(
-                    schedule_state.instigator_origin_id,  # ty: ignore[unresolved-attribute]
+                    remote_schedule.get_remote_origin_id(),
                     remote_schedule.selector_id,
                     remote_schedule,
                 )
