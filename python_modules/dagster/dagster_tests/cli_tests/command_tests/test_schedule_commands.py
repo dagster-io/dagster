@@ -176,8 +176,10 @@ def test_schedules_restart_not_running(gen_schedule_args):
                 in result.output
             )
 
-            runner.invoke(schedule_start_command, cli_args + ["foo_schedule"])
-            runner.invoke(schedule_stop_command, cli_args + ["foo_schedule"])
+            result = runner.invoke(schedule_start_command, cli_args + ["foo_schedule"])
+            assert result.exit_code == 0
+            result = runner.invoke(schedule_stop_command, cli_args + ["foo_schedule"])
+            assert result.exit_code == 0
             result = runner.invoke(schedule_restart_command, cli_args + ["foo_schedule"])
             assert result.exit_code == 2
 
