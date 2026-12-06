@@ -1154,6 +1154,23 @@ def test_invalid_cron_strings():
     assert is_valid_cron_string("0 0 31 1 *")
     assert not is_valid_cron_string("0 0 32 1 *")
 
+    # the 31st never occurs in months with 30 days
+    for month in [4, 6, 9, 11]:
+        assert is_valid_cron_string(f"0 0 30 {month} *")
+        assert not is_valid_cron_string(f"0 0 31 {month} *")
+        assert not is_valid_cron_string(f"0 0 31 {month} 3")
+    assert not is_valid_cron_string("0 0 31 apr *")
+    assert not is_valid_cron_string("0 0 31 4,6 *")
+    assert not is_valid_cron_string("0 0 30,31 2 *")
+    assert not is_valid_cron_string("0 0 30-31 2 *")
+
+    # valid as long as one of the days occurs in one of the months
+    assert is_valid_cron_string("0 0 31 4,5 *")
+    assert is_valid_cron_string("0 0 29,30 2 *")
+    assert is_valid_cron_string("0 0 1-31/10 4,6 *")
+    assert is_valid_cron_string("0 0 L 4 *")
+    assert is_valid_cron_string("0 0 31 * *")
+
 
 def test_get_smallest_cron_interval_basic():
     """Test basic cron intervals return expected minimums."""
