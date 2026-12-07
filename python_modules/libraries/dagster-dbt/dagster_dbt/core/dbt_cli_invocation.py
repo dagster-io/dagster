@@ -448,8 +448,12 @@ class DbtCliInvocation:
                     try:
                         raw_event = orjson.loads(raw_event_str)
 
-                        # Parse the error message from the event, if it exists.
-                        is_error_message = raw_event["info"]["level"] == "error"
+                        # Parse the error message from the event, if it exists. dbt Core logs a
+                        # failed test result at error level; the dbt Fusion engine logs it at info.
+                        is_error_message = raw_event["info"]["level"] == "error" or (
+                            raw_event["info"]["name"] == "LogTestResult"
+                            and raw_event["data"].get("status") == "fail"
+                        )
                         if is_error_message:
                             self._error_messages.append(raw_event["info"]["msg"])
 
