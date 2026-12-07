@@ -94,6 +94,7 @@ from dagster_cloud.pex.grpc.types import (
     ShutdownPexServerArgs,
 )
 from dagster_cloud.util import diff_serializable_namedtuple_map
+from dagster_cloud.workspace.user_code_launcher.utils import get_instance_ref_for_user_code
 
 DEFAULT_SERVER_PROCESS_STARTUP_TIMEOUT = 180
 DEFAULT_MAX_TTL_SERVERS = 25
@@ -2577,7 +2578,9 @@ class DagsterCloudUserCodeLauncher(
                     metadata_update_timestamp=int(desired_entry.update_timestamp),
                 ),
                 code_location_deploy_data=desired_entry.code_location_deploy_data,
-                instance_ref=self._instance.ref_for_deployment(deployment_name),
+                instance_ref=get_instance_ref_for_user_code(
+                    self._instance.ref_for_deployment(deployment_name)
+                ),
             )
         )
 

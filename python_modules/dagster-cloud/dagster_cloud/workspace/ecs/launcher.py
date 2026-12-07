@@ -479,6 +479,11 @@ class EcsUserCodeLauncher(DagsterCloudUserCodeLauncher[EcsServerHandleType], Con
     def _get_additional_grpc_server_env(self) -> dict[str, str]:
         return {}
 
+    def _get_server_task_role_arn(
+        self, deployment_name: str, container_context: EcsContainerContext
+    ) -> str | None:
+        return container_context.task_role_arn
+
     def _get_dagster_tags(self, deployment_name: str, location_name: str) -> dict[str, str]:
         return {
             "dagster/deployment_name": get_ecs_human_readable_label(deployment_name),
@@ -616,7 +621,7 @@ class EcsUserCodeLauncher(DagsterCloudUserCodeLauncher[EcsServerHandleType], Con
                 **tags,
                 **{tag["key"]: tag.get("value") for tag in container_context.server_ecs_tags},
             },
-            task_role_arn=container_context.task_role_arn,
+            task_role_arn=self._get_server_task_role_arn(deployment_name, container_context),
             secrets=container_context.get_secrets_dict(self.secrets_manager),
             sidecars=self._get_grpc_server_sidecars(container_context),
             logger=self._logger,

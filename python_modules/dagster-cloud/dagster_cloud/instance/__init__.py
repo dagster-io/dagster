@@ -36,7 +36,7 @@ from urllib3 import Retry
 
 from dagster_cloud.agent import AgentQueuesConfig
 from dagster_cloud.auth.constants import decode_agent_token
-from dagster_cloud.storage.client import dagster_cloud_api_config
+from dagster_cloud.storage.client import dagster_cloud_api_config, parse_user_code_tokens
 from dagster_cloud.util import get_env_names_from_config, is_isolated_run
 
 if TYPE_CHECKING:
@@ -94,6 +94,9 @@ class DagsterCloudAgentInstance(DagsterCloudInstance):
                 dagster_cloud_api_config(),
             )
         )
+        # Fail at startup rather than when the first code server or run starts.
+        if "user_code_tokens" in self._dagster_cloud_api_config:
+            parse_user_code_tokens(self._dagster_cloud_api_config["user_code_tokens"])
 
         check.invariant(
             not (
