@@ -1294,6 +1294,18 @@ def test_direct_invocation_output_metadata():
     my_other_asset(ctx)
 
 
+def test_direct_invocation_output_metadata_with_check_specs():
+    @dg.asset(check_specs=[dg.AssetCheckSpec("c1", asset="my_asset")])
+    def my_asset(context):
+        context.add_output_metadata({"foo": "bar"})
+        yield dg.Output(1)
+        yield dg.AssetCheckResult(passed=True)
+
+    ctx = dg.build_asset_context()
+    list(my_asset(ctx))
+    assert ctx.get_output_metadata("result") == {"foo": "bar"}
+
+
 def test_async_assets_with_shared_context():
     @dg.asset
     async def async_asset_one(context):

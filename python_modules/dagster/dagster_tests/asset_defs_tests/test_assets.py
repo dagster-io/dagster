@@ -1774,6 +1774,41 @@ def test_direct_instantiation_invalid_partition_mapping():
         )
 
 
+@pytest.mark.parametrize("context_type", [dg.AssetExecutionContext, dg.OpExecutionContext])
+def test_add_output_metadata_with_check_specs(context_type):
+    @dg.asset(
+        check_specs=[
+            dg.AssetCheckSpec("c1", asset="my_asset"),
+            dg.AssetCheckSpec("c2", asset="my_asset"),
+        ]
+    )
+    def my_asset(context: context_type):  # ty: ignore[invalid-type-form]
+        context.add_output_metadata({"rows": 3})
+        yield dg.Output(1)
+        yield dg.AssetCheckResult(check_name="c1", passed=True)
+        yield dg.AssetCheckResult(check_name="c2", passed=True)
+
+    result = dg.materialize([my_asset])
+    assert result.success
+    assert result.get_asset_materialization_events()[0].materialization.metadata["rows"].value == 3
+
+
+@pytest.mark.parametrize("context_type", [dg.AssetExecutionContext, dg.OpExecutionContext])
+def test_add_output_metadata_multi_asset_with_check_specs_requires_output_name(context_type):
+    @dg.multi_asset(
+        specs=[dg.AssetSpec("a"), dg.AssetSpec("b")],
+        check_specs=[dg.AssetCheckSpec("c1", asset="a")],
+    )
+    def my_multi_asset(context: context_type):  # ty: ignore[invalid-type-form]
+        context.add_output_metadata({"rows": 3})
+        yield dg.Output(1, output_name="a")
+        yield dg.Output(2, output_name="b")
+        yield dg.AssetCheckResult(check_name="c1", passed=True)
+
+    with pytest.raises(dg.DagsterInvariantViolationError, match="multiple outputs exist"):
+        dg.materialize([my_multi_asset])
+
+
 def test_return_materialization():
     #
     # status quo - use add add_output_metadata

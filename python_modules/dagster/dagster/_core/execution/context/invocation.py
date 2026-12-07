@@ -18,6 +18,7 @@ from dagster._core.definitions.events import (
 from dagster._core.definitions.hook_definition import HookDefinition
 from dagster._core.definitions.job_definition import JobDefinition
 from dagster._core.definitions.op_definition import OpDefinition
+from dagster._core.definitions.output import OutputDefinition
 from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster._core.definitions.partitions.partition_key_range import PartitionKeyRange
 from dagster._core.definitions.partitions.utils import (
@@ -678,6 +679,16 @@ class DirectOpExecutionContext(OpExecutionContext, BaseDirectExecutionContext):
     def partition_time_window(self) -> TimeWindow:
         return self.asset_partitions_time_window_for_output()
 
+    def _data_output_defs(self) -> Sequence[OutputDefinition]:
+        if not self.has_assets_def:
+            return self.op_def.output_defs
+        check_output_names = self.assets_def.check_specs_by_output_name.keys()
+        return [
+            output_def
+            for output_def in self.op_def.output_defs
+            if output_def.name not in check_output_names
+        ]
+
     def add_output_metadata(
         self,
         metadata: Mapping[str, Any],
@@ -717,8 +728,9 @@ class DirectOpExecutionContext(OpExecutionContext, BaseDirectExecutionContext):
         output_name = check.opt_str_param(output_name, "output_name")
         mapping_key = check.opt_str_param(mapping_key, "mapping_key")
 
-        if output_name is None and len(self.op_def.output_defs) == 1:
-            output_def = self.op_def.output_defs[0]
+        data_output_defs = self._data_output_defs()
+        if output_name is None and len(data_output_defs) == 1:
+            output_def = data_output_defs[0]
             output_name = output_def.name
         elif output_name is None:
             raise DagsterInvariantViolationError(

@@ -6,7 +6,7 @@ in the user_context module.
 
 from abc import ABC, abstractmethod
 from asyncio import AbstractEventLoop
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, AbstractSet, Any, NamedTuple, Optional, cast  # noqa: UP035
 
@@ -20,6 +20,7 @@ from dagster._core.definitions.job_base import IJob
 from dagster._core.definitions.job_definition import JobDefinition
 from dagster._core.definitions.metadata import RawMetadataValue
 from dagster._core.definitions.op_definition import OpDefinition
+from dagster._core.definitions.output import OutputDefinition
 from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster._core.definitions.partitions.definition import (
     MultiPartitionsDefinition,
@@ -687,14 +688,25 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
             )
         return output_name in self._seen_outputs
 
+    def _data_output_defs(self) -> Sequence[OutputDefinition]:
+        if not self.assets_def:
+            return self.op_def.output_defs
+        check_output_names = self.assets_def.check_specs_by_output_name.keys()
+        return [
+            output_def
+            for output_def in self.op_def.output_defs
+            if output_def.name not in check_output_names
+        ]
+
     def add_output_metadata(
         self,
         metadata: Mapping[str, Any],
         output_name: str | None = None,
         mapping_key: str | None = None,
     ) -> None:
-        if output_name is None and len(self.op_def.output_defs) == 1:
-            output_def = self.op_def.output_defs[0]
+        data_output_defs = self._data_output_defs()
+        if output_name is None and len(data_output_defs) == 1:
+            output_def = data_output_defs[0]
             output_name = output_def.name
         elif output_name is None:
             raise DagsterInvariantViolationError(
