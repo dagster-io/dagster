@@ -1809,6 +1809,66 @@ def test_add_output_metadata_multi_asset_with_check_specs_requires_output_name(c
         dg.materialize([my_multi_asset])
 
 
+def test_add_output_metadata_standalone_asset_check():
+    @dg.asset
+    def my_asset():
+        return 1
+
+    @dg.asset_check(asset=my_asset)
+    def my_check(context: dg.OpExecutionContext):
+        context.add_output_metadata({"rows": 3})
+        return dg.AssetCheckResult(passed=True)
+
+    result = dg.materialize([my_asset, my_check])
+    assert result.success
+    assert result.get_asset_check_evaluations()[0].passed
+
+
+@pytest.mark.parametrize("context_type", [dg.AssetExecutionContext, dg.OpExecutionContext])
+def test_add_output_metadata_subset_without_checks(context_type):
+    @dg.multi_asset(
+        specs=[dg.AssetSpec("a")],
+        check_specs=[
+            dg.AssetCheckSpec("c1", asset="a"),
+            dg.AssetCheckSpec("c2", asset="a"),
+        ],
+        can_subset=True,
+    )
+    def my_multi_asset(context: context_type):  # ty: ignore[invalid-type-form]
+        context.add_output_metadata({"rows": 3})
+        yield dg.Output(None, output_name="a")
+        for check_key in context.selected_asset_check_keys:
+            yield dg.AssetCheckResult(check_name=check_key.name, passed=True)
+
+    result = dg.materialize(
+        [my_multi_asset],
+        selection=dg.AssetSelection.assets("a").without_checks(),
+    )
+    assert result.success
+    assert result.get_asset_check_evaluations() == []
+    assert result.get_asset_materialization_events()[0].materialization.metadata["rows"].value == 3
+
+
+def test_add_output_metadata_graph_asset_op_output_named_like_check():
+    @dg.op(out={"foo_check1": dg.Out()})
+    def create_asset(context: dg.OpExecutionContext):
+        context.add_output_metadata({"rows": 3})
+        return 1
+
+    @dg.op
+    def validate_asset(value):
+        return dg.AssetCheckResult(check_name="check1", passed=True)
+
+    @dg.graph_asset(name="foo", check_specs=[dg.AssetCheckSpec("check1", asset="foo")])
+    def foo():
+        value = create_asset()
+        return {"result": value, "foo_check1": validate_asset(value)}
+
+    result = dg.materialize([foo])
+    assert result.success
+    assert result.get_asset_materialization_events()[0].materialization.metadata["rows"].value == 3
+
+
 def test_return_materialization():
     #
     # status quo - use add add_output_metadata

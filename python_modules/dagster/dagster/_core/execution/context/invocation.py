@@ -679,15 +679,19 @@ class DirectOpExecutionContext(OpExecutionContext, BaseDirectExecutionContext):
     def partition_time_window(self) -> TimeWindow:
         return self.asset_partitions_time_window_for_output()
 
-    def _data_output_defs(self) -> Sequence[OutputDefinition]:
-        if not self.has_assets_def:
-            return self.op_def.output_defs
-        check_output_names = self.assets_def.check_specs_by_output_name.keys()
-        return [
-            output_def
-            for output_def in self.op_def.output_defs
-            if output_def.name not in check_output_names
+    def _infer_single_output_def(self) -> OutputDefinition | None:
+        output_defs = self.op_def.output_defs
+        check_output_names = (
+            self.assets_def.node_check_specs_by_output_name.keys() if self.has_assets_def else set()
+        )
+        non_check_output_defs = [
+            output_def for output_def in output_defs if output_def.name not in check_output_names
         ]
+        if len(non_check_output_defs) == 1:
+            return non_check_output_defs[0]
+        if len(output_defs) == 1:
+            return output_defs[0]
+        return None
 
     def add_output_metadata(
         self,
@@ -728,16 +732,16 @@ class DirectOpExecutionContext(OpExecutionContext, BaseDirectExecutionContext):
         output_name = check.opt_str_param(output_name, "output_name")
         mapping_key = check.opt_str_param(mapping_key, "mapping_key")
 
-        data_output_defs = self._data_output_defs()
-        if output_name is None and len(data_output_defs) == 1:
-            output_def = data_output_defs[0]
+        if output_name is None:
+            inferred_output_def = self._infer_single_output_def()
+            if inferred_output_def is None:
+                raise DagsterInvariantViolationError(
+                    "Attempted to log metadata without providing output_name, but multiple outputs"
+                    " exist. Please provide an output_name to the invocation of"
+                    " `context.add_output_metadata`."
+                )
+            output_def = inferred_output_def
             output_name = output_def.name
-        elif output_name is None:
-            raise DagsterInvariantViolationError(
-                "Attempted to log metadata without providing output_name, but multiple outputs"
-                " exist. Please provide an output_name to the invocation of"
-                " `context.add_output_metadata`."
-            )
         else:
             output_def = self.op_def.output_def_named(output_name)
 

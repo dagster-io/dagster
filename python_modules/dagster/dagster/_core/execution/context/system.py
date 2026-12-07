@@ -6,7 +6,7 @@ in the user_context module.
 
 from abc import ABC, abstractmethod
 from asyncio import AbstractEventLoop
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, AbstractSet, Any, NamedTuple, Optional, cast  # noqa: UP035
 
@@ -688,15 +688,20 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
             )
         return output_name in self._seen_outputs
 
-    def _data_output_defs(self) -> Sequence[OutputDefinition]:
-        if not self.assets_def:
-            return self.op_def.output_defs
-        check_output_names = self.assets_def.check_specs_by_output_name.keys()
-        return [
+    def _infer_single_output_def(self) -> OutputDefinition | None:
+        output_defs = self.op_def.output_defs
+        asset_layer = self.job_def.asset_layer
+        non_check_output_defs = [
             output_def
-            for output_def in self.op_def.output_defs
-            if output_def.name not in check_output_names
+            for output_def in output_defs
+            if asset_layer.get_asset_check_key_for_node_output(self.node_handle, output_def.name)
+            is None
         ]
+        if len(non_check_output_defs) == 1:
+            return non_check_output_defs[0]
+        if len(output_defs) == 1:
+            return output_defs[0]
+        return None
 
     def add_output_metadata(
         self,
@@ -704,16 +709,16 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
         output_name: str | None = None,
         mapping_key: str | None = None,
     ) -> None:
-        data_output_defs = self._data_output_defs()
-        if output_name is None and len(data_output_defs) == 1:
-            output_def = data_output_defs[0]
+        if output_name is None:
+            inferred_output_def = self._infer_single_output_def()
+            if inferred_output_def is None:
+                raise DagsterInvariantViolationError(
+                    "Attempted to add metadata without providing output_name, but multiple outputs"
+                    " exist. Please provide an output_name to the invocation of"
+                    " `context.add_output_metadata`."
+                )
+            output_def = inferred_output_def
             output_name = output_def.name
-        elif output_name is None:
-            raise DagsterInvariantViolationError(
-                "Attempted to add metadata without providing output_name, but multiple outputs"
-                " exist. Please provide an output_name to the invocation of"
-                " `context.add_output_metadata`."
-            )
         else:
             output_def = self.op_def.output_def_named(output_name)
 

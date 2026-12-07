@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Iterator
 from datetime import datetime
 from functools import partial
 
@@ -1302,8 +1303,45 @@ def test_direct_invocation_output_metadata_with_check_specs():
         yield dg.AssetCheckResult(passed=True)
 
     ctx = dg.build_asset_context()
-    list(my_asset(ctx))
+    result = my_asset(ctx)
+    assert isinstance(result, Iterator)
+    list(result)
     assert ctx.get_output_metadata("result") == {"foo": "bar"}
+
+
+def test_direct_invocation_output_metadata_standalone_asset_check():
+    @dg.asset_check(asset="my_asset")
+    def my_check(context: dg.OpExecutionContext):
+        context.add_output_metadata({"foo": "bar"})
+        return dg.AssetCheckResult(passed=True)
+
+    ctx = dg.build_op_context()
+    my_check(ctx)
+    assert ctx.get_output_metadata("result") == {"foo": "bar"}
+
+
+def test_direct_invocation_output_metadata_subset_without_checks():
+    @dg.multi_asset(
+        specs=[dg.AssetSpec("a")],
+        check_specs=[
+            dg.AssetCheckSpec("c1", asset="a"),
+            dg.AssetCheckSpec("c2", asset="a"),
+        ],
+        can_subset=True,
+    )
+    def my_multi_asset(context):
+        context.add_output_metadata({"foo": "bar"})
+        yield dg.Output(None, output_name="a")
+
+    subset = my_multi_asset.subset_for(
+        selected_asset_keys={dg.AssetKey("a")},
+        selected_asset_check_keys=set(),
+    )
+    ctx = dg.build_asset_context()
+    result = subset(ctx)
+    assert isinstance(result, Iterator)
+    list(result)
+    assert ctx.get_output_metadata("a") == {"foo": "bar"}
 
 
 def test_async_assets_with_shared_context():
