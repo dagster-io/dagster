@@ -1,16 +1,20 @@
 from unittest import mock
 
+import dagster._check as check
 import pytest
 from dagster import (
     AssetDep,
     AssetKey,
     AssetMaterialization,
     AssetOut,
+    DagsterInvariantViolationError,
     Definitions,
     MonthlyPartitionsDefinition,
     TimeWindowPartitionMapping,
     asset,
+    define_asset_job,
     multi_asset,
+    static_partitioned_config,
 )
 from dagster._core.definitions.assets.graph.asset_graph_subset import AssetGraphSubset
 from dagster._core.definitions.partitions.definition import (
@@ -1753,10 +1757,20 @@ def test_missing_upstream_all_partitions_preview_matches_launch():
             "allPartitions": True,
             "includeMissingUpstream": True,
         }
+        conflicting = {**params, "partitionNames": ["a"]}
+        with pytest.raises(check.CheckError, match="Can't provide both"):
+            execute_dagster_graphql(
+                context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": conflicting}
+            )
+        invalid_launch = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": conflicting}
+        )
+        assert "Can't provide both" in invalid_launch.data["launchPartitionBackfill"]["message"]
+        assert not instance.get_backfills()
         preview = execute_dagster_graphql(
             context,
             ASSET_BACKFILL_PREVIEW_QUERY,
-            variables={"params": {**params, "partitionNames": []}},
+            variables={"params": params},
         )
         parent, child = preview.data["assetBackfillPreview"]
         assert parent["assetKey"] == key.to_graphql_input()
@@ -1768,3 +1782,79 @@ def test_missing_upstream_all_partitions_preview_matches_launch():
         _, data = _get_backfill_data(launch, instance, get_repo_with_non_partitioned_asset())
         assert set(data.target_subset.get_partitions_subset(key).get_partition_keys()) == {"a", "c"}
         assert data.target_subset.non_partitioned_asset_keys == {AssetKey("asset2")}
+
+
+def get_named_backfill_repo():
+    @static_partitioned_config(["blue"])
+    def desk_config(key):
+        return {"ops": {"prices": {"config": {"desk": key}}}}
+
+    @asset(partitions_def=desk_config.partitions_def, config_schema={"desk": str})
+    def prices(): ...
+
+    job = define_asset_job("desk_job", selection=[prices], config=desk_config)
+    return Definitions(assets=[prices], jobs=[job]).get_repository_def()
+
+
+def test_missing_upstream_named_job_retains_partition_config():
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(__file__, "get_named_backfill_repo", instance) as context,
+    ):
+        params = {
+            "selector": {
+                "partitionSetName": "desk_job_partition_set",
+                "repositorySelector": {
+                    "repositoryLocationName": main_repo_location_name(),
+                    "repositoryName": get_named_backfill_repo().name,
+                },
+            },
+            "assetSelection": [{"path": ["prices"]}],
+            "partitionNames": ["blue"],
+            "forceSynchronousSubmission": True,
+        }
+        rejected = execute_dagster_graphql(
+            context,
+            LAUNCH_PARTITION_BACKFILL_MUTATION,
+            variables={"backfillParams": {**params, "includeMissingUpstream": True}},
+        )
+        assert "without a job selector" in rejected.data["launchPartitionBackfill"]["message"]
+        assert not instance.get_runs()
+        assert not instance.get_backfills()
+        with mock.patch.object(instance, "submit_run"):
+            launched = execute_dagster_graphql(
+                context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+            )
+        assert launched.data["launchPartitionBackfill"]["__typename"] == "LaunchBackfillSuccess", (
+            _get_error_message(launched)
+        )
+        (run,) = instance.get_runs()
+        assert run.job_name == "desk_job"
+        assert run.run_config["ops"]["prices"]["config"] == {"desk": "blue"}
+
+
+def test_missing_upstream_preview_reports_unschedulable_parent():
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(
+            __file__, "get_repo_with_missing_upstream_partition", instance
+        ) as context,
+    ):
+        params = {
+            "assetSelection": [{"path": ["child"]}],
+            "partitionNames": ["c"],
+            "includeMissingUpstream": True,
+        }
+        with pytest.raises(
+            DagsterInvariantViolationError, match=r"non-existent partitions in parent.*'c'"
+        ):
+            execute_dagster_graphql(
+                context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": params}
+            )
+        result = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+        )
+        assert (
+            "non-existent partitions in parent" in result.data["launchPartitionBackfill"]["message"]
+        )
+        assert not instance.get_backfills()

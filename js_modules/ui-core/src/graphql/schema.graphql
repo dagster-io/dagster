@@ -4141,7 +4141,7 @@ type AssetPartitions {
 
 input AssetBackfillPreviewParams {
   allPartitions: Boolean
-  partitionNames: [String!]!
+  partitionNames: [String!]
   assetSelection: [AssetKeyInput!]!
   includeMissingUpstream: Boolean
 }

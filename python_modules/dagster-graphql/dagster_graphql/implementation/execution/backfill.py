@@ -74,20 +74,18 @@ def get_asset_backfill_preview(
     asset_graph = graphene_info.context.asset_graph
 
     check.invariant(backfill_preview_params.get("assetSelection") is not None)
-    check.invariant(backfill_preview_params.get("partitionNames") is not None)
 
     asset_selection = [
         AssetKey.from_graphql_input(asset_key)
         for asset_key in backfill_preview_params["assetSelection"]
     ]
-    partition_names: list[str] = backfill_preview_params["partitionNames"]
     instance = graphene_info.context.instance
     timestamp = get_current_timestamp()
     all_partitions = bool(backfill_preview_params.get("allPartitions"))
     asset_backfill_data = AssetBackfillData.from_asset_partitions(
         asset_graph=asset_graph,
         asset_selection=asset_selection,
-        partition_names=None if all_partitions else partition_names,
+        partition_names=backfill_preview_params.get("partitionNames"),
         all_partitions=all_partitions,
         backfill_start_timestamp=timestamp,
         dynamic_partitions_store=instance,
@@ -159,6 +157,10 @@ def create_and_launch_partition_backfill(
     run_config = parsed_run_config if isinstance(parsed_run_config, dict) else None
 
     if backfill_params.get("selector") is not None:  # job backfill
+        if backfill_params.get("includeMissingUpstream"):
+            raise DagsterInvariantViolationError(
+                "includeMissingUpstream is only supported for asset backfills without a job selector."
+            )
         partition_set_selector = backfill_params["selector"]
         partition_set_name = partition_set_selector.get("partitionSetName")
         repository_selector = RepositorySelector.from_graphql_input(

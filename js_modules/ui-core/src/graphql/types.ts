@@ -18,7 +18,7 @@ export type AssetBackfillPreviewParams = {
   allPartitions?: InputMaybe<Scalars['Boolean']['input']>;
   assetSelection: Array<AssetKeyInput>;
   includeMissingUpstream?: InputMaybe<Scalars['Boolean']['input']>;
-  partitionNames: Array<Scalars['String']['input']>;
+  partitionNames?: InputMaybe<Array<Scalars['String']['input']>>;
 };
 
 export enum AssetCheckCanExecuteIndividually {

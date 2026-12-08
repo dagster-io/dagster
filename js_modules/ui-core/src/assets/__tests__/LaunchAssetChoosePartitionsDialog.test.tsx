@@ -8,6 +8,7 @@ import {
   buildAddDynamicPartitionSuccess,
   buildAssetKey,
   buildAssetNode,
+  buildInstance,
   buildDimensionDefinitionType,
   buildDimensionPartitionKeys,
   buildMultiPartitionStatuses,
@@ -27,7 +28,10 @@ import {WorkspaceProvider} from '../../workspace/WorkspaceContext/WorkspaceConte
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
 import {buildRepoAddress} from '../../workspace/buildRepoAddress';
 import {BACKFILL_PREVIEW_QUERY} from '../BackfillPreviewDialog';
-import {LaunchAssetChoosePartitionsDialog} from '../LaunchAssetChoosePartitionsDialog';
+import {
+  LAUNCH_ASSET_WARNINGS_QUERY,
+  LaunchAssetChoosePartitionsDialog,
+} from '../LaunchAssetChoosePartitionsDialog';
 import {
   BackfillPreviewQuery,
   BackfillPreviewQueryVariables,
@@ -36,6 +40,10 @@ import {
   PartitionHealthQuery,
   PartitionHealthQueryVariables,
 } from '../types/usePartitionHealthData.types';
+import {
+  LaunchAssetWarningsQuery,
+  LaunchAssetWarningsQueryVariables,
+} from '../types/LaunchAssetChoosePartitionsDialog.types';
 import {PARTITION_HEALTH_QUERY} from '../usePartitionHealthData';
 
 const workspaceMocks = buildWorkspaceMocks([]);
@@ -47,7 +55,6 @@ describe('launchAssetChoosePartitionsDialog', () => {
       query: BACKFILL_PREVIEW_QUERY,
       variables: {
         assetKeys: [{path: ['daily']}],
-        partitionNames: [],
         allPartitions: true,
         includeMissingUpstream: true,
       },
@@ -82,6 +89,91 @@ describe('launchAssetChoosePartitionsDialog', () => {
     await userEvent.click(option);
     await userEvent.click(await screen.findByTestId('backfill-preview-button'));
     await waitFor(() => expect(onPreview).toHaveBeenCalled());
+  });
+
+  it('keeps named jobs on the job launch path', async () => {
+    const asset = buildAsset('prices', ['a']);
+    const health = buildQueryMock<PartitionHealthQuery, PartitionHealthQueryVariables>({
+      query: PARTITION_HEALTH_QUERY,
+      variables: {assetKey: {path: ['prices']}},
+      data: {assetNodeOrError: asset},
+    });
+    render(
+      <MemoryRouter>
+        <MockedProvider mocks={[health, ...workspaceMocks]}>
+          <WorkspaceProvider>
+            <LaunchAssetChoosePartitionsDialog
+              open
+              setOpen={() => {}}
+              repoAddress={buildRepoAddress('test', 'test')}
+              target={{type: 'job', jobName: 'desk_job', assetKeys: [asset.assetKey]}}
+              assets={[asset]}
+              upstreamAssetKeys={[]}
+            />
+          </WorkspaceProvider>
+        </MockedProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('missing-only-checkbox')).toBeInTheDocument();
+    expect(screen.queryByTestId('include-upstream-checkbox')).toBeNull();
+  });
+
+  it('keeps selected partitions when their missing parent will be included', async () => {
+    const parent = buildDailyAsset('prices', RECENT_PARTITION_KEYS);
+    const child = buildDailyAsset('portfolio', RECENT_PARTITION_KEYS);
+    const health = [parent, child].map((asset) =>
+      buildQueryMock<PartitionHealthQuery, PartitionHealthQueryVariables>({
+        query: PARTITION_HEALTH_QUERY,
+        variables: {assetKey: {path: asset.assetKey.path}},
+        data: {assetNodeOrError: asset},
+      }),
+    );
+    const warnings = buildQueryMock<LaunchAssetWarningsQuery, LaunchAssetWarningsQueryVariables>({
+      query: LAUNCH_ASSET_WARNINGS_QUERY,
+      variables: {upstreamAssetKeys: [{path: parent.assetKey.path}]},
+      data: {assetNodes: [{...parent, isMaterializable: true}], instance: buildInstance()},
+    });
+    render(
+      <MemoryRouter>
+        <MockedProvider mocks={[...health, warnings, ...workspaceMocks]}>
+          <WorkspaceProvider>
+            <LaunchAssetChoosePartitionsDialog
+              open
+              setOpen={() => {}}
+              repoAddress={buildRepoAddress('test', 'test')}
+              target={{type: 'job', jobName: '__ASSET_JOB', assetKeys: [child.assetKey]}}
+              assets={[
+                {
+                  ...child,
+                  partitionDefinition: child.partitionDefinition && {
+                    ...child.partitionDefinition,
+                    dimensionTypes: child.partitionDefinition.dimensionTypes.map(
+                      ({name, dynamicPartitionsDefinitionName}) => ({
+                        name,
+                        dynamicPartitionsDefinitionName,
+                        __typename: 'DimensionDefinitionType',
+                      }),
+                    ),
+                  },
+                },
+              ]}
+              upstreamAssetKeys={[{path: parent.assetKey.path}]}
+            />
+          </WorkspaceProvider>
+        </MockedProvider>
+      </MemoryRouter>,
+    );
+    await userEvent.click(await screen.findByTestId('all-partition-button'));
+    expect(await screen.findByText('remove these partitions')).toBeVisible();
+    const toggle = screen.getByTestId('include-upstream-checkbox');
+    await userEvent.click(toggle);
+    expect(
+      await screen.findByText(/Preview the backfill to see which upstream partitions/),
+    ).toBeVisible();
+    expect(screen.queryByText('remove these partitions')).toBeNull();
+    expect(screen.getByText(`${RECENT_PARTITION_KEYS.length} partitions`)).toBeVisible();
+    await userEvent.click(toggle);
+    expect(await screen.findByText('remove these partitions')).toBeVisible();
   });
 
   it('Adding a dynamic partition when multiple assets selected', async () => {

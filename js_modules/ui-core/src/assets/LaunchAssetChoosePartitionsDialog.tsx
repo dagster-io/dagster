@@ -263,7 +263,9 @@ const LaunchAssetChoosePartitionsDialogBody = ({
   }, [chosenDateFilter, defaultDateFilter, windowedDimension]);
 
   const [launchWithRangesAsTags, setLaunchWithRangesAsTags] = useState(false);
-  const [includeMissingUpstream, setIncludeMissingUpstream] = useState(false);
+  const [upstreamRequested, setUpstreamRequested] = useState(false);
+  const isNamedJob = target.type === 'job' && !isHiddenAssetGroupJob(target.jobName);
+  const includeMissingUpstream = !isNamedJob && upstreamRequested;
   const canLaunchWithRangesAsTags =
     selections.every((s) => s.selectedRanges.length === 1) &&
     selections.some((s) => s.selectedKeys.length > 1);
@@ -392,7 +394,7 @@ const LaunchAssetChoosePartitionsDialogBody = ({
     const runConfigData = savedConfig?.runConfigYaml || undefined;
 
     const backfillParams = (
-      target.type === 'job' && !isHiddenAssetGroupJob(target.jobName) && !includeMissingUpstream
+      isNamedJob
         ? {
             tags: backfillTags,
             assetSelection: assets.map(asAssetKeyInput),
@@ -413,18 +415,19 @@ const LaunchAssetChoosePartitionsDialogBody = ({
               tags: backfillTags,
               assetSelection: assets.map(asAssetKeyInput),
               allPartitions: true,
-              includeMissingUpstream,
               runConfigData,
             }
           : {
               tags: backfillTags,
               assetSelection: assets.map(asAssetKeyInput),
               partitionNames: keysFiltered,
-              includeMissingUpstream,
               fromFailure: false,
               runConfigData,
             }
     ) as LaunchBackfillParams;
+    if (includeMissingUpstream) {
+      backfillParams.includeMissingUpstream = true;
+    }
 
     const {data: launchBackfillData} = await client.mutate<
       LaunchPartitionBackfillMutation,
@@ -511,6 +514,7 @@ const LaunchAssetChoosePartitionsDialogBody = ({
         <Warnings
           displayedPartitionDefinition={displayedPartitionDefinition}
           launchAsBackfill={launchAsBackfill}
+          includeMissingUpstream={includeMissingUpstream}
           upstreamAssetKeys={upstreamAssetKeys}
           selections={selections}
           setSelections={setSelections}
@@ -658,12 +662,14 @@ const LaunchAssetChoosePartitionsDialogBody = ({
             }
           >
             <Box padding={{vertical: 16, horizontal: 20}} flex={{direction: 'column', gap: 12}}>
-              <Checkbox
-                data-testid={testId('include-upstream-checkbox')}
-                label="Include missing upstream dependencies"
-                checked={includeMissingUpstream}
-                onChange={() => setIncludeMissingUpstream((value) => !value)}
-              />
+              {!isNamedJob && (
+                <Checkbox
+                  data-testid={testId('include-upstream-checkbox')}
+                  label="Include missing upstream dependencies"
+                  checked={includeMissingUpstream}
+                  onChange={() => setUpstreamRequested((value) => !value)}
+                />
+              )}
               {target.type === 'job' && (
                 <Checkbox
                   data-testid={testId('missing-only-checkbox')}
@@ -759,6 +765,7 @@ const LaunchAssetChoosePartitionsDialogBody = ({
 };
 
 const UpstreamUnavailableWarning = ({
+  includeMissingUpstream,
   upstreamAssetKeys,
   selections,
   setSelections,
@@ -766,7 +773,7 @@ const UpstreamUnavailableWarning = ({
   upstreamAssetKeys: AssetKey[];
   selections: PartitionDimensionSelection[];
   setSelections: (next: PartitionDimensionSelection[]) => void;
-  displayedPartitionDefinition?: PartitionDefinitionForLaunchAssetFragment;
+  includeMissingUpstream: boolean;
 }) => {
   // We want to warn if an immediately upstream asset 1) has the same partitioning and
   // 2) is missing materializations for keys in `allSelected`. We only offer this feature
@@ -795,6 +802,16 @@ const UpstreamUnavailableWarning = ({
 
   if (upstreamUnavailableSpans.length === 0) {
     return null;
+  }
+
+  if (includeMissingUpstream) {
+    return (
+      <Alert
+        intent="info"
+        title="Upstream data missing"
+        description="Preview the backfill to see which upstream partitions Dagster will add or which dependencies cannot be scheduled."
+      />
+    );
   }
 
   const onRemoveUpstreamUnavailable = () => {
@@ -860,6 +877,7 @@ export const LAUNCH_ASSET_WARNINGS_QUERY = gql`
 `;
 
 const Warnings = ({
+  includeMissingUpstream,
   launchAsBackfill,
   upstreamAssetKeys,
   selections,
@@ -867,6 +885,7 @@ const Warnings = ({
   displayedPartitionDefinition,
 }: {
   launchAsBackfill: boolean;
+  includeMissingUpstream: boolean;
   upstreamAssetKeys: AssetKey[];
   selections: PartitionDimensionSelection[];
   setSelections: (next: PartitionDimensionSelection[]) => void;
@@ -895,6 +914,7 @@ const Warnings = ({
 
   const alerts = [
     UpstreamUnavailableWarning({
+      includeMissingUpstream,
       upstreamAssetKeys: upstreamAssetKeysSamePartitioning,
       selections,
       setSelections,

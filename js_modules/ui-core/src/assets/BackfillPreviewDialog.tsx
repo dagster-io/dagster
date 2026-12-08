@@ -60,7 +60,12 @@ export const BackfillPreviewDialog = ({
   const queryResult = useQuery<BackfillPreviewQuery, BackfillPreviewQueryVariables>(
     BACKFILL_PREVIEW_QUERY,
     {
-      variables: {partitionNames: keysFiltered, assetKeys, includeMissingUpstream, allPartitions},
+      variables: {
+        partitionNames: allPartitions ? undefined : keysFiltered,
+        assetKeys,
+        includeMissingUpstream,
+        allPartitions,
+      },
       skip: !isOpen,
       fetchPolicy: includeMissingUpstream ? 'network-only' : 'cache-first',
     },
@@ -178,7 +183,7 @@ export const BackfillPreviewTableHeader = () => {
 
 export const BACKFILL_PREVIEW_QUERY = gql`
   query BackfillPreviewQuery(
-    $partitionNames: [String!]!
+    $partitionNames: [String!]
     $assetKeys: [AssetKeyInput!]!
     $allPartitions: Boolean
     $includeMissingUpstream: Boolean

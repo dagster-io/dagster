@@ -196,10 +196,7 @@ export function partitionDefinitionsEqual(
   a: {description: string; dimensionTypes: {name: string}[]},
   b: {description: string; dimensionTypes: {name: string}[]},
 ) {
-  return (
-    a.description === b.description &&
-    JSON.stringify(a.dimensionTypes) === JSON.stringify(b.dimensionTypes)
-  );
+  return a.description === b.description && isEqual(a.dimensionTypes, b.dimensionTypes);
 }
 
 export function explodePartitionKeysInSelectionMatching(
