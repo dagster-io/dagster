@@ -880,14 +880,16 @@ def schedule_execution_time_iterator(
             for cron_string in cron_schedule
         ]
         next_dates = [next(it) for it in iterators]
+        next_timestamps = [date.timestamp() for date in next_dates]
         while True:
-            # Choose earliest (ascending) or latest (descending) out of all subsequent datetimes.
-            selected_date = min(next_dates) if ascending else max(next_dates)
-            yield selected_date
-            # Increment all iterators that generated the selected datetime.
-            for i, next_date in enumerate(next_dates):
-                if next_date == selected_date:
+            # Compare instants: datetime comparisons with a shared tzinfo ignore fold.
+            selected_timestamp = min(next_timestamps) if ascending else max(next_timestamps)
+            yield next_dates[next_timestamps.index(selected_timestamp)]
+            # Advance only iterators that generated the same instant.
+            for i, timestamp in enumerate(next_timestamps):
+                if timestamp == selected_timestamp:
                     next_dates[i] = next(iterators[i])
+                    next_timestamps[i] = next_dates[i].timestamp()
 
 
 def get_latest_completed_cron_tick(
