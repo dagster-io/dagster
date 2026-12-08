@@ -17,6 +17,9 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/libraries/dagster-polytomic"
 
+[project.entry-points."dagster_dg_cli.registry_modules"]
+dagster_polytomic = "dagster_polytomic"
+
 [dependency-groups]
 test = [
     "dagster[test]",
