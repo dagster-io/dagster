@@ -2759,6 +2759,8 @@ input LaunchBackfillParams {
   allPartitions: Boolean
   tags: [ExecutionTag!]
   forceSynchronousSubmission: Boolean
+  includeUpstream: Boolean
+  skipUpstreamMaterialized: Boolean
   title: String
   description: String
   runConfigData: RunConfigData
@@ -4141,6 +4143,7 @@ type AssetPartitions {
 input AssetBackfillPreviewParams {
   partitionNames: [String!]!
   assetSelection: [AssetKeyInput!]!
+  includeUpstream: Boolean
 }
 
 union PartitionBackfillsOrError = PartitionBackfills | PythonError

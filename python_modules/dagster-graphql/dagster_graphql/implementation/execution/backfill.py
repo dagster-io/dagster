@@ -66,9 +66,14 @@ def get_asset_backfill_preview(
         for asset_key in backfill_preview_params["assetSelection"]
     ]
     partition_names: list[str] = backfill_preview_params["partitionNames"]
+    include_upstream = bool(backfill_preview_params.get("includeUpstream", False))
 
     asset_backfill_data = create_asset_backfill_data_from_asset_partitions(
-        asset_graph, asset_selection, partition_names, graphene_info.context.instance
+        asset_graph,
+        asset_selection,
+        partition_names,
+        graphene_info.context.instance,
+        include_upstream=include_upstream,
     )
 
     asset_partitions = []
@@ -258,6 +263,8 @@ def create_and_launch_partition_backfill(
             partition_names=backfill_params.get("partitionNames"),
             dynamic_partitions_store=dynamic_partitions_store,
             all_partitions=backfill_params.get("allPartitions", False),
+            include_upstream=bool(backfill_params.get("includeUpstream", False)),
+            skip_upstream_materialized=bool(backfill_params.get("skipUpstreamMaterialized", False)),
             title=title,
             description=backfill_params.get("description"),
             run_config=run_config,
@@ -295,6 +302,8 @@ def create_and_launch_partition_backfill(
             tags=tags,
             dynamic_partitions_store=dynamic_partitions_store,
             partitions_by_assets=partitions_by_assets,
+            include_upstream=bool(backfill_params.get("includeUpstream", False)),
+            skip_upstream_materialized=bool(backfill_params.get("skipUpstreamMaterialized", False)),
             title=title,
             description=backfill_params.get("description"),
             run_config=run_config,

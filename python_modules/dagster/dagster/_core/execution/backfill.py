@@ -449,6 +449,8 @@ class PartitionBackfill(
         title: str | None,
         description: str | None,
         run_config: Mapping[str, Any] | None,
+        include_upstream: bool = False,
+        skip_upstream_materialized: bool = False,
     ) -> "PartitionBackfill":
         """If all the selected assets that have PartitionsDefinitions have the same partitioning, then
         the backfill will target the provided partition_names for all those assets.
@@ -458,11 +460,22 @@ class PartitionBackfill(
         the anchor asset, as well as all partitions of other selected assets that are downstream
         of those partitions of the anchor asset.
         """
+        from dagster._core.instance import DagsterInstance
+        from dagster._utils.caching_instance_queryer import CachingInstanceQueryer
+
+        instance = None
+        if isinstance(dynamic_partitions_store, DagsterInstance):
+            instance = dynamic_partitions_store
+        elif isinstance(dynamic_partitions_store, CachingInstanceQueryer):
+            instance = dynamic_partitions_store._instance
         asset_backfill_data = AssetBackfillData.from_asset_partitions(
             asset_graph=asset_graph,
             partition_names=partition_names,
             asset_selection=asset_selection,
             dynamic_partitions_store=dynamic_partitions_store,
+            include_upstream=include_upstream,
+            skip_upstream_materialized=skip_upstream_materialized,
+            instance=instance,
             all_partitions=all_partitions,
             backfill_start_timestamp=backfill_timestamp,
         )
@@ -492,12 +505,25 @@ class PartitionBackfill(
         title: str | None,
         description: str | None,
         run_config: Mapping[str, Any] | None,
+        include_upstream: bool = False,
+        skip_upstream_materialized: bool = False,
     ):
+        from dagster._core.instance import DagsterInstance
+        from dagster._utils.caching_instance_queryer import CachingInstanceQueryer
+
+        instance = None
+        if isinstance(dynamic_partitions_store, DagsterInstance):
+            instance = dynamic_partitions_store
+        elif isinstance(dynamic_partitions_store, CachingInstanceQueryer):
+            instance = dynamic_partitions_store._instance
         asset_backfill_data = AssetBackfillData.from_partitions_by_assets(
             asset_graph=asset_graph,
             dynamic_partitions_store=dynamic_partitions_store,
             backfill_start_timestamp=backfill_timestamp,
             partitions_by_assets=partitions_by_assets,
+            include_upstream=include_upstream,
+            skip_upstream_materialized=skip_upstream_materialized,
+            instance=instance,
         )
         return cls(
             backfill_id=backfill_id,

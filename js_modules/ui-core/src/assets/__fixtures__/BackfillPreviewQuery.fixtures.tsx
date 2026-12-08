@@ -42,6 +42,7 @@ export const BackfillPreviewQueryMock: MockedResponse<
     variables: {
       partitionNames: BackfillPreviewQueryMockPartitionKeys,
       assetKeys: [{path: ['asset_weekly']}, {path: ['asset_daily']}],
+      includeUpstream: false,
     },
   },
   result: {

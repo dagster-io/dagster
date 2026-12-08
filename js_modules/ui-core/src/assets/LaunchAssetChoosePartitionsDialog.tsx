@@ -263,6 +263,7 @@ const LaunchAssetChoosePartitionsDialogBody = ({
   }, [chosenDateFilter, defaultDateFilter, windowedDimension]);
 
   const [launchWithRangesAsTags, setLaunchWithRangesAsTags] = useState(false);
+  const [includeUpstream, setIncludeUpstream] = useState(false);
   const canLaunchWithRangesAsTags =
     selections.every((s) => s.selectedRanges.length === 1) &&
     selections.some((s) => s.selectedKeys.length > 1);
@@ -284,7 +285,10 @@ const LaunchAssetChoosePartitionsDialogBody = ({
   const launchWithTelemetry = useLaunchWithTelemetry();
   const launchAsBackfill =
     ['pureWithAnchorAsset', 'pureAll'].includes(target.type) ||
-    (!launchWithRangesAsTags && keysFiltered.length !== 1);
+    (!launchWithRangesAsTags && keysFiltered.length !== 1) ||
+    // When includeUpstream is checked, we must use the backfill path because the single-run
+    // path does not support including upstream assets; only the backfill API does.
+    (target.type === 'job' && includeUpstream);
 
   const backfillPolicyVaries = assets.some((a) => a.backfillPolicy !== assets[0]?.backfillPolicy);
 
@@ -388,7 +392,9 @@ const LaunchAssetChoosePartitionsDialogBody = ({
     const runConfigData = savedConfig?.runConfigYaml || undefined;
 
     const backfillParams = (
-      target.type === 'job' && !isHiddenAssetGroupJob(target.jobName)
+      target.type === 'job' &&
+      !isHiddenAssetGroupJob(target.jobName) &&
+      !includeUpstream
         ? {
             tags: backfillTags,
             assetSelection: assets.map(asAssetKeyInput),
@@ -409,12 +415,15 @@ const LaunchAssetChoosePartitionsDialogBody = ({
               tags: backfillTags,
               assetSelection: assets.map(asAssetKeyInput),
               allPartitions: true,
+              includeUpstream,
               runConfigData,
             }
           : {
               tags: backfillTags,
               assetSelection: assets.map(asAssetKeyInput),
               partitionNames: keysFiltered,
+              includeUpstream,
+              skipUpstreamMaterialized: includeUpstream,
               fromFailure: false,
               runConfigData,
             }
@@ -650,6 +659,12 @@ const LaunchAssetChoosePartitionsDialogBody = ({
           >
             <Box padding={{vertical: 16, horizontal: 20}} flex={{direction: 'column', gap: 12}}>
               <Checkbox
+                data-testid={testId('include-upstream-checkbox')}
+                label="Include required upstream assets and partitions"
+                checked={includeUpstream}
+                onChange={() => setIncludeUpstream((value) => !value)}
+              />
+              <Checkbox
                 data-testid={testId('missing-only-checkbox')}
                 label="Backfill only failed and missing partitions within selection"
                 checked={missingFailedOnly}
@@ -694,11 +709,27 @@ const LaunchAssetChoosePartitionsDialogBody = ({
             </Box>
           </ToggleableSection>
         )}
+        {target.type !== 'job' && launchAsBackfill && (
+          <ToggleableSection
+            isInitiallyOpen={true}
+            title={<Subheading data-testid={testId('backfill-options')}>Options</Subheading>}
+          >
+            <Box padding={{vertical: 16, horizontal: 20}} flex={{direction: 'column', gap: 12}}>
+              <Checkbox
+                data-testid={testId('include-upstream-checkbox')}
+                label="Include required upstream assets and partitions"
+                checked={includeUpstream}
+                onChange={() => setIncludeUpstream((value) => !value)}
+              />
+            </Box>
+          </ToggleableSection>
+        )}
       </div>
 
       <BackfillPreviewDialog
         assets={assets}
         keysFiltered={keysFiltered}
+        includeUpstream={includeUpstream}
         isOpen={previewOpen}
         setOpen={setPreviewOpen}
       />

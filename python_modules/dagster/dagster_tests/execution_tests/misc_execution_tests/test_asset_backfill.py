@@ -3657,3 +3657,120 @@ def test_ranged_run_partial_failure_marks_only_unmaterialized_partitions_failed(
         AssetKeyPartitionKey(ranged_asset.key, "c")
     }
     assert backfill_data.get_targeted_partitions_without_materialization_status().is_empty
+
+
+def test_include_upstream_adds_required_upstream_partitions():
+    daily_partitions_def: dg.DailyPartitionsDefinition = dg.DailyPartitionsDefinition("2023-01-01")
+
+    @dg.asset(partitions_def=daily_partitions_def)
+    def upstream(): ...
+
+    @dg.asset(
+        partitions_def=daily_partitions_def,
+        deps=[
+            dg.AssetDep(
+                upstream,
+                partition_mapping=dg.TimeWindowPartitionMapping(
+                    start_offset=-1,
+                    end_offset=0,
+                    allow_nonexistent_upstream_partitions=True,
+                ),
+            )
+        ],
+    )
+    def downstream(): ...
+
+    asset_graph = get_asset_graph({"repo": [upstream, downstream]})
+    asset_backfill_data = AssetBackfillData.from_asset_partitions(
+        asset_graph=asset_graph,
+        partition_names=["2023-03-03"],
+        asset_selection=[downstream.key],
+        dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
+        all_partitions=False,
+        include_upstream=True,
+        backfill_start_timestamp=create_datetime(2023, 3, 10, 0, 0, 0).timestamp(),
+    )
+
+    assert set(
+        asset_backfill_data.target_subset.get_partitions_subset(upstream.key).get_partition_keys()
+    ) == {"2023-03-02", "2023-03-03"}
+    assert set(
+        asset_backfill_data.target_subset.get_partitions_subset(downstream.key).get_partition_keys()
+    ) == {"2023-03-03"}
+
+
+def test_include_upstream_adds_unpartitioned_parents():
+    @dg.asset
+    def upstream_unpartitioned(): ...
+
+    @dg.asset(partitions_def=dg.DailyPartitionsDefinition("2023-01-01"))
+    def downstream_partitioned(upstream_unpartitioned): ...
+
+    asset_graph = get_asset_graph({"repo": [upstream_unpartitioned, downstream_partitioned]})
+    asset_backfill_data = AssetBackfillData.from_asset_partitions(
+        asset_graph=asset_graph,
+        partition_names=["2023-03-03"],
+        asset_selection=[downstream_partitioned.key],
+        dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
+        all_partitions=False,
+        include_upstream=True,
+        backfill_start_timestamp=create_datetime(2023, 3, 10, 0, 0, 0).timestamp(),
+    )
+
+    assert upstream_unpartitioned.key in asset_backfill_data.target_subset.non_partitioned_asset_keys
+    assert set(
+        asset_backfill_data.target_subset.get_partitions_subset(
+            downstream_partitioned.key
+        ).get_partition_keys()
+    ) == {"2023-03-03"}
+
+
+def test_include_upstream_adds_execution_set_siblings_for_multi_asset():
+    """When upstream expansion adds one output of a non-subsettable multi_asset,
+    all sibling outputs in the same execution set must also be included."""
+    daily_partitions_def = dg.DailyPartitionsDefinition("2023-01-01")
+
+    @dg.multi_asset(
+        outs={
+            "primary_output": dg.AssetOut(
+                key_prefix=["multi"],
+            ),
+            "secondary_output": dg.AssetOut(
+                key_prefix=["multi"],
+            ),
+        },
+        partitions_def=daily_partitions_def,
+    )
+    def my_multi_asset():
+        ...
+
+    @dg.asset(
+        partitions_def=daily_partitions_def,
+        deps=[dg.AssetKey(["multi", "primary_output"])],
+    )
+    def downstream():
+        ...
+
+    asset_graph = get_asset_graph({"repo": [my_multi_asset, downstream]})
+    asset_backfill_data = AssetBackfillData.from_asset_partitions(
+        asset_graph=asset_graph,
+        partition_names=["2023-03-03"],
+        asset_selection=[downstream.key],
+        dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
+        all_partitions=False,
+        include_upstream=True,
+        backfill_start_timestamp=create_datetime(2023, 3, 10, 0, 0, 0).timestamp(),
+    )
+
+    primary_key = dg.AssetKey(["multi", "primary_output"])
+    secondary_key = dg.AssetKey(["multi", "secondary_output"])
+
+    assert primary_key in asset_backfill_data.target_subset.asset_keys
+    assert secondary_key in asset_backfill_data.target_subset.asset_keys
+
+    assert set(
+        asset_backfill_data.target_subset.get_partitions_subset(primary_key).get_partition_keys()
+    ) == {"2023-03-03"}
+    assert set(
+        asset_backfill_data.target_subset.get_partitions_subset(secondary_key).get_partition_keys()
+    ) == {"2023-03-03"}

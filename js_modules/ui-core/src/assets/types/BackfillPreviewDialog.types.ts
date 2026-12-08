@@ -15,6 +15,7 @@ export type AssetKeyInput = {
 export type BackfillPreviewQueryVariables = Exact<{
   partitionNames: Array<string> | string;
   assetKeys: Array<Types.AssetKeyInput> | Types.AssetKeyInput;
+  includeUpstream?: Types.InputMaybe<Types.Scalars['Boolean']['input']>;
 }>;
 
 export type BackfillPreviewQuery = {
@@ -30,4 +31,4 @@ export type BackfillPreviewQuery = {
   }>;
 };
 
-export const BackfillPreviewQueryVersion = '21a636242bab27144e5627361658207b708cc3e60c149f8901e476c3d9d0b021';
+export const BackfillPreviewQueryVersion = '524c16c4b03a2b37459239e5307b56e51ab81246ad6b3d19a0c056094c32a3bd';

@@ -1236,6 +1236,74 @@ def test_asset_backfill_preview_time_partitioned():
             assert target_asset_partitions[2]["partitions"] is None
 
 
+def test_asset_backfill_preview_include_upstream():
+    with instance_for_test() as instance:
+        with define_out_of_process_context(
+            __file__, "get_daily_hourly_non_partitioned_repo", instance
+        ) as context:
+            backfill_preview_result = execute_dagster_graphql(
+                context,
+                ASSET_BACKFILL_PREVIEW_QUERY,
+                variables={
+                    "params": {
+                        "partitionNames": ["2020-01-02"],
+                        "assetSelection": [{"path": ["daily"]}],
+                        "includeUpstream": True,
+                    }
+                },
+            )
+
+            target_asset_partitions = backfill_preview_result.data["assetBackfillPreview"]
+            assert len(target_asset_partitions) == 2
+
+            assert target_asset_partitions[0]["assetKey"] == {"path": ["hourly"]}
+            assert target_asset_partitions[0]["partitions"]["ranges"] == [
+                {"start": "2020-01-02-00:00", "end": "2020-01-02-23:00"}
+            ]
+
+            assert target_asset_partitions[1]["assetKey"] == {"path": ["daily"]}
+            assert target_asset_partitions[1]["partitions"]["ranges"] == [
+                {"start": "2020-01-02", "end": "2020-01-02"}
+            ]
+
+
+def test_launch_asset_backfill_include_upstream():
+    with instance_for_test() as instance:
+        with define_out_of_process_context(
+            __file__, "get_daily_hourly_non_partitioned_repo", instance
+        ) as context:
+            launch_backfill_result = execute_dagster_graphql(
+                context,
+                LAUNCH_PARTITION_BACKFILL_MUTATION,
+                variables={
+                    "backfillParams": {
+                        "partitionNames": ["2020-01-02"],
+                        "assetSelection": [{"path": ["daily"]}],
+                        "includeUpstream": True,
+                    }
+                },
+            )
+            _, asset_backfill_data = _get_backfill_data(
+                launch_backfill_result,
+                instance,
+                get_daily_hourly_non_partitioned_repo(),
+            )
+
+            assert asset_backfill_data.target_subset.asset_keys == {
+                AssetKey("hourly"),
+                AssetKey("daily"),
+            }
+
+            hourly_partitions = set(
+                asset_backfill_data.target_subset.get_partitions_subset(
+                    AssetKey("hourly")
+                ).get_partition_keys()
+            )
+            assert len(hourly_partitions) == 24
+            assert "2020-01-02-00:00" in hourly_partitions
+            assert "2020-01-02-23:00" in hourly_partitions
+
+
 def test_asset_backfill_preview_static_partitioned():
     repo = get_repo()
     all_asset_keys = repo.asset_graph.materializable_asset_keys

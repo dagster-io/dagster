@@ -34,6 +34,7 @@ import {testId} from '../testing/testId';
 
 interface BackfillPreviewDialogProps {
   isOpen: boolean;
+  includeUpstream: boolean;
   assets: {
     assetKey: AssetKey;
     partitionDefinition: PartitionDefinitionForLaunchAssetFragment | null;
@@ -46,6 +47,7 @@ const TEMPLATE_COLUMNS = '1fr 1fr 1fr 1fr';
 
 export const BackfillPreviewDialog = ({
   isOpen,
+  includeUpstream,
   setOpen,
   assets,
   keysFiltered,
@@ -53,29 +55,45 @@ export const BackfillPreviewDialog = ({
   const assetKeys = useMemo(() => assets.map(asAssetKeyInput), [assets]);
   const parentRef = useRef<HTMLDivElement | null>(null);
 
+  const queryResult = useQuery<BackfillPreviewQuery, BackfillPreviewQueryVariables>(
+    BACKFILL_PREVIEW_QUERY,
+    {
+      variables: {partitionNames: keysFiltered, assetKeys, includeUpstream},
+      skip: !isOpen,
+    },
+  );
+  const {data, loading} = queryResult;
+
+  const assetsByToken = useMemo(() => {
+    return Object.fromEntries(assets.map((asset) => [tokenForAssetKey(asset.assetKey), asset]));
+  }, [assets]);
+
+  const previewRows = useMemo(() => {
+    const preview = data?.assetBackfillPreview || [];
+    if (preview.length === 0) {
+      return assets.map((asset) => ({...asset, partitions: null}));
+    }
+
+    return preview.map((item) => {
+      const token = tokenForAssetKey(item.assetKey);
+      const metadata = assetsByToken[token];
+      return {
+        assetKey: item.assetKey,
+        partitions: item.partitions,
+        partitionDefinition: metadata?.partitionDefinition || null,
+        backfillPolicy: metadata?.backfillPolicy || null,
+      };
+    });
+  }, [assets, assetsByToken, data]);
+
   const rowVirtualizer = useVirtualizer({
-    count: assets.length,
+    count: previewRows.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 60,
     overscan: 10,
   });
   const totalHeight = rowVirtualizer.getTotalSize();
   const items = rowVirtualizer.getVirtualItems();
-
-  const queryResult = useQuery<BackfillPreviewQuery, BackfillPreviewQueryVariables>(
-    BACKFILL_PREVIEW_QUERY,
-    {
-      variables: {partitionNames: keysFiltered, assetKeys},
-      skip: !isOpen,
-    },
-  );
-  const {data, loading} = queryResult;
-
-  const partitionsByAssetToken = useMemo(() => {
-    return Object.fromEntries(
-      (data?.assetBackfillPreview || []).map((d) => [tokenForAssetKey(d.assetKey), d.partitions]),
-    );
-  }, [data]);
 
   return (
     <Dialog
@@ -93,15 +111,14 @@ export const BackfillPreviewDialog = ({
         <Inner totalHeight={totalHeight}>
           {items.map(({index, size, start}) => {
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-            const {assetKey, partitionDefinition, backfillPolicy} = assets[index]!;
+            const {assetKey, partitionDefinition, backfillPolicy, partitions} = previewRows[index]!;
             const token = tokenForAssetKey(assetKey);
-            const partitions = partitionsByAssetToken[token];
 
             return (
-              <Row key={token} height={size} start={start}>
+              <Row key={`${token}:${index}`} height={size} start={start}>
                 <Box
                   className={styles.rowGrid}
-                  border={index < assets.length - 1 ? 'bottom' : undefined}
+                  border={index < previewRows.length - 1 ? 'bottom' : undefined}
                 >
                   <RowCell>
                     <AssetLink path={assetKey.path} textStyle="middle-truncate" icon="asset" />
@@ -156,8 +173,18 @@ export const BackfillPreviewTableHeader = () => {
 };
 
 export const BACKFILL_PREVIEW_QUERY = gql`
-  query BackfillPreviewQuery($partitionNames: [String!]!, $assetKeys: [AssetKeyInput!]!) {
-    assetBackfillPreview(params: {partitionNames: $partitionNames, assetSelection: $assetKeys}) {
+  query BackfillPreviewQuery(
+    $partitionNames: [String!]!
+    $assetKeys: [AssetKeyInput!]!
+    $includeUpstream: Boolean
+  ) {
+    assetBackfillPreview(
+      params: {
+        partitionNames: $partitionNames
+        assetSelection: $assetKeys
+        includeUpstream: $includeUpstream
+      }
+    ) {
       assetKey {
         path
       }
