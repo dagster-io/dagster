@@ -3,6 +3,7 @@ import {ViewBreadcrumb} from '@shared/assets/ViewBreadcrumb';
 import React from 'react';
 
 import {AssetCatalogTableV2} from './AssetCatalogTableV2';
+import {PaginatedAssetRecordsContext} from '../useAllAssets';
 
 export const AssetsCatalog = React.memo(() => {
   return (
@@ -21,7 +22,9 @@ export const AssetsCatalog = React.memo(() => {
       >
         <ViewBreadcrumb />
       </Box>
-      <AssetCatalogTableV2 />
+      <PaginatedAssetRecordsContext.Provider value={true}>
+        <AssetCatalogTableV2 />
+      </PaginatedAssetRecordsContext.Provider>
     </div>
   );
 });

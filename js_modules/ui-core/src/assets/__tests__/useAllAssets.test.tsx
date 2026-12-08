@@ -1,5 +1,5 @@
 import {MockedProvider} from '@apollo/client/testing';
-import {renderHook, waitFor} from '@testing-library/react';
+import {act, renderHook, waitFor} from '@testing-library/react';
 
 import {
   buildAssetKey,
@@ -21,7 +21,7 @@ import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__
 import {useAllAssets} from '../AssetsCatalogTable';
 import {AssetCatalogTableQueryVersion} from '../types/AssetsCatalogTable.types';
 import {AssetRecordsQuery, AssetRecordsQueryVariables} from '../types/useAllAssets.types';
-import {ASSET_RECORDS_QUERY, AssetRecord} from '../useAllAssets';
+import {ASSET_RECORDS_QUERY, AssetRecord, PaginatedAssetRecordsContext} from '../useAllAssets';
 
 interface MockCacheInstance {
   has: jest.Mock;
@@ -78,6 +78,53 @@ const createMock = ({
   });
 
 describe('useAllAssets', () => {
+  it('loads only the first page in the catalog until more records are requested', async () => {
+    const first = createMock({
+      nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],
+      returnedCursor: 'asset-key-2',
+    });
+    const second = createMock({
+      cursor: 'asset-key-2',
+      nodes: [buildAssetRecord({id: 'asset-id-3'}), buildAssetRecord({id: 'asset-id-4'})],
+      returnedCursor: 'asset-key-4',
+    });
+    const third = createMock({
+      cursor: 'asset-key-4',
+      nodes: [buildAssetRecord({id: 'asset-id-5'})],
+      returnedCursor: null,
+    });
+    const secondResult = getMockResultFn(second);
+    const thirdResult = getMockResultFn(third);
+
+    const {result} = renderHook(() => useAllAssets({batchLimit: 2}), {
+      wrapper({children}) {
+        return (
+          <MockedProvider mocks={[first, second, third, ...buildWorkspaceMocks([], {delay: 10})]}>
+            <WorkspaceProvider>
+              <PaginatedAssetRecordsContext.Provider value={true}>
+                {children}
+              </PaginatedAssetRecordsContext.Provider>
+            </WorkspaceProvider>
+          </MockedProvider>
+        );
+      },
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.assets).toHaveLength(2);
+    expect(result.current.hasMore).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(secondResult).not.toHaveBeenCalled();
+
+    await act(async () => await result.current.loadMore?.());
+    expect(result.current.assets).toHaveLength(4);
+    expect(thirdResult).not.toHaveBeenCalled();
+
+    await act(async () => await result.current.loadAll?.());
+    expect(result.current.assets).toHaveLength(5);
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it('Paginates correctly', async () => {
     const mock = createMock({
       nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],

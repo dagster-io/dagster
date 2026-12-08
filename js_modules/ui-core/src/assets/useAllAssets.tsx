@@ -1,4 +1,4 @@
-import {useContext, useLayoutEffect, useMemo, useState} from 'react';
+import {createContext, useContext, useLayoutEffect, useMemo, useState} from 'react';
 
 import {ApolloClient, ApolloQueryResult, gql, useApolloClient} from '../apollo-client';
 import {WorkspaceAssetNode} from './WorkspaceAssetNode';
@@ -33,6 +33,10 @@ const POLL_INTERVAL = 60000 * 5; // 5 minutes
 const RETRY_INTERVAL = 1000; // 1 second
 
 const DEFAULT_BATCH_LIMIT = 1000;
+
+// The catalog fetches records as they become visible. Other callers retain the complete
+// asset list, which is needed by graph and asset-detail views.
+export const PaginatedAssetRecordsContext = createContext(false);
 
 // Frozen since it's shared by every skipped caller. Cast because the hook's return type is mutable.
 const NO_ASSETS = Object.freeze([]) as unknown as ReturnType<
@@ -69,7 +73,8 @@ export function useAllAssets({
   skip?: boolean;
 } = {}) {
   const client = useApolloClient();
-  const manager = getFetchManager(client);
+  const paginated = useContext(PaginatedAssetRecordsContext);
+  const manager = paginated ? getPaginatedFetchManager(client) : getFetchManager(client);
   const [materializedAssets, setMaterializedAssets] = useState<AssetRecord[]>(() => {
     const assetsOrError = manager.getAssetsOrError();
     if (assetsOrError instanceof Array) {
@@ -79,6 +84,7 @@ export function useAllAssets({
   });
 
   const [loading, setLoading] = useState(true);
+  const [hasMore, setHasMore] = useState(() => manager.hasMore());
   const [error, setError] = useState<PythonErrorFragment | null>(null);
   useLayoutEffect(() => {
     if (skip) {
@@ -95,6 +101,7 @@ export function useAllAssets({
       } else {
         setError(assetsOrError);
       }
+      setHasMore(manager.hasMore());
       setLoading(false);
     });
     return () => {
@@ -126,6 +133,7 @@ export function useAllAssets({
     assets,
     loading: loading || allAssetNodesLoading,
     query: manager.fetchAssets,
+    ...(paginated ? {loadMore: manager.loadMore, loadAll: manager.loadAll, hasMore} : {}),
     assetsByAssetKey,
     error,
   };
@@ -134,6 +142,9 @@ export function useAllAssets({
 export type Asset = ReturnType<typeof useAllAssets>['assets'][number];
 
 const getFetchManager = weakMapMemoize((client: ApolloClient<any>) => new FetchManager(client));
+const getPaginatedFetchManager = weakMapMemoize(
+  (client: ApolloClient<any>) => new FetchManager(client, true),
+);
 
 class FetchManager {
   private _assetsOrError: AssetRecord[] | PythonErrorFragment | null = null;
@@ -142,10 +153,21 @@ class FetchManager {
   private _fetchPromise: Promise<AssetRecord[] | PythonErrorFragment> | null = null;
   private _batchLimit = DEFAULT_BATCH_LIMIT;
   private _cache: ReturnType<typeof cache<CacheData<AssetRecord[]>>>;
+  private _cursor: string | null | undefined;
+  private _hasMore = true;
+  private _loadAllPromise: Promise<void> | null = null;
+  private _refreshPromise: Promise<void> | null = null;
+  private _loadedPages = 0;
+  private _lastRefreshAt = 0;
 
-  constructor(private readonly client: ApolloClient<any>) {
+  constructor(
+    private readonly client: ApolloClient<any>,
+    private readonly paginated = false,
+  ) {
     this._cache = cache<CacheData<AssetRecord[]>>({dbName: 'MaterializedAssets', maxCount: 1});
-    this.loadFromIndexedDB(); // Load from IndexedDB on construction, intentionally not awaited.
+    if (!paginated) {
+      this.loadFromIndexedDB(); // Load from IndexedDB on construction, intentionally not awaited.
+    }
   }
 
   subscribe(callback: (assetsOrError: AssetRecord[] | PythonErrorFragment) => void) {
@@ -184,10 +206,94 @@ class FetchManager {
     if (this._fetchPromise || this._fetchTimeout) {
       return;
     }
+    if (this.paginated && this._assetsOrError) {
+      if (Date.now() - this._lastRefreshAt >= POLL_INTERVAL) {
+        this.refreshLoadedPages();
+      }
+      return;
+    }
     this.fetchAssets();
   }
 
+  private refreshLoadedPages = () => {
+    if (!this._refreshPromise) {
+      this._refreshPromise = (async () => {
+        if (this._fetchPromise) {
+          await this._fetchPromise;
+        }
+        if (!this._subscribers.size) {
+          return;
+        }
+        let cursor: string | null | undefined;
+        let hasMore = true;
+        const assets: AssetRecord[] = [];
+        let loadedPages = 0;
+        while (loadedPages < Math.max(this._loadedPages, 1) && hasMore) {
+          const page = await fetchAssetPage(this.client, this._batchLimit, cursor, true);
+          if (!('assets' in page)) {
+            this._assetsOrError = page;
+            this._hasMore = false;
+            this._subscribers.forEach((callback) => callback(page));
+            return;
+          }
+          assets.push(...page.assets);
+          cursor = page.cursor;
+          hasMore = page.hasMore;
+          loadedPages++;
+        }
+        this._assetsOrError = assets;
+        this._cursor = cursor;
+        this._hasMore = hasMore;
+        this._loadedPages = loadedPages;
+        this._lastRefreshAt = Date.now();
+        this._subscribers.forEach((callback) => callback(assets));
+      })().finally(() => {
+        this._refreshPromise = null;
+        this.scheduleNextFetch(POLL_INTERVAL);
+      });
+    }
+    return this._refreshPromise;
+  };
+
+  private scheduleNextFetch(interval: number) {
+    if (!this._subscribers.size || this._fetchTimeout) {
+      return;
+    }
+    this._fetchTimeout = setTimeout(() => {
+      this._fetchTimeout = null;
+      if (this.paginated) {
+        this.refreshLoadedPages();
+      } else {
+        this.fetchAssets();
+      }
+    }, interval);
+  }
+
+  hasMore = () => this._hasMore;
+
+  loadMore = async () => {
+    if (this.paginated && this._hasMore) {
+      await this.fetchAssets();
+    }
+  };
+
+  loadAll = () => {
+    if (!this._loadAllPromise) {
+      this._loadAllPromise = (async () => {
+        while (this.paginated && this._hasMore && this._subscribers.size) {
+          await this.fetchAssets();
+        }
+      })().finally(() => {
+        this._loadAllPromise = null;
+      });
+    }
+    return this._loadAllPromise;
+  };
+
   public fetchAssets = async (pollInterval = POLL_INTERVAL) => {
+    if (this.paginated && this._refreshPromise) {
+      await this._refreshPromise;
+    }
     if (this._fetchPromise) {
       return this._fetchPromise;
     }
@@ -197,9 +303,24 @@ class FetchManager {
     let nextAssetsOrError: AssetRecord[] | PythonErrorFragment | null = null;
     let didChange = true;
     try {
-      this._fetchPromise = fetchAssets(this.client, this._batchLimit);
+      this._fetchPromise = this.paginated
+        ? fetchAssetPage(this.client, this._batchLimit, this._cursor).then((result) => {
+            if ('assets' in result) {
+              this._cursor = result.cursor;
+              this._hasMore = result.hasMore;
+              this._loadedPages++;
+              this._lastRefreshAt = Date.now();
+              return [
+                ...(this._assetsOrError instanceof Array ? this._assetsOrError : []),
+                ...result.assets,
+              ];
+            }
+            this._hasMore = false;
+            return result;
+          })
+        : fetchAssets(this.client, this._batchLimit);
       nextAssetsOrError = await this._fetchPromise;
-      if (hashObject(nextAssetsOrError) === hashObject(this._assetsOrError)) {
+      if (!this.paginated && hashObject(nextAssetsOrError) === hashObject(this._assetsOrError)) {
         didChange = false;
       }
       this._assetsOrError = nextAssetsOrError;
@@ -209,9 +330,11 @@ class FetchManager {
 
     let nextPollInterval = POLL_INTERVAL;
     if (nextAssetsOrError instanceof Array) {
-      setTimeout(() => {
-        this.saveToIndexedDB(nextAssetsOrError);
-      }, 32);
+      if (!this.paginated) {
+        setTimeout(() => {
+          this.saveToIndexedDB(nextAssetsOrError);
+        }, 32);
+      }
     } else {
       if (pollInterval === RETRY_INTERVAL) {
         // if we're already polling at 1s then set the poll interval back to 1m
@@ -222,19 +345,11 @@ class FetchManager {
       }
     }
 
-    if (didChange) {
+    if (didChange || this.paginated) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       this._subscribers.forEach((callback) => callback(this._assetsOrError!));
     }
-    if (this._subscribers.size) {
-      if (this._fetchTimeout) {
-        return;
-      }
-      this._fetchTimeout = setTimeout(() => {
-        this._fetchTimeout = null;
-        this.fetchAssets();
-      }, nextPollInterval);
-    }
+    this.scheduleNextFetch(nextPollInterval);
     return this._assetsOrError;
   };
 
@@ -272,6 +387,31 @@ async function fetchAssets(client: ApolloClient<any>, batchLimit: number) {
     }
   }
   return assets;
+}
+
+async function fetchAssetPage(
+  client: ApolloClient<any>,
+  batchLimit: number,
+  cursor?: string | null,
+  refresh = false,
+): Promise<{assets: AssetRecord[]; cursor: string | null; hasMore: boolean} | PythonErrorFragment> {
+  const result = await client.query<AssetRecordsQuery, AssetRecordsQueryVariables>({
+    query: ASSET_RECORDS_QUERY,
+    variables: {cursor: cursor ?? undefined, limit: batchLimit},
+    fetchPolicy: refresh ? 'network-only' : 'cache-first',
+  });
+  if (!result || result.error) {
+    throw new Error(result.error?.message ?? 'Unknown error');
+  }
+  const connection = result.data.assetRecordsOrError;
+  if (connection.__typename === 'PythonError') {
+    return connection;
+  }
+  return {
+    assets: connection.assets,
+    cursor: connection.cursor,
+    hasMore: connection.assets.length === batchLimit && !!connection.cursor,
+  };
 }
 
 // Single pass over every loaded asset entry that produces:

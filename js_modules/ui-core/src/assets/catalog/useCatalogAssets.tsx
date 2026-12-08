@@ -7,12 +7,21 @@ import {useStateWithStorage} from '../../hooks/useStateWithStorage';
 import {useAllAssets} from '../AssetsCatalogTable';
 import {filterConnectionDuplicates} from '../overview/useLinkedAsset';
 
+const noop = async () => {};
+
 /**
  * The assets the catalog lists before the asset selection is applied: scoped to favorites in
  * the favorites view, and with connection-loaded duplicates hidden unless the user opted in.
  */
 export const useCatalogAssets = () => {
-  const {assets, loading: assetsLoading, error} = useAllAssets();
+  const {
+    assets,
+    loading: assetsLoading,
+    error,
+    hasMore = false,
+    loadMore = noop,
+    loadAll = noop,
+  } = useAllAssets();
   const {favorites, loading: favoritesLoading} = useFavoriteAssets();
 
   const penultimateAssets = useMemo(() => {
@@ -44,6 +53,9 @@ export const useCatalogAssets = () => {
     favorites,
     favoritesLoading,
     error,
+    hasMore,
+    loadMore,
+    loadAll,
     connectionLocationNames,
     hideConnectionAssets,
     setHideConnectionAssets,
