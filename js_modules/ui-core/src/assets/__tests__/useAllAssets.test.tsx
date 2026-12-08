@@ -125,6 +125,94 @@ describe('useAllAssets', () => {
     expect(result.current.hasMore).toBe(false);
   });
 
+  it('reschedules catalog polling after returning during an in-flight request', async () => {
+    const first = createMock({
+      nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],
+      returnedCursor: 'asset-key-2',
+    });
+    const refreshed = createMock({
+      nodes: [buildAssetRecord({id: 'asset-id-3'})],
+      returnedCursor: null,
+    });
+    const refreshedResult = getMockResultFn(refreshed);
+    const {result, rerender} = renderHook(
+      ({skip}: {skip: boolean}) => useAllAssets({batchLimit: 2, skip}),
+      {
+        initialProps: {skip: false},
+        wrapper({children}) {
+          return (
+            <MockedProvider mocks={[first, refreshed, ...buildWorkspaceMocks([], {delay: 10})]}>
+              <WorkspaceProvider>
+                <PaginatedAssetRecordsContext.Provider value={true}>
+                  {children}
+                </PaginatedAssetRecordsContext.Provider>
+              </WorkspaceProvider>
+            </MockedProvider>
+          );
+        },
+      },
+    );
+
+    rerender({skip: true});
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    jest.useFakeTimers();
+    try {
+      rerender({skip: false});
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5 * 60 * 1000 + 500);
+      });
+      expect(refreshedResult).toHaveBeenCalledTimes(1);
+      expect(result.current.assets).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reports a failed full-catalog load and allows retrying it', async () => {
+    const first = createMock({
+      nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],
+      returnedCursor: 'asset-key-2',
+    });
+    const failedPage = buildQueryMock<AssetRecordsQuery, AssetRecordsQueryVariables>({
+      query: ASSET_RECORDS_QUERY,
+      variables: {limit: 2, cursor: 'asset-key-2'},
+      error: new Error('network unavailable'),
+      delay: 100,
+    });
+    const nextPage = createMock({
+      cursor: 'asset-key-2',
+      nodes: [buildAssetRecord({id: 'asset-id-3'})],
+      returnedCursor: null,
+    });
+    const {result} = renderHook(() => useAllAssets({batchLimit: 2}), {
+      wrapper({children}) {
+        return (
+          <MockedProvider
+            mocks={[first, failedPage, nextPage, ...buildWorkspaceMocks([], {delay: 10})]}
+          >
+            <WorkspaceProvider>
+              <PaginatedAssetRecordsContext.Provider value={true}>
+                {children}
+              </PaginatedAssetRecordsContext.Provider>
+            </WorkspaceProvider>
+          </MockedProvider>
+        );
+      },
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => await result.current.loadAll?.());
+    expect(result.current.paginationError?.message).toContain('network unavailable');
+    expect(result.current.hasMore).toBe(true);
+
+    await act(async () => await result.current.loadAll?.());
+    expect(result.current.paginationError).toBeNull();
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.assets).toHaveLength(3);
+  });
+
   it('Paginates correctly', async () => {
     const mock = createMock({
       nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],

@@ -19,6 +19,7 @@ export const useCatalogAssets = () => {
     loading: assetsLoading,
     error,
     hasMore = false,
+    paginationError = null,
     loadMore = noop,
     loadAll = noop,
   } = useAllAssets();
@@ -54,6 +55,7 @@ export const useCatalogAssets = () => {
     favoritesLoading,
     error,
     hasMore,
+    paginationError,
     loadMore,
     loadAll,
     connectionLocationNames,

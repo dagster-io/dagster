@@ -85,6 +85,7 @@ export function useAllAssets({
 
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(() => manager.hasMore());
+  const [paginationError, setPaginationError] = useState(() => manager.getPaginationError());
   const [error, setError] = useState<PythonErrorFragment | null>(null);
   useLayoutEffect(() => {
     if (skip) {
@@ -102,6 +103,7 @@ export function useAllAssets({
         setError(assetsOrError);
       }
       setHasMore(manager.hasMore());
+      setPaginationError(manager.getPaginationError());
       setLoading(false);
     });
     return () => {
@@ -133,7 +135,9 @@ export function useAllAssets({
     assets,
     loading: loading || allAssetNodesLoading,
     query: manager.fetchAssets,
-    ...(paginated ? {loadMore: manager.loadMore, loadAll: manager.loadAll, hasMore} : {}),
+    ...(paginated
+      ? {loadMore: manager.loadMore, loadAll: manager.loadAll, hasMore, paginationError}
+      : {}),
     assetsByAssetKey,
     error,
   };
@@ -159,6 +163,7 @@ class FetchManager {
   private _refreshPromise: Promise<void> | null = null;
   private _loadedPages = 0;
   private _lastRefreshAt = 0;
+  private _paginationError: Error | null = null;
 
   constructor(
     private readonly client: ApolloClient<any>,
@@ -207,13 +212,31 @@ class FetchManager {
       return;
     }
     if (this.paginated && this._assetsOrError) {
-      if (Date.now() - this._lastRefreshAt >= POLL_INTERVAL) {
+      const elapsed = Date.now() - this._lastRefreshAt;
+      if (elapsed >= POLL_INTERVAL) {
         this.refreshLoadedPages();
+      } else {
+        this.scheduleNextFetch(POLL_INTERVAL - elapsed);
       }
       return;
     }
-    this.fetchAssets();
+    const request = this.fetchAssets();
+    if (this.paginated) {
+      request.catch((error) => this.setPaginationError(error));
+    }
   }
+
+  private notifySubscribers() {
+    const current = this._assetsOrError ?? [];
+    this._subscribers.forEach((callback) => callback(current));
+  }
+
+  private setPaginationError(error: unknown) {
+    this._paginationError = error instanceof Error ? error : new Error(String(error));
+    this.notifySubscribers();
+  }
+
+  getPaginationError = () => this._paginationError;
 
   private refreshLoadedPages = () => {
     if (!this._refreshPromise) {
@@ -246,11 +269,16 @@ class FetchManager {
         this._hasMore = hasMore;
         this._loadedPages = loadedPages;
         this._lastRefreshAt = Date.now();
+        this._paginationError = null;
         this._subscribers.forEach((callback) => callback(assets));
-      })().finally(() => {
-        this._refreshPromise = null;
-        this.scheduleNextFetch(POLL_INTERVAL);
-      });
+      })()
+        .catch(() => {
+          // Keep the last loaded records if a background refresh fails.
+        })
+        .finally(() => {
+          this._refreshPromise = null;
+          this.scheduleNextFetch(POLL_INTERVAL);
+        });
     }
     return this._refreshPromise;
   };
@@ -273,19 +301,28 @@ class FetchManager {
 
   loadMore = async () => {
     if (this.paginated && this._hasMore) {
-      await this.fetchAssets();
+      try {
+        this._paginationError = null;
+        await this.fetchAssets();
+      } catch (error) {
+        this.setPaginationError(error);
+      }
     }
   };
 
   loadAll = () => {
     if (!this._loadAllPromise) {
+      this._paginationError = null;
+      this.notifySubscribers();
       this._loadAllPromise = (async () => {
         while (this.paginated && this._hasMore && this._subscribers.size) {
           await this.fetchAssets();
         }
-      })().finally(() => {
-        this._loadAllPromise = null;
-      });
+      })()
+        .catch((error) => this.setPaginationError(error))
+        .finally(() => {
+          this._loadAllPromise = null;
+        });
     }
     return this._loadAllPromise;
   };
@@ -324,6 +361,9 @@ class FetchManager {
         didChange = false;
       }
       this._assetsOrError = nextAssetsOrError;
+      if (this.paginated) {
+        this._paginationError = null;
+      }
     } finally {
       this._fetchPromise = null;
     }

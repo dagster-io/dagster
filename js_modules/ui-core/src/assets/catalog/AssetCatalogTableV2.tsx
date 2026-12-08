@@ -74,6 +74,7 @@ export const AssetCatalogTableV2 = React.memo(() => {
     favorites,
     favoritesLoading,
     error,
+    paginationError,
     hasMore,
     loadMore,
     loadAll,
@@ -107,10 +108,10 @@ export const AssetCatalogTableV2 = React.memo(() => {
   const selectionNeedsFullCatalog = hasMore && (!!assetSelection.trim() || !!favorites);
 
   useEffect(() => {
-    if (selectionNeedsFullCatalog) {
+    if (selectionNeedsFullCatalog && !paginationError) {
       loadAll();
     }
-  }, [selectionNeedsFullCatalog, loadAll]);
+  }, [selectionNeedsFullCatalog, paginationError, loadAll]);
 
   const [selectedTab, setSelectedTab] = useQueryPersistedState<string>({
     queryKey: 'selectedTab',
@@ -125,10 +126,10 @@ export const AssetCatalogTableV2 = React.memo(() => {
     (selectionLoading && !filtered.length);
 
   useEffect(() => {
-    if (hasMore && isNonTableTab(selectedTab)) {
+    if (hasMore && isNonTableTab(selectedTab) && !paginationError) {
       loadAll();
     }
-  }, [hasMore, selectedTab, loadAll]);
+  }, [hasMore, selectedTab, paginationError, loadAll]);
 
   // Health data only feeds the table.
   const tableHidden = isNonTableTab(selectedTab);
@@ -224,6 +225,31 @@ export const AssetCatalogTableV2 = React.memo(() => {
   const content = () => {
     if (error) {
       return <PythonErrorInfo error={error} />;
+    }
+
+    if (paginationError) {
+      return (
+        <Box padding={{vertical: 64}}>
+          <NonIdealState
+            icon="warning"
+            title="Could not load asset records"
+            description={paginationError.message}
+            action={
+              <Button
+                onClick={() => {
+                  if (assetSelection.trim() || favorites || isNonTableTab(selectedTab)) {
+                    loadAll();
+                  } else {
+                    loadMore();
+                  }
+                }}
+              >
+                Retry
+              </Button>
+            }
+          />
+        </Box>
+      );
     }
 
     if (!assets?.length && !loading) {
