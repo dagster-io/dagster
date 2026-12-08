@@ -67,6 +67,18 @@ Records an <PyObject section="ops" module="dagster" object="AssetMaterialization
 
 Using this endpoint, you could report to Dagster that an [external asset](/guides/build/assets/external-assets) has been updated and include [metadata about the materialization](/guides/build/assets/metadata-and-tags). For example, the number of updated rows, the time the update occurred, and so on.
 
+#### Test that your script sends the request
+
+A script can pass a syntax check and still never call Dagster. This test patches the HTTP call and checks the method, route, asset key, payload and token header, with no Dagster deployment running. Run it with `pytest`:
+
+<CodeExample
+  path="docs_snippets/docs_snippets/guides/build/external_assets_rest/test_report_materialization_request.py"
+  language="python"
+  title="test_report_materialization_request.py"
+/>
+
+To check against a real deployment, run the script against a local `dagster dev` webserver and look for the materialization on the asset's page.
+
 #### Resources
 
 <table
