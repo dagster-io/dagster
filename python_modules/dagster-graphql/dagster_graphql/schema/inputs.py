@@ -196,9 +196,10 @@ class GraphenePartitionsByAssetSelector(graphene.InputObjectType):
 
 
 class GrapheneAssetBackfillPreviewParams(graphene.InputObjectType):
+    allPartitions = graphene.Boolean()
     partitionNames = graphene.InputField(non_null_list(graphene.String))
     assetSelection = graphene.InputField(non_null_list(GrapheneAssetKeyInput))
-    includeUpstream = graphene.Boolean()
+    includeMissingUpstream = graphene.Boolean()
 
     class Meta:
         name = "AssetBackfillPreviewParams"
@@ -214,8 +215,7 @@ class GrapheneLaunchBackfillParams(graphene.InputObjectType):
     allPartitions = graphene.Boolean()
     tags = graphene.List(graphene.NonNull(GrapheneExecutionTag))
     forceSynchronousSubmission = graphene.Boolean()
-    includeUpstream = graphene.Boolean()
-    skipUpstreamMaterialized = graphene.Boolean()
+    includeMissingUpstream = graphene.Boolean()
     title = graphene.String()
     description = graphene.String()
     runConfigData = graphene.InputField(GrapheneRunConfigData)

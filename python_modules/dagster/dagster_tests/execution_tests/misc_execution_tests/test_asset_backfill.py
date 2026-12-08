@@ -3687,7 +3687,7 @@ def test_include_upstream_adds_required_upstream_partitions():
         asset_selection=[downstream.key],
         dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
         all_partitions=False,
-        include_upstream=True,
+        upstream_graph_view=_get_asset_graph_view(dg.DagsterInstance.ephemeral(), asset_graph),
         backfill_start_timestamp=create_datetime(2023, 3, 10, 0, 0, 0).timestamp(),
     )
 
@@ -3713,11 +3713,13 @@ def test_include_upstream_adds_unpartitioned_parents():
         asset_selection=[downstream_partitioned.key],
         dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
         all_partitions=False,
-        include_upstream=True,
+        upstream_graph_view=_get_asset_graph_view(dg.DagsterInstance.ephemeral(), asset_graph),
         backfill_start_timestamp=create_datetime(2023, 3, 10, 0, 0, 0).timestamp(),
     )
 
-    assert upstream_unpartitioned.key in asset_backfill_data.target_subset.non_partitioned_asset_keys
+    assert (
+        upstream_unpartitioned.key in asset_backfill_data.target_subset.non_partitioned_asset_keys
+    )
     assert set(
         asset_backfill_data.target_subset.get_partitions_subset(
             downstream_partitioned.key
@@ -3727,7 +3729,8 @@ def test_include_upstream_adds_unpartitioned_parents():
 
 def test_include_upstream_adds_execution_set_siblings_for_multi_asset():
     """When upstream expansion adds one output of a non-subsettable multi_asset,
-    all sibling outputs in the same execution set must also be included."""
+    all sibling outputs in the same execution set must also be included.
+    """
     daily_partitions_def = dg.DailyPartitionsDefinition("2023-01-01")
 
     @dg.multi_asset(
@@ -3741,15 +3744,13 @@ def test_include_upstream_adds_execution_set_siblings_for_multi_asset():
         },
         partitions_def=daily_partitions_def,
     )
-    def my_multi_asset():
-        ...
+    def my_multi_asset(): ...
 
     @dg.asset(
         partitions_def=daily_partitions_def,
         deps=[dg.AssetKey(["multi", "primary_output"])],
     )
-    def downstream():
-        ...
+    def downstream(): ...
 
     asset_graph = get_asset_graph({"repo": [my_multi_asset, downstream]})
     asset_backfill_data = AssetBackfillData.from_asset_partitions(
@@ -3758,7 +3759,7 @@ def test_include_upstream_adds_execution_set_siblings_for_multi_asset():
         asset_selection=[downstream.key],
         dynamic_partitions_store=MagicMock(spec=DynamicPartitionsStore),
         all_partitions=False,
-        include_upstream=True,
+        upstream_graph_view=_get_asset_graph_view(dg.DagsterInstance.ephemeral(), asset_graph),
         backfill_start_timestamp=create_datetime(2023, 3, 10, 0, 0, 0).timestamp(),
     )
 
@@ -3774,3 +3775,93 @@ def test_include_upstream_adds_execution_set_siblings_for_multi_asset():
     assert set(
         asset_backfill_data.target_subset.get_partitions_subset(secondary_key).get_partition_keys()
     ) == {"2023-03-03"}
+
+
+def test_materialized_unpartitioned_parent_stops_upstream_expansion():
+    @dg.asset
+    def raw(): ...
+
+    @dg.asset(deps=[raw])
+    def reference(): ...
+
+    @dg.asset(deps=[reference])
+    def report(): ...
+
+    graph = get_asset_graph({"repo": [raw, reference, report]})
+    with dg.instance_for_test() as instance:
+        instance.report_runless_asset_event(dg.AssetMaterialization(reference.key))
+        data = AssetBackfillData.from_asset_partitions(
+            asset_graph=graph,
+            asset_selection=[report.key],
+            partition_names=None,
+            all_partitions=True,
+            dynamic_partitions_store=instance,
+            backfill_start_timestamp=get_current_datetime().timestamp(),
+            upstream_graph_view=_get_asset_graph_view(instance, graph),
+        )
+        assert data.target_subset.asset_keys == {report.key}
+
+
+def test_missing_upstream_unions_sibling_partitions_and_visits_their_inputs():
+    parts = dg.StaticPartitionsDefinition(["a", "b"])
+
+    @dg.asset(partitions_def=parts)
+    def prices(): ...
+
+    @dg.multi_asset(
+        specs=[
+            dg.AssetSpec("left_side", partitions_def=parts),
+            dg.AssetSpec("right_side", deps=[prices], partitions_def=parts),
+        ]
+    )
+    def pair(): ...
+
+    graph = dg.Definitions(assets=[prices, pair]).resolve_asset_graph()
+
+    def select(key, partition):
+        return PartitionsByAssetSelector.from_graphql_input(
+            {
+                "assetKey": {"path": [key]},
+                "partitions": {"range": {"start": partition, "end": partition}},
+            }
+        )
+
+    with dg.instance_for_test() as instance:
+        data = AssetBackfillData.from_partitions_by_assets(
+            asset_graph=graph,
+            dynamic_partitions_store=instance,
+            partitions_by_assets=[select("left_side", "a"), select("right_side", "b")],
+            backfill_start_timestamp=get_current_datetime().timestamp(),
+            upstream_graph_view=_get_asset_graph_view(instance, graph),
+        )
+        for key in ("left_side", "right_side", "prices"):
+            assert set(
+                data.target_subset.get_partitions_subset(dg.AssetKey(key)).get_partition_keys()
+            ) == {"a", "b"}
+
+
+def test_missing_upstream_failed_parent_blocks_explicit_target():
+    @dg.asset
+    def raw_prices():
+        raise ValueError("missing feed")
+
+    @dg.asset(partitions_def=dg.StaticPartitionsDefinition(["june"]), deps=[raw_prices])
+    def portfolio(): ...
+
+    by_repo = {"feed": [raw_prices], "strategy": [portfolio]}
+    graph = get_asset_graph(by_repo)
+    with dg.instance_for_test() as instance:
+        data = AssetBackfillData.from_asset_partitions(
+            asset_graph=graph,
+            asset_selection=[portfolio.key],
+            partition_names=["june"],
+            all_partitions=False,
+            dynamic_partitions_store=instance,
+            backfill_start_timestamp=get_current_datetime().timestamp(),
+            upstream_graph_view=_get_asset_graph_view(instance, graph),
+        )
+        for _ in range(2):
+            data = _single_backfill_iteration("upstream-failure", data, graph, instance, by_repo)
+        assert instance.get_runs_count() == 1
+        assert data.requested_subset.asset_keys == {raw_prices.key}
+        assert data.failed_and_downstream_subset == data.target_subset

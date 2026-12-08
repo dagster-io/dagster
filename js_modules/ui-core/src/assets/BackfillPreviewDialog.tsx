@@ -34,7 +34,8 @@ import {testId} from '../testing/testId';
 
 interface BackfillPreviewDialogProps {
   isOpen: boolean;
-  includeUpstream: boolean;
+  includeMissingUpstream: boolean;
+  allPartitions?: boolean;
   assets: {
     assetKey: AssetKey;
     partitionDefinition: PartitionDefinitionForLaunchAssetFragment | null;
@@ -47,7 +48,8 @@ const TEMPLATE_COLUMNS = '1fr 1fr 1fr 1fr';
 
 export const BackfillPreviewDialog = ({
   isOpen,
-  includeUpstream,
+  allPartitions = false,
+  includeMissingUpstream,
   setOpen,
   assets,
   keysFiltered,
@@ -58,11 +60,12 @@ export const BackfillPreviewDialog = ({
   const queryResult = useQuery<BackfillPreviewQuery, BackfillPreviewQueryVariables>(
     BACKFILL_PREVIEW_QUERY,
     {
-      variables: {partitionNames: keysFiltered, assetKeys, includeUpstream},
+      variables: {partitionNames: keysFiltered, assetKeys, includeMissingUpstream, allPartitions},
       skip: !isOpen,
+      fetchPolicy: includeMissingUpstream ? 'network-only' : 'cache-first',
     },
   );
-  const {data, loading} = queryResult;
+  const {data, loading, error} = queryResult;
 
   const assetsByToken = useMemo(() => {
     return Object.fromEntries(assets.map((asset) => [tokenForAssetKey(asset.assetKey), asset]));
@@ -70,7 +73,7 @@ export const BackfillPreviewDialog = ({
 
   const previewRows = useMemo(() => {
     const preview = data?.assetBackfillPreview || [];
-    if (preview.length === 0) {
+    if (loading && !data) {
       return assets.map((asset) => ({...asset, partitions: null}));
     }
 
@@ -84,7 +87,7 @@ export const BackfillPreviewDialog = ({
         backfillPolicy: metadata?.backfillPolicy || null,
       };
     });
-  }, [assets, assetsByToken, data]);
+  }, [assets, assetsByToken, data, loading]);
 
   const rowVirtualizer = useVirtualizer({
     count: previewRows.length,
@@ -107,6 +110,7 @@ export const BackfillPreviewDialog = ({
         style={{maxHeight: '50vh'}}
         data-testid={testId('backfill-preview-modal-content')}
       >
+        {error && <div role="alert">{error.message}</div>}
         <BackfillPreviewTableHeader />
         <Inner totalHeight={totalHeight}>
           {items.map(({index, size, start}) => {
@@ -115,7 +119,7 @@ export const BackfillPreviewDialog = ({
             const token = tokenForAssetKey(assetKey);
 
             return (
-              <Row key={`${token}:${index}`} height={size} start={start}>
+              <Row key={token} height={size} start={start}>
                 <Box
                   className={styles.rowGrid}
                   border={index < previewRows.length - 1 ? 'bottom' : undefined}
@@ -176,13 +180,15 @@ export const BACKFILL_PREVIEW_QUERY = gql`
   query BackfillPreviewQuery(
     $partitionNames: [String!]!
     $assetKeys: [AssetKeyInput!]!
-    $includeUpstream: Boolean
+    $allPartitions: Boolean
+    $includeMissingUpstream: Boolean
   ) {
     assetBackfillPreview(
       params: {
         partitionNames: $partitionNames
         assetSelection: $assetKeys
-        includeUpstream: $includeUpstream
+        allPartitions: $allPartitions
+        includeMissingUpstream: $includeMissingUpstream
       }
     ) {
       assetKey {

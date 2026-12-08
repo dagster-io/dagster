@@ -25,7 +25,7 @@ export const PartitionMappedBackfillPreview = () => {
     <MockedProvider mocks={MOCKS}>
       <BackfillPreviewDialog
         isOpen={true}
-        includeUpstream={false}
+        includeMissingUpstream={false}
         setOpen={() => {}}
         assets={[
           buildAssetNode({

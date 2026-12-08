@@ -26,7 +26,12 @@ import {buildMutationMock, buildQueryMock, getMockResultFn} from '../../testing/
 import {WorkspaceProvider} from '../../workspace/WorkspaceContext/WorkspaceContext';
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
 import {buildRepoAddress} from '../../workspace/buildRepoAddress';
+import {BACKFILL_PREVIEW_QUERY} from '../BackfillPreviewDialog';
 import {LaunchAssetChoosePartitionsDialog} from '../LaunchAssetChoosePartitionsDialog';
+import {
+  BackfillPreviewQuery,
+  BackfillPreviewQueryVariables,
+} from '../types/BackfillPreviewDialog.types';
 import {
   PartitionHealthQuery,
   PartitionHealthQueryVariables,
@@ -36,6 +41,49 @@ import {PARTITION_HEALTH_QUERY} from '../usePartitionHealthData';
 const workspaceMocks = buildWorkspaceMocks([]);
 
 describe('launchAssetChoosePartitionsDialog', () => {
+  it('previews missing upstream dependencies for an all-partitions backfill', async () => {
+    const asset = buildAsset('daily', ['a']);
+    const preview = buildQueryMock<BackfillPreviewQuery, BackfillPreviewQueryVariables>({
+      query: BACKFILL_PREVIEW_QUERY,
+      variables: {
+        assetKeys: [{path: ['daily']}],
+        partitionNames: [],
+        allPartitions: true,
+        includeMissingUpstream: true,
+      },
+      data: {assetBackfillPreview: []},
+    });
+    const onPreview = getMockResultFn(preview);
+    const health = buildQueryMock<PartitionHealthQuery, PartitionHealthQueryVariables>({
+      query: PARTITION_HEALTH_QUERY,
+      variables: {assetKey: {path: ['daily']}},
+      data: {assetNodeOrError: asset},
+    });
+    render(
+      <MemoryRouter>
+        <MockedProvider mocks={[health, preview, ...workspaceMocks]}>
+          <WorkspaceProvider>
+            <LaunchAssetChoosePartitionsDialog
+              open
+              setOpen={() => {}}
+              repoAddress={buildRepoAddress('test', 'test')}
+              target={{type: 'pureAll'}}
+              assets={[asset]}
+              upstreamAssetKeys={[]}
+            />
+          </WorkspaceProvider>
+        </MockedProvider>
+      </MemoryRouter>,
+    );
+    const option = await screen.findByRole('checkbox', {
+      name: 'Include missing upstream dependencies',
+    });
+    expect(option).not.toBeChecked();
+    await userEvent.click(option);
+    await userEvent.click(await screen.findByTestId('backfill-preview-button'));
+    await waitFor(() => expect(onPreview).toHaveBeenCalled());
+  });
+
   it('Adding a dynamic partition when multiple assets selected', async () => {
     const assetA = buildAsset('asset_a', ['test']);
     const assetB = buildAsset('asset_b', ['test']);

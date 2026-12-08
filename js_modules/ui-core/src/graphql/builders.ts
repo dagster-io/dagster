@@ -203,8 +203,9 @@ type AssetBackfillData = {
 };
 
 type AssetBackfillPreviewParams = {
+  allPartitions?: InputMaybe<Scalars['Boolean']['input']>;
   assetSelection: Array<AssetKeyInput>;
-  includeUpstream?: InputMaybe<Scalars['Boolean']['input']>;
+  includeMissingUpstream?: InputMaybe<Scalars['Boolean']['input']>;
   partitionNames: Array<Scalars['String']['input']>;
 };
 
@@ -2580,13 +2581,12 @@ type LaunchBackfillParams = {
   description?: InputMaybe<Scalars['String']['input']>;
   forceSynchronousSubmission?: InputMaybe<Scalars['Boolean']['input']>;
   fromFailure?: InputMaybe<Scalars['Boolean']['input']>;
-  includeUpstream?: InputMaybe<Scalars['Boolean']['input']>;
+  includeMissingUpstream?: InputMaybe<Scalars['Boolean']['input']>;
   partitionNames?: InputMaybe<Array<Scalars['String']['input']>>;
   partitionsByAssets?: InputMaybe<Array<InputMaybe<PartitionsByAssetSelector>>>;
   reexecutionSteps?: InputMaybe<Array<Scalars['String']['input']>>;
   runConfigData?: InputMaybe<Scalars['RunConfigData']['input']>;
   selector?: InputMaybe<PartitionSetSelector>;
-  skipUpstreamMaterialized?: InputMaybe<Scalars['Boolean']['input']>;
   tags?: InputMaybe<Array<ExecutionTag>>;
   title?: InputMaybe<Scalars['String']['input']>;
 };
@@ -6642,10 +6642,14 @@ export const buildAssetBackfillPreviewParams = (
   const relationshipsToOmit: Set<string> = new Set(_relationshipsToOmit);
   relationshipsToOmit.add('AssetBackfillPreviewParams');
   return {
+    allPartitions:
+      overrides && overrides.hasOwnProperty('allPartitions') ? overrides.allPartitions! : false,
     assetSelection:
       overrides && overrides.hasOwnProperty('assetSelection') ? overrides.assetSelection! : [],
-    includeUpstream:
-      overrides && overrides.hasOwnProperty('includeUpstream') ? overrides.includeUpstream! : false,
+    includeMissingUpstream:
+      overrides && overrides.hasOwnProperty('includeMissingUpstream')
+        ? overrides.includeMissingUpstream!
+        : true,
     partitionNames:
       overrides && overrides.hasOwnProperty('partitionNames') ? overrides.partitionNames! : [],
   };
@@ -11019,8 +11023,10 @@ export const buildLaunchBackfillParams = (
         : true,
     fromFailure:
       overrides && overrides.hasOwnProperty('fromFailure') ? overrides.fromFailure! : true,
-    includeUpstream:
-      overrides && overrides.hasOwnProperty('includeUpstream') ? overrides.includeUpstream! : false,
+    includeMissingUpstream:
+      overrides && overrides.hasOwnProperty('includeMissingUpstream')
+        ? overrides.includeMissingUpstream!
+        : true,
     partitionNames:
       overrides && overrides.hasOwnProperty('partitionNames') ? overrides.partitionNames! : [],
     partitionsByAssets:
@@ -11039,10 +11045,6 @@ export const buildLaunchBackfillParams = (
         : relationshipsToOmit.has('PartitionSetSelector')
           ? ({} as PartitionSetSelector)
           : buildPartitionSetSelector({}, relationshipsToOmit),
-    skipUpstreamMaterialized:
-      overrides && overrides.hasOwnProperty('skipUpstreamMaterialized')
-        ? overrides.skipUpstreamMaterialized!
-        : true,
     tags: overrides && overrides.hasOwnProperty('tags') ? overrides.tags! : [],
     title: overrides && overrides.hasOwnProperty('title') ? overrides.title! : 'stabilis',
   };

@@ -36,6 +36,7 @@ from dagster._serdes import whitelist_for_serdes
 from dagster._utils.error import SerializableErrorInfo
 
 if TYPE_CHECKING:
+    from dagster._core.asset_graph_view.asset_graph_view import AssetGraphView
     from dagster._core.instance import DagsterInstance
 
 CANCELABLE_RUNS_BATCH_SIZE = int(os.getenv("DAGSTER_BACKFILL_CANCEL_RUNS_BATCH_SIZE", "500"))
@@ -449,8 +450,7 @@ class PartitionBackfill(
         title: str | None,
         description: str | None,
         run_config: Mapping[str, Any] | None,
-        include_upstream: bool = False,
-        skip_upstream_materialized: bool = False,
+        upstream_graph_view: "AssetGraphView | None" = None,
     ) -> "PartitionBackfill":
         """If all the selected assets that have PartitionsDefinitions have the same partitioning, then
         the backfill will target the provided partition_names for all those assets.
@@ -460,22 +460,12 @@ class PartitionBackfill(
         the anchor asset, as well as all partitions of other selected assets that are downstream
         of those partitions of the anchor asset.
         """
-        from dagster._core.instance import DagsterInstance
-        from dagster._utils.caching_instance_queryer import CachingInstanceQueryer
-
-        instance = None
-        if isinstance(dynamic_partitions_store, DagsterInstance):
-            instance = dynamic_partitions_store
-        elif isinstance(dynamic_partitions_store, CachingInstanceQueryer):
-            instance = dynamic_partitions_store._instance
         asset_backfill_data = AssetBackfillData.from_asset_partitions(
             asset_graph=asset_graph,
             partition_names=partition_names,
             asset_selection=asset_selection,
             dynamic_partitions_store=dynamic_partitions_store,
-            include_upstream=include_upstream,
-            skip_upstream_materialized=skip_upstream_materialized,
-            instance=instance,
+            upstream_graph_view=upstream_graph_view,
             all_partitions=all_partitions,
             backfill_start_timestamp=backfill_timestamp,
         )
@@ -485,7 +475,9 @@ class PartitionBackfill(
             from_failure=False,
             tags=tags,
             backfill_timestamp=backfill_timestamp,
-            asset_selection=asset_selection,
+            asset_selection=sorted(asset_backfill_data.target_subset.asset_keys)
+            if upstream_graph_view
+            else asset_selection,
             serialized_asset_backfill_data=None,
             asset_backfill_data=asset_backfill_data,
             title=title,
@@ -505,25 +497,14 @@ class PartitionBackfill(
         title: str | None,
         description: str | None,
         run_config: Mapping[str, Any] | None,
-        include_upstream: bool = False,
-        skip_upstream_materialized: bool = False,
+        upstream_graph_view: "AssetGraphView | None" = None,
     ):
-        from dagster._core.instance import DagsterInstance
-        from dagster._utils.caching_instance_queryer import CachingInstanceQueryer
-
-        instance = None
-        if isinstance(dynamic_partitions_store, DagsterInstance):
-            instance = dynamic_partitions_store
-        elif isinstance(dynamic_partitions_store, CachingInstanceQueryer):
-            instance = dynamic_partitions_store._instance
         asset_backfill_data = AssetBackfillData.from_partitions_by_assets(
             asset_graph=asset_graph,
             dynamic_partitions_store=dynamic_partitions_store,
             backfill_start_timestamp=backfill_timestamp,
             partitions_by_assets=partitions_by_assets,
-            include_upstream=include_upstream,
-            skip_upstream_materialized=skip_upstream_materialized,
-            instance=instance,
+            upstream_graph_view=upstream_graph_view,
         )
         return cls(
             backfill_id=backfill_id,
@@ -533,7 +514,9 @@ class PartitionBackfill(
             backfill_timestamp=backfill_timestamp,
             serialized_asset_backfill_data=None,
             asset_backfill_data=asset_backfill_data,
-            asset_selection=[selector.asset_key for selector in partitions_by_assets],
+            asset_selection=sorted(asset_backfill_data.target_subset.asset_keys)
+            if upstream_graph_view
+            else [selector.asset_key for selector in partitions_by_assets],
             title=title,
             description=description,
             run_config=run_config,

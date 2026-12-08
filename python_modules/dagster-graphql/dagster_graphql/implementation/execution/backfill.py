@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Union
 
 import dagster._check as check
+from dagster._core.asset_graph_view.asset_graph_view import AssetGraphView, TemporalContext
 from dagster._core.definitions.selector import (
     JobSelector,
     PartitionsByAssetSelector,
@@ -10,7 +11,7 @@ from dagster._core.definitions.selector import (
 from dagster._core.definitions.utils import check_valid_title
 from dagster._core.errors import DagsterInvariantViolationError, DagsterUserCodeProcessError
 from dagster._core.events import AssetKey
-from dagster._core.execution.asset_backfill import create_asset_backfill_data_from_asset_partitions
+from dagster._core.execution.asset_backfill import AssetBackfillData
 from dagster._core.execution.backfill import (
     BULK_ACTION_TERMINAL_STATUSES,
     BulkActionStatus,
@@ -51,6 +52,20 @@ if TYPE_CHECKING:
     from dagster_graphql.schema.util import ResolveInfo
 
 
+def _upstream_graph_view(
+    graphene_info: "ResolveInfo", params: BackfillParams, timestamp: float
+) -> AssetGraphView | None:
+    if not params.get("includeMissingUpstream"):
+        return None
+    return AssetGraphView(
+        asset_graph=graphene_info.context.asset_graph,
+        instance=graphene_info.context.instance,
+        temporal_context=TemporalContext(
+            effective_dt=datetime_from_timestamp(timestamp), last_event_id=None
+        ),
+    )
+
+
 def get_asset_backfill_preview(
     graphene_info: "ResolveInfo", backfill_preview_params: AssetBackfillPreviewParams
 ) -> Sequence["GrapheneAssetPartitions"]:
@@ -66,14 +81,17 @@ def get_asset_backfill_preview(
         for asset_key in backfill_preview_params["assetSelection"]
     ]
     partition_names: list[str] = backfill_preview_params["partitionNames"]
-    include_upstream = bool(backfill_preview_params.get("includeUpstream", False))
-
-    asset_backfill_data = create_asset_backfill_data_from_asset_partitions(
-        asset_graph,
-        asset_selection,
-        partition_names,
-        graphene_info.context.instance,
-        include_upstream=include_upstream,
+    instance = graphene_info.context.instance
+    timestamp = get_current_timestamp()
+    all_partitions = bool(backfill_preview_params.get("allPartitions"))
+    asset_backfill_data = AssetBackfillData.from_asset_partitions(
+        asset_graph=asset_graph,
+        asset_selection=asset_selection,
+        partition_names=None if all_partitions else partition_names,
+        all_partitions=all_partitions,
+        backfill_start_timestamp=timestamp,
+        dynamic_partitions_store=instance,
+        upstream_graph_view=_upstream_graph_view(graphene_info, backfill_preview_params, timestamp),
     )
 
     asset_partitions = []
@@ -263,12 +281,20 @@ def create_and_launch_partition_backfill(
             partition_names=backfill_params.get("partitionNames"),
             dynamic_partitions_store=dynamic_partitions_store,
             all_partitions=backfill_params.get("allPartitions", False),
-            include_upstream=bool(backfill_params.get("includeUpstream", False)),
-            skip_upstream_materialized=bool(backfill_params.get("skipUpstreamMaterialized", False)),
+            upstream_graph_view=_upstream_graph_view(
+                graphene_info, backfill_params, backfill_timestamp
+            ),
             title=title,
             description=backfill_params.get("description"),
             run_config=run_config,
         )
+        if backfill_params.get("includeMissingUpstream"):
+            assert_permission_for_asset_graph(
+                graphene_info,
+                asset_graph,
+                check.not_none(backfill.asset_selection),
+                Permissions.LAUNCH_PARTITION_BACKFILL,
+            )
         assert_valid_asset_partition_backfill(
             graphene_info,
             backfill,
@@ -302,12 +328,20 @@ def create_and_launch_partition_backfill(
             tags=tags,
             dynamic_partitions_store=dynamic_partitions_store,
             partitions_by_assets=partitions_by_assets,
-            include_upstream=bool(backfill_params.get("includeUpstream", False)),
-            skip_upstream_materialized=bool(backfill_params.get("skipUpstreamMaterialized", False)),
+            upstream_graph_view=_upstream_graph_view(
+                graphene_info, backfill_params, backfill_timestamp
+            ),
             title=title,
             description=backfill_params.get("description"),
             run_config=run_config,
         )
+        if backfill_params.get("includeMissingUpstream"):
+            assert_permission_for_asset_graph(
+                graphene_info,
+                asset_graph,
+                check.not_none(backfill.asset_selection),
+                Permissions.LAUNCH_PARTITION_BACKFILL,
+            )
         assert_valid_asset_partition_backfill(
             graphene_info,
             backfill,
