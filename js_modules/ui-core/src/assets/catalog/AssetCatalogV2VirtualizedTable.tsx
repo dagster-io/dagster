@@ -1,5 +1,6 @@
 import {
   Box,
+  Button,
   Colors,
   Container,
   HorizontalControls,
@@ -60,6 +61,8 @@ export type AssetCatalogV2VirtualizedTableProps<
   onToggleGroup: (group: T) => (checked: boolean) => void;
   sortBy?: SortBy;
   connectionLocationNames?: Set<string>;
+  hasMore?: boolean;
+  loadMore?: () => Promise<void>;
 };
 
 const AssetCatalogV2VirtualizedTableImpl = <
@@ -76,6 +79,8 @@ const AssetCatalogV2VirtualizedTableImpl = <
   onToggleGroup,
   sortBy,
   connectionLocationNames,
+  hasMore,
+  loadMore,
 }: AssetCatalogV2VirtualizedTableProps<T, TAsset>) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -126,11 +131,20 @@ const AssetCatalogV2VirtualizedTableImpl = <
     overscan: 5,
   });
 
-  const totalHeight = rowVirtualizer.getTotalSize();
+  const rowsHeight = rowVirtualizer.getTotalSize();
+  const totalHeight = rowsHeight + (hasMore ? 52 : 0);
   const items = rowVirtualizer.getVirtualItems();
 
   return (
-    <Container ref={containerRef}>
+    <Container
+      ref={containerRef}
+      onScroll={(event) => {
+        const element = event.currentTarget;
+        if (hasMore && loadMore && element.scrollTop + element.clientHeight >= rowsHeight - 220) {
+          loadMore();
+        }
+      }}
+    >
       <Inner totalHeight={totalHeight}>
         <div
           style={{
@@ -205,6 +219,11 @@ const AssetCatalogV2VirtualizedTableImpl = <
             );
           })}
         </div>
+        {hasMore ? (
+          <Box style={{position: 'absolute', top: rowsHeight, left: 0}} padding={{horizontal: 20}}>
+            <Button onClick={() => loadMore?.()}>Load more assets</Button>
+          </Box>
+        ) : null}
       </Inner>
     </Container>
   );

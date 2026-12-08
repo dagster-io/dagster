@@ -74,6 +74,10 @@ export const AssetCatalogTableV2 = React.memo(() => {
     favorites,
     favoritesLoading,
     error,
+    paginationError,
+    hasMore,
+    loadMore,
+    loadAll,
     connectionLocationNames,
     hideConnectionAssets,
     setHideConnectionAssets,
@@ -101,7 +105,13 @@ export const AssetCatalogTableV2 = React.memo(() => {
       [errorState],
     ),
   });
-  const loading = selectionLoading && !filtered.length;
+  const selectionNeedsFullCatalog = hasMore && (!!assetSelection.trim() || !!favorites);
+
+  useEffect(() => {
+    if (selectionNeedsFullCatalog && !paginationError) {
+      loadAll();
+    }
+  }, [selectionNeedsFullCatalog, paginationError, loadAll]);
 
   const [selectedTab, setSelectedTab] = useQueryPersistedState<string>({
     queryKey: 'selectedTab',
@@ -110,6 +120,16 @@ export const AssetCatalogTableV2 = React.memo(() => {
       qs.selectedTab && typeof qs.selectedTab === 'string' ? qs.selectedTab : 'assets',
     encode: (b) => ({selectedTab: b || 'assets'}),
   });
+  const loading =
+    selectionNeedsFullCatalog ||
+    (hasMore && isNonTableTab(selectedTab)) ||
+    (selectionLoading && !filtered.length);
+
+  useEffect(() => {
+    if (hasMore && isNonTableTab(selectedTab) && !paginationError) {
+      loadAll();
+    }
+  }, [hasMore, selectedTab, paginationError, loadAll]);
 
   // Health data only feeds the table.
   const tableHidden = isNonTableTab(selectedTab);
@@ -207,6 +227,31 @@ export const AssetCatalogTableV2 = React.memo(() => {
       return <PythonErrorInfo error={error} />;
     }
 
+    if (paginationError) {
+      return (
+        <Box padding={{vertical: 64}}>
+          <NonIdealState
+            icon="warning"
+            title="Could not load asset records"
+            description={paginationError.message}
+            action={
+              <Button
+                onClick={() => {
+                  if (assetSelection.trim() || favorites || isNonTableTab(selectedTab)) {
+                    loadAll();
+                  } else {
+                    loadMore();
+                  }
+                }}
+              >
+                Retry
+              </Button>
+            }
+          />
+        </Box>
+      );
+    }
+
     if (!assets?.length && !loading) {
       return (
         <Box padding={{vertical: 64}}>
@@ -249,6 +294,8 @@ export const AssetCatalogTableV2 = React.memo(() => {
           hideConnectionAssets={hideConnectionAssets}
           setHideConnectionAssets={setHideConnectionAssets}
           connectionLocationNames={connectionLocationNames}
+          hasMore={hasMore}
+          loadMore={loadMore}
         />
       );
     }
@@ -333,6 +380,8 @@ type TableProps<T extends string, TAsset extends {key: {path: string[]}}> = {
   hideConnectionAssets: boolean;
   setHideConnectionAssets: (value: boolean) => void;
   connectionLocationNames: Set<string>;
+  hasMore: boolean;
+  loadMore: () => Promise<void>;
 };
 
 const Table = React.memo(
@@ -358,6 +407,8 @@ const Table = React.memo(
     hideConnectionAssets,
     setHideConnectionAssets,
     connectionLocationNames,
+    hasMore,
+    loadMore,
   }: TableProps<T, TAsset>) => {
     const splitContainerRef = useRef<SplitPanelContainerHandle>(null);
 
@@ -401,7 +452,8 @@ const Table = React.memo(
                 <Skeleton $width={200} $height={21} />
               ) : (
                 <>
-                  {numberFormatter.format(assets?.length ?? 0)} asset
+                  {numberFormatter.format(assets?.length ?? 0)}
+                  {hasMore ? '+' : ''} asset
                   {ifPlural(assets?.length ?? 0, '', 's')}
                 </>
               )}
@@ -515,6 +567,8 @@ const Table = React.memo(
             id={`asset-catalog-table-${groupBy}`}
             sortBy={sortBy}
             connectionLocationNames={connectionLocationNames}
+            hasMore={hasMore}
+            loadMore={loadMore}
           />
         </div>
       </Box>
