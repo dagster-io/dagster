@@ -1,5 +1,6 @@
 from abc import abstractmethod
 from collections.abc import Iterable, Sequence
+from datetime import timezone
 from typing import TYPE_CHECKING, Any, Generic, TypeAlias, TypeVar, cast
 
 import pyarrow as pa
@@ -210,7 +211,7 @@ def partition_dimensions_to_dnf(
                 "Currently only column names are supported as partition expressions",
             )
         if isinstance(field.type, PrimitiveType):
-            if field.type.type in ["timestamp", "date"]:
+            if field.type.type in ["timestamp", "timestamp_ntz", "date"]:
                 filter_ = _time_window_partition_dnf(
                     partition_dimension, field.type.type, str_values
                 )
@@ -241,9 +242,18 @@ def _time_window_partition_dnf(
 ) -> FilterLiteralType:
     partition = cast("TimeWindow", table_partition.partitions)
     start_dt, _ = partition
-    start_dt = start_dt.replace(tzinfo=None)
+    if data_type == "timestamp":
+        # Delta `timestamp` values are instants, and Arrow reads them back as UTC timestamps.
+        start_dt = (
+            start_dt.astimezone(timezone.utc)
+            if start_dt.tzinfo is not None
+            else start_dt.replace(tzinfo=timezone.utc)
+        )
+    else:
+        # `timestamp_ntz` and `date` values are wall-clock values without a time zone.
+        start_dt = start_dt.replace(tzinfo=None)
     if str_values:
-        if data_type == "timestamp":
+        if data_type in ("timestamp", "timestamp_ntz"):
             start_dt = start_dt.strftime(DELTA_DATETIME_FORMAT)
         elif data_type == "date":
             start_dt = start_dt.strftime(DELTA_DATE_FORMAT)
@@ -325,9 +335,12 @@ def _build_partition_predicate(partition_dimensions, table_schema) -> str | None
     """Build partition predicate string from dimensions."""
     predicate_conditions = []
     for partition_dim in partition_dimensions:
+        # String values are formatted for the column type, so a timestamp column keeps the
+        # time of day of the partition start.
         partition_condition = partition_dimensions_to_dnf(
             partition_dimensions=[partition_dim],
             table_schema=table_schema,
+            str_values=True,
         )
         if partition_condition:
             # Extract tuple from list if needed
