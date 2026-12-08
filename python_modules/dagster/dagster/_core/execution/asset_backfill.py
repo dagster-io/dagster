@@ -165,8 +165,6 @@ def _include_missing_upstream(
                 )
             )
         for parent in node.parent_keys:
-            if not view.asset_graph.get(parent).is_materializable:
-                continue
             required, nonexistent = view.compute_parent_subset_and_required_but_nonexistent_subset(
                 parent, delta
             )
@@ -175,6 +173,8 @@ def _include_missing_upstream(
                     f"{delta.key.to_user_string()} depends on non-existent partitions in "
                     f"{parent.to_user_string()}: {sorted(nonexistent.expensively_compute_partition_keys())}"
                 )
+            if not view.asset_graph.get(parent).is_materializable:
+                continue
             materialized = check.not_none(
                 view.get_subset_from_serializable_subset(
                     queryer.get_materialized_asset_subset(asset_key=parent)

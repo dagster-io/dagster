@@ -66,6 +66,27 @@ def _upstream_graph_view(
     )
 
 
+def _validate_upstream_expansion(
+    graphene_info: "ResolveInfo", backfill: PartitionBackfill, selected_assets: Sequence[AssetKey]
+) -> None:
+    graph = graphene_info.context.asset_graph
+    targets = check.not_none(backfill.asset_selection)
+    assert_permission_for_asset_graph(
+        graphene_info, graph, targets, Permissions.LAUNCH_PARTITION_BACKFILL
+    )
+    if backfill.run_config:
+        selected_locations = {
+            graph.get_repository_handle(key).location_name for key in selected_assets
+        }
+        target_locations = {graph.get_repository_handle(key).location_name for key in targets}
+        if added_locations := target_locations - selected_locations:
+            raise DagsterInvariantViolationError(
+                "Including missing upstream dependencies would apply the same run config to "
+                f"additional code locations: {', '.join(sorted(added_locations))}. "
+                "Clear the run config or backfill those upstream assets separately."
+            )
+
+
 def get_asset_backfill_preview(
     graphene_info: "ResolveInfo", backfill_preview_params: AssetBackfillPreviewParams
 ) -> Sequence["GrapheneAssetPartitions"]:
@@ -291,12 +312,7 @@ def create_and_launch_partition_backfill(
             run_config=run_config,
         )
         if backfill_params.get("includeMissingUpstream"):
-            assert_permission_for_asset_graph(
-                graphene_info,
-                asset_graph,
-                check.not_none(backfill.asset_selection),
-                Permissions.LAUNCH_PARTITION_BACKFILL,
-            )
+            _validate_upstream_expansion(graphene_info, backfill, asset_selection)
         assert_valid_asset_partition_backfill(
             graphene_info,
             backfill,
@@ -338,12 +354,7 @@ def create_and_launch_partition_backfill(
             run_config=run_config,
         )
         if backfill_params.get("includeMissingUpstream"):
-            assert_permission_for_asset_graph(
-                graphene_info,
-                asset_graph,
-                check.not_none(backfill.asset_selection),
-                Permissions.LAUNCH_PARTITION_BACKFILL,
-            )
+            _validate_upstream_expansion(graphene_info, backfill, selected_assets)
         assert_valid_asset_partition_backfill(
             graphene_info,
             backfill,

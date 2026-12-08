@@ -7,8 +7,10 @@ from dagster import (
     AssetKey,
     AssetMaterialization,
     AssetOut,
+    AssetSpec,
     DagsterInvariantViolationError,
     Definitions,
+    Field,
     MonthlyPartitionsDefinition,
     TimeWindowPartitionMapping,
     asset,
@@ -37,6 +39,7 @@ from dagster_graphql.test.utils import (
     define_out_of_process_context,
     execute_dagster_graphql,
     main_repo_location_name,
+    temp_workspace_file,
 )
 
 ensure_dagster_tests_import()
@@ -1858,3 +1861,120 @@ def test_missing_upstream_preview_reports_unschedulable_parent():
             "non-existent partitions in parent" in result.data["launchPartitionBackfill"]["message"]
         )
         assert not instance.get_backfills()
+
+
+def external_parent_defs():
+    external = AssetSpec("feed", partitions_def=StaticPartitionsDefinition(["a"]))
+
+    @asset(partitions_def=StaticPartitionsDefinition(["a", "b"]), deps=[external])
+    def report(): ...
+
+    return Definitions(assets=[external, report])
+
+
+def test_missing_upstream_external_parent():
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(__file__, "external_parent_defs", instance) as context,
+    ):
+        params = {
+            "assetSelection": [{"path": ["report"]}],
+            "partitionNames": ["b"],
+            "includeMissingUpstream": True,
+        }
+        with pytest.raises(
+            DagsterInvariantViolationError, match=r"non-existent partitions in feed.*'b'"
+        ):
+            execute_dagster_graphql(
+                context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": params}
+            )
+        result = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+        )
+        assert (
+            "non-existent partitions in feed" in result.data["launchPartitionBackfill"]["message"]
+        )
+        assert not instance.get_backfills()
+
+        params["partitionNames"] = ["a"]
+        preview = execute_dagster_graphql(
+            context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": params}
+        )
+        assert [row["assetKey"] for row in preview.data["assetBackfillPreview"]] == [
+            {"path": ["report"]}
+        ]
+        launched = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+        )
+        backfill = instance.get_backfill(launched.data["launchPartitionBackfill"]["backfillId"])
+        assert backfill is not None
+        assert backfill.asset_selection == [AssetKey("report")]
+
+
+def feed_defs():
+    @asset(partitions_def=StaticPartitionsDefinition(["a"]))
+    def prices(): ...
+
+    return Definitions(assets=[prices])
+
+
+def portfolio_defs():
+    @asset(
+        partitions_def=StaticPartitionsDefinition(["a"]),
+        deps=["prices"],
+        config_schema={"desk": Field(str, default_value="default")},
+    )
+    def portfolio(): ...
+
+    return Definitions(assets=[portfolio])
+
+
+@pytest.mark.parametrize("per_asset", [False, True])
+def test_missing_upstream_config_cross_location(per_asset):
+    key = {"path": ["portfolio"]}
+    selection = (
+        {
+            "partitionsByAssets": [
+                {"assetKey": key, "partitions": {"range": {"start": "a", "end": "a"}}}
+            ]
+        }
+        if per_asset
+        else {"assetSelection": [key], "partitionNames": ["a"]}
+    )
+    config = {"ops": {"portfolio": {"config": {"desk": "ny"}}}}
+    params = {**selection, "includeMissingUpstream": True}
+    with (
+        instance_for_test() as instance,
+        temp_workspace_file(
+            [
+                ("feed", __file__, "feed_defs"),
+                ("strategy", __file__, "portfolio_defs"),
+            ]
+        ) as workspace,
+        define_out_of_process_context(workspace, None, instance) as context,
+    ):
+
+        def launch(run_config):
+            return execute_dagster_graphql(
+                context,
+                LAUNCH_PARTITION_BACKFILL_MUTATION,
+                variables={"backfillParams": {**params, "runConfigData": run_config}},
+            ).data["launchPartitionBackfill"]
+
+        rejected = launch(config)
+        assert "additional code locations: feed" in rejected["message"]
+        assert not instance.get_backfills()
+        expanded = launch({})
+        expanded_backfill = instance.get_backfill(expanded["backfillId"])
+        assert expanded_backfill and expanded_backfill.asset_selection
+        assert set(expanded_backfill.asset_selection) == {
+            AssetKey("prices"),
+            AssetKey("portfolio"),
+        }
+
+        instance.report_runless_asset_event(AssetMaterialization(AssetKey("prices"), partition="a"))
+        configured = launch(config)
+        backfill = instance.get_backfill(configured["backfillId"])
+        assert backfill is not None
+        assert backfill.asset_selection == [AssetKey("portfolio")]
+        assert backfill.run_config == config
