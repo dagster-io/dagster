@@ -935,6 +935,10 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
         """
         return self._picks_up_suspended_attempt
 
+    def was_output_produced_before_suspending(self, output_name: str) -> bool:
+        """Whether an earlier attempt of this step produced the output before it suspended."""
+        return output_name in self._previously_produced_output_names
+
     def is_output_expected_from_this_attempt(self, output_name: str) -> bool:
         """False when the step is suspending, so the output comes from a later attempt, or an
         earlier attempt already produced the output before suspending.

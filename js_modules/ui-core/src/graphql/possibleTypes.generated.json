@@ -16,7 +16,8 @@
     "ObservationEvent",
     "TypeCheck",
     "FailedToMaterializeEvent",
-    "HealthChangedEvent"
+    "HealthChangedEvent",
+    "ExternalRunLaunchedEvent"
   ],
   "MarkerEvent": [
     "EngineEvent",
@@ -78,6 +79,8 @@
     "RunSuspendedEvent",
     "RunResumedEvent",
     "LogsCapturedEvent",
+    "ExternalRunLaunchedEvent",
+    "ExternalRunResultFetchedEvent",
     "AlertStartEvent",
     "AlertSuccessEvent",
     "AlertFailureEvent",
@@ -129,6 +132,8 @@
     "ObservationEvent",
     "FailedToMaterializeEvent",
     "HealthChangedEvent",
+    "ExternalRunLaunchedEvent",
+    "ExternalRunResultFetchedEvent",
     "AssetCheckEvaluationPlannedEvent",
     "AssetCheckEvaluationEvent"
   ],
@@ -243,6 +248,8 @@
     "StepExpectationResultEvent",
     "MaterializationEvent",
     "ObservationEvent",
+    "ExternalRunLaunchedEvent",
+    "ExternalRunResultFetchedEvent",
     "FailedToMaterializeEvent",
     "EngineEvent",
     "HookCompletedEvent",

@@ -45,6 +45,8 @@ enum DagsterEventType {
   STEP_RESTARTED
   STEP_SUSPENDED
   STEP_RESUMED
+  EXTERNAL_RUN_LAUNCHED
+  EXTERNAL_RUN_RESULT_FETCHED
   ASSET_MATERIALIZATION
   ASSET_MATERIALIZATION_PLANNED
   ASSET_FAILED_TO_MATERIALIZE
@@ -1567,6 +1569,8 @@ union DagsterRunEvent =
   | StepExpectationResultEvent
   | MaterializationEvent
   | ObservationEvent
+  | ExternalRunLaunchedEvent
+  | ExternalRunResultFetchedEvent
   | FailedToMaterializeEvent
   | EngineEvent
   | HookCompletedEvent
@@ -1640,6 +1644,38 @@ type LogsCapturedEvent implements MessageEvent {
 type LogRetrievalShellCommand {
   stdout: String
   stderr: String
+}
+
+type ExternalRunLaunchedEvent implements MessageEvent & StepEvent & DisplayableEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  label: String
+  description: String
+  metadataEntries: [MetadataEntry!]!
+  assetKeys: [AssetKey!]!
+  handle: ExternalRunHandle!
+}
+
+type ExternalRunHandle {
+  engine: String!
+  externalId: String!
+  url: String
+}
+
+type ExternalRunResultFetchedEvent implements MessageEvent & StepEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  handle: ExternalRunHandle!
 }
 
 type AlertStartEvent implements MessageEvent & RunEvent {

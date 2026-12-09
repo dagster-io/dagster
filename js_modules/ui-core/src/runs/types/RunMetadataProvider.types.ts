@@ -183,6 +183,20 @@ export type RunMetadataProviderMessageFragment_ExecutionStepUpForRetryEvent = {
   stepKey: string | null;
 };
 
+export type RunMetadataProviderMessageFragment_ExternalRunLaunchedEvent = {
+  __typename: 'ExternalRunLaunchedEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+};
+
+export type RunMetadataProviderMessageFragment_ExternalRunResultFetchedEvent = {
+  __typename: 'ExternalRunResultFetchedEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+};
+
 export type RunMetadataProviderMessageFragment_FailedToMaterializeEvent = {
   __typename: 'FailedToMaterializeEvent';
   message: string;
@@ -574,6 +588,8 @@ export type RunMetadataProviderMessageFragment =
   | RunMetadataProviderMessageFragment_ExecutionStepSuccessEvent
   | RunMetadataProviderMessageFragment_ExecutionStepSuspendedEvent
   | RunMetadataProviderMessageFragment_ExecutionStepUpForRetryEvent
+  | RunMetadataProviderMessageFragment_ExternalRunLaunchedEvent
+  | RunMetadataProviderMessageFragment_ExternalRunResultFetchedEvent
   | RunMetadataProviderMessageFragment_FailedToMaterializeEvent
   | RunMetadataProviderMessageFragment_HandledOutputEvent
   | RunMetadataProviderMessageFragment_HealthChangedEvent

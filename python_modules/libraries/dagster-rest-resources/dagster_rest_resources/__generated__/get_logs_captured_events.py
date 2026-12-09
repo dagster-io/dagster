@@ -55,6 +55,8 @@ class GetLogsCapturedEventsLogsForRunEventConnection(BaseModel):
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsStepExpectationResultEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsMaterializationEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsObservationEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsEngineEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsHookCompletedEvent",
@@ -248,6 +250,18 @@ class GetLogsCapturedEventsLogsForRunEventConnectionEventsMaterializationEvent(
 
 class GetLogsCapturedEventsLogsForRunEventConnectionEventsObservationEvent(BaseModel):
     typename__: Literal["ObservationEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent(
+    BaseModel
+):
+    typename__: Literal["ExternalRunLaunchedEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent(
+    BaseModel
+):
+    typename__: Literal["ExternalRunResultFetchedEvent"] = Field(alias="__typename")
 
 
 class GetLogsCapturedEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent(

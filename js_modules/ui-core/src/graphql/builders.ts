@@ -1282,6 +1282,8 @@ type DagsterRunEvent =
   | ExecutionStepSuccessEvent
   | ExecutionStepSuspendedEvent
   | ExecutionStepUpForRetryEvent
+  | ExternalRunLaunchedEvent
+  | ExternalRunResultFetchedEvent
   | FailedToMaterializeEvent
   | HandledOutputEvent
   | HealthChangedEvent
@@ -1932,6 +1934,65 @@ type ExpectationResult = DisplayableEvent & {
   >;
   success: Scalars['Boolean']['output'];
 };
+
+type ExternalRunHandle = {
+  __typename: 'ExternalRunHandle';
+  engine: Scalars['String']['output'];
+  externalId: Scalars['String']['output'];
+  url: Maybe<Scalars['String']['output']>;
+};
+
+type ExternalRunLaunchedEvent = DisplayableEvent &
+  MessageEvent &
+  StepEvent & {
+    __typename: 'ExternalRunLaunchedEvent';
+    assetKeys: Array<AssetKey>;
+    description: Maybe<Scalars['String']['output']>;
+    eventType: Maybe<DagsterEventType>;
+    handle: ExternalRunHandle;
+    label: Maybe<Scalars['String']['output']>;
+    level: LogLevel;
+    message: Scalars['String']['output'];
+    metadataEntries: Array<
+      | AssetMetadataEntry
+      | BoolMetadataEntry
+      | CodeReferencesMetadataEntry
+      | FloatMetadataEntry
+      | IntMetadataEntry
+      | JobMetadataEntry
+      | JsonMetadataEntry
+      | MarkdownMetadataEntry
+      | NotebookMetadataEntry
+      | NullMetadataEntry
+      | PathMetadataEntry
+      | PipelineRunMetadataEntry
+      | PoolMetadataEntry
+      | PythonArtifactMetadataEntry
+      | TableColumnLineageMetadataEntry
+      | TableMetadataEntry
+      | TableSchemaMetadataEntry
+      | TextMetadataEntry
+      | TimestampMetadataEntry
+      | UrlMetadataEntry
+    >;
+    runId: Scalars['String']['output'];
+    solidHandleID: Maybe<Scalars['String']['output']>;
+    stepKey: Maybe<Scalars['String']['output']>;
+    timestamp: Scalars['String']['output'];
+  };
+
+type ExternalRunResultFetchedEvent = MessageEvent &
+  StepEvent & {
+    __typename: 'ExternalRunResultFetchedEvent';
+    eventType: Maybe<DagsterEventType>;
+    handle: ExternalRunHandle;
+    level: LogLevel;
+    message: Scalars['String']['output'];
+    runId: Scalars['String']['output'];
+    solidHandleID: Maybe<Scalars['String']['output']>;
+    stepKey: Maybe<Scalars['String']['output']>;
+    timestamp: Scalars['String']['output'];
+  };
 
 type FailedToMaterializeEvent = DisplayableEvent &
   MessageEvent &
@@ -9939,6 +10000,84 @@ export const buildExpectationResult = (
     metadataEntries:
       overrides && overrides.hasOwnProperty('metadataEntries') ? overrides.metadataEntries! : [],
     success: overrides && overrides.hasOwnProperty('success') ? overrides.success! : false,
+  };
+};
+
+export const buildExternalRunHandle = (
+  overrides?: Partial<ExternalRunHandle>,
+  _relationshipsToOmit: Set<string> = new Set(),
+): {__typename: 'ExternalRunHandle'} & ExternalRunHandle => {
+  const relationshipsToOmit: Set<string> = new Set(_relationshipsToOmit);
+  relationshipsToOmit.add('ExternalRunHandle');
+  return {
+    __typename: 'ExternalRunHandle',
+    engine: overrides && overrides.hasOwnProperty('engine') ? overrides.engine! : 'reiciendis',
+    externalId:
+      overrides && overrides.hasOwnProperty('externalId') ? overrides.externalId! : 'omnis',
+    url: overrides && overrides.hasOwnProperty('url') ? overrides.url! : 'cohaero',
+  };
+};
+
+export const buildExternalRunLaunchedEvent = (
+  overrides?: Partial<ExternalRunLaunchedEvent>,
+  _relationshipsToOmit: Set<string> = new Set(),
+): {__typename: 'ExternalRunLaunchedEvent'} & ExternalRunLaunchedEvent => {
+  const relationshipsToOmit: Set<string> = new Set(_relationshipsToOmit);
+  relationshipsToOmit.add('ExternalRunLaunchedEvent');
+  return {
+    __typename: 'ExternalRunLaunchedEvent',
+    assetKeys: overrides && overrides.hasOwnProperty('assetKeys') ? overrides.assetKeys! : [],
+    description:
+      overrides && overrides.hasOwnProperty('description') ? overrides.description! : 'copia',
+    eventType:
+      overrides && overrides.hasOwnProperty('eventType')
+        ? overrides.eventType!
+        : DagsterEventType.ALERT_FAILURE,
+    handle:
+      overrides && overrides.hasOwnProperty('handle')
+        ? overrides.handle!
+        : relationshipsToOmit.has('ExternalRunHandle')
+          ? ({} as ExternalRunHandle)
+          : buildExternalRunHandle({}, relationshipsToOmit),
+    label: overrides && overrides.hasOwnProperty('label') ? overrides.label! : 'totus',
+    level: overrides && overrides.hasOwnProperty('level') ? overrides.level! : LogLevel.CRITICAL,
+    message: overrides && overrides.hasOwnProperty('message') ? overrides.message! : 'combibo',
+    metadataEntries:
+      overrides && overrides.hasOwnProperty('metadataEntries') ? overrides.metadataEntries! : [],
+    runId: overrides && overrides.hasOwnProperty('runId') ? overrides.runId! : 'stipes',
+    solidHandleID:
+      overrides && overrides.hasOwnProperty('solidHandleID') ? overrides.solidHandleID! : 'arca',
+    stepKey: overrides && overrides.hasOwnProperty('stepKey') ? overrides.stepKey! : 'angustus',
+    timestamp:
+      overrides && overrides.hasOwnProperty('timestamp') ? overrides.timestamp! : 'velociter',
+  };
+};
+
+export const buildExternalRunResultFetchedEvent = (
+  overrides?: Partial<ExternalRunResultFetchedEvent>,
+  _relationshipsToOmit: Set<string> = new Set(),
+): {__typename: 'ExternalRunResultFetchedEvent'} & ExternalRunResultFetchedEvent => {
+  const relationshipsToOmit: Set<string> = new Set(_relationshipsToOmit);
+  relationshipsToOmit.add('ExternalRunResultFetchedEvent');
+  return {
+    __typename: 'ExternalRunResultFetchedEvent',
+    eventType:
+      overrides && overrides.hasOwnProperty('eventType')
+        ? overrides.eventType!
+        : DagsterEventType.ALERT_FAILURE,
+    handle:
+      overrides && overrides.hasOwnProperty('handle')
+        ? overrides.handle!
+        : relationshipsToOmit.has('ExternalRunHandle')
+          ? ({} as ExternalRunHandle)
+          : buildExternalRunHandle({}, relationshipsToOmit),
+    level: overrides && overrides.hasOwnProperty('level') ? overrides.level! : LogLevel.CRITICAL,
+    message: overrides && overrides.hasOwnProperty('message') ? overrides.message! : 'traho',
+    runId: overrides && overrides.hasOwnProperty('runId') ? overrides.runId! : 'vergo',
+    solidHandleID:
+      overrides && overrides.hasOwnProperty('solidHandleID') ? overrides.solidHandleID! : 'vallum',
+    stepKey: overrides && overrides.hasOwnProperty('stepKey') ? overrides.stepKey! : 'tenuis',
+    timestamp: overrides && overrides.hasOwnProperty('timestamp') ? overrides.timestamp! : 'qui',
   };
 };
 

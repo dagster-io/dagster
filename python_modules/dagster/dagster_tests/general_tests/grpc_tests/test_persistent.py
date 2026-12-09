@@ -25,6 +25,8 @@ from dagster._grpc.server import ExecuteExternalJobArgs, open_server_process, wa
 from dagster._grpc.types import (
     JobSubsetSnapshotArgs,
     ListRepositoriesResponse,
+    PollExternalRunsArgs,
+    PollExternalRunsResult,
     SensorExecutionArgs,
     StartRunResult,
 )
@@ -926,6 +928,37 @@ def test_sensor_timeout(entrypoint):
                     last_sensor_start_time=None,
                 ),
             )
+    finally:
+        process.terminate()
+        process.wait()
+
+
+@pytest.mark.parametrize("entrypoint", entrypoints())
+def test_poll_external_runs_reaches_the_code_server(entrypoint):
+    # `dagster code-server start` serves through a proxy, which must pass the call on.
+    port = find_free_port()
+    python_file = dg.file_relative_path(__file__, "grpc_repo.py")
+    subprocess_args = entrypoint + ["--port", str(port), "--python-file", python_file]
+    process = subprocess.Popen(subprocess_args)
+
+    try:
+        wait_for_grpc_server(
+            process, DagsterGrpcClient(port=port, host="localhost"), subprocess_args
+        )
+        with dg.instance_for_test() as instance:
+            args = PollExternalRunsArgs(
+                repository_origin=RemoteRepositoryOrigin(
+                    code_location_origin=GrpcServerCodeLocationOrigin(port=port, host="localhost"),
+                    repository_name="bar_repo",
+                ),
+                instance_ref=instance.get_ref(),
+                items=[],
+            )
+            result = dg.deserialize_value(
+                DagsterGrpcClient(port=port).poll_external_runs(args), PollExternalRunsResult
+            )
+        assert result.error is None
+        assert result.results == []
     finally:
         process.terminate()
         process.wait()

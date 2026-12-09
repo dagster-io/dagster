@@ -45,6 +45,8 @@ export type AssetLiveRunLogsSubscription = {
           | {__typename: 'ExecutionStepSuccessEvent'}
           | {__typename: 'ExecutionStepSuspendedEvent'}
           | {__typename: 'ExecutionStepUpForRetryEvent'}
+          | {__typename: 'ExternalRunLaunchedEvent'}
+          | {__typename: 'ExternalRunResultFetchedEvent'}
           | {
               __typename: 'FailedToMaterializeEvent';
               assetKey: {__typename: 'AssetKey'; path: Array<string>} | null;

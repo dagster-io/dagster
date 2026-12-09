@@ -252,6 +252,8 @@ def from_dagster_event_record(event_record: EventLogEntry, pipeline_name: str) -
         GrapheneExecutionStepSuspendedEvent,
         GrapheneExecutionStepUpForRetryEvent,
         GrapheneExpectationResult,
+        GrapheneExternalRunLaunchedEvent,
+        GrapheneExternalRunResultFetchedEvent,
         GrapheneFailedToMaterializeEvent,
         GrapheneHandledOutputEvent,
         GrapheneHealthChangedEvent,
@@ -329,6 +331,10 @@ def from_dagster_event_record(event_record: EventLogEntry, pipeline_name: str) -
         return GrapheneObservationEvent(
             event=event_record,
         )
+    elif dagster_event.event_type == DagsterEventType.EXTERNAL_RUN_LAUNCHED:
+        return GrapheneExternalRunLaunchedEvent(event=event_record)
+    elif dagster_event.event_type == DagsterEventType.EXTERNAL_RUN_RESULT_FETCHED:
+        return GrapheneExternalRunResultFetchedEvent(event=event_record)
     elif dagster_event.event_type == DagsterEventType.ASSET_FAILED_TO_MATERIALIZE:
         return GrapheneFailedToMaterializeEvent(event=event_record)
     elif dagster_event.event_type == DagsterEventType.ASSET_HEALTH_CHANGED:

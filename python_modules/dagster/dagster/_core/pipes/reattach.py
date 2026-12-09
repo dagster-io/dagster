@@ -1,14 +1,13 @@
 import logging
-import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from dagster._core.definitions.launch_handle import ExternalRunLaunchHandle, new_launch_handle
 from dagster._core.definitions.metadata import MetadataValue, TextMetadataValue
 from dagster._core.events import DagsterEventType, EngineEventData
+from dagster._core.execution.retries import runs_continued_from_failure
 from dagster._core.storage.dagster_run import DagsterRun
-from dagster._core.storage.tags import ASSET_RESUME_RETRY_TAG, RESUME_RETRY_TAG
-from dagster._record import record
-from dagster._serdes import deserialize_value, serialize_value, whitelist_for_serdes
+from dagster._serdes import deserialize_value, serialize_value
 
 if TYPE_CHECKING:
     from dagster._core.execution.context.asset_execution_context import AssetExecutionContext
@@ -19,28 +18,6 @@ _logger = logging.getLogger(__name__)
 
 PIPES_LAUNCH_HANDLE_METADATA_KEY = "dagster_pipes/launch_handle"
 EXTERNAL_RUN_URL_METADATA_KEY = "external run url"
-
-# Guard against pathological parent_run_id chains.
-_MAX_ANCESTRY_DEPTH = 64
-
-
-@whitelist_for_serdes
-@record
-class ExternalRunLaunchHandle:
-    """Durable record of an external run launched by a step.
-
-    Written to the event log at launch so that a later execution of the same step (step
-    retry, resumed run worker, or run-level retry) can find the in-flight external run
-    and reattach to it instead of launching a duplicate.
-    """
-
-    engine_name: str
-    external_run_id: str
-    step_key: str
-    retry_number: int
-    launched_at: float
-    external_run_url: str | None = None
-    extras: Mapping[str, Any] = {}
 
 
 def record_external_launch(
@@ -55,15 +32,12 @@ def record_external_launch(
 
     Call immediately after starting the external run, before polling it.
     """
-    step_key = context.get_step_execution_context().step.key
-    handle = ExternalRunLaunchHandle(
+    handle = new_launch_handle(
+        context,
         engine_name=engine_name,
         external_run_id=external_run_id,
-        step_key=step_key,
-        retry_number=context.retry_number,
-        launched_at=time.time(),
         external_run_url=external_run_url,
-        extras=dict(extras) if extras else {},
+        extras=extras,
     )
     _report_handle_event(
         context, handle, f"[pipes] Launched external run {external_run_id} via {engine_name}."
@@ -147,23 +121,11 @@ def find_latest_launch_handle_for_run(
     step_key: str,
     engine_name: str,
 ) -> ExternalRunLaunchHandle | None:
-    current: DagsterRun | None = run
-    seen: set[str] = set()
-    while current and current.run_id not in seen and len(seen) < _MAX_ANCESTRY_DEPTH:
-        seen.add(current.run_id)
+    for current in runs_continued_from_failure(instance, run):
         handle = _latest_handle_in_run(instance, current.run_id, step_key, engine_name)
         if handle:
             return handle
-        if not _is_from_failure_retry(current):
-            return None
-        current = instance.get_run_by_id(current.parent_run_id) if current.parent_run_id else None
     return None
-
-
-def _is_from_failure_retry(run: DagsterRun) -> bool:
-    return (
-        run.tags.get(RESUME_RETRY_TAG) == "true" or run.tags.get(ASSET_RESUME_RETRY_TAG) == "true"
-    )
 
 
 def _latest_handle_in_run(

@@ -56,6 +56,8 @@ class GetRunEventsLogsForRunEventConnection(BaseModel):
                 "GetRunEventsLogsForRunEventConnectionEventsStepExpectationResultEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsMaterializationEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsObservationEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsEngineEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsHookCompletedEvent",
@@ -448,6 +450,28 @@ class GetRunEventsLogsForRunEventConnectionEventsMaterializationEvent(BaseModel)
 
 class GetRunEventsLogsForRunEventConnectionEventsObservationEvent(BaseModel):
     typename__: Literal["ObservationEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent(BaseModel):
+    typename__: Literal["ExternalRunLaunchedEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent(
+    BaseModel
+):
+    typename__: Literal["ExternalRunResultFetchedEvent"] = Field(alias="__typename")
     run_id: str = Field(alias="runId")
     message: str
     timestamp: str

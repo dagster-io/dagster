@@ -8,13 +8,13 @@ from pathlib import Path
 import dagster as dg
 import pytest
 from dagster import AssetExecutionContext, OpExecutionContext
+from dagster._core.definitions.launch_handle import ExternalRunLaunchHandle
 from dagster._core.errors import DagsterPipesExecutionError
 from dagster._core.events import DagsterEventType, EngineEventData
 from dagster._core.pipes.client import PipesClient, PipesClientCompletedInvocation
 from dagster._core.pipes.context import PipesExtras
 from dagster._core.pipes.reattach import (
     PIPES_LAUNCH_HANDLE_METADATA_KEY,
-    ExternalRunLaunchHandle,
     find_latest_launch_handle,
     find_latest_launch_handle_for_run,
     record_external_launch,

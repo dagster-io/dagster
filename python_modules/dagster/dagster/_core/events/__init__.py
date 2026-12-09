@@ -37,12 +37,14 @@ from dagster._core.definitions.events import (
     AssetMaterializationFailureType,
     ObjectStoreOperationType,
 )
+from dagster._core.definitions.launch_handle import ExternalRunLaunchHandle
 from dagster._core.definitions.metadata import (
     MetadataFieldSerializer,
     MetadataValue,
     RawMetadataValue,
     normalize_metadata,
 )
+from dagster._core.definitions.partitions.partition_key_range import PartitionKeyRange
 from dagster._core.definitions.partitions.subset import PartitionsSubset
 from dagster._core.errors import DagsterInvariantViolationError, HookExecutionError
 from dagster._core.execution.context.system import IPlanContext, IStepContext, StepExecutionContext
@@ -59,8 +61,12 @@ from dagster._core.log_manager import DagsterLogManager
 from dagster._core.storage.compute_log_manager import CapturedLogContext, LogRetrievalShellCommand
 from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
 from dagster._core.storage.tags import PARTITION_NAME_TAG
-from dagster._record import record
-from dagster._serdes import NamedTupleSerializer, whitelist_for_serdes
+from dagster._record import IHaveNew, record, record_custom
+from dagster._serdes import (
+    NamedTupleSerializer,
+    SerializableNonScalarKeyMapping,
+    whitelist_for_serdes,
+)
 from dagster._utils.error import (
     SerializableErrorInfo,
     serializable_error_info_from_exc_info,
@@ -93,6 +99,8 @@ EventSpecificData = Union[
     "ComputeLogsCaptureData",
     "AssetObservationData",
     "AssetMaterializationPlannedData",
+    "ExternalRunLaunchedData",
+    "ExternalRunResultFetchedData",
     "AssetCheckEvaluation",
     "AssetCheckEvaluationPlanned",
     "AssetFailedToMaterializeData",
@@ -134,6 +142,11 @@ class DagsterEventType(str, Enum):
     STEP_SUSPENDED = "STEP_SUSPENDED"
     # a later worker picked a suspended step up again, in place of STEP_START
     STEP_RESUMED = "STEP_RESUMED"
+    # a step started work in an external engine; the event records the handle and the assets
+    # and partitions the work covers
+    EXTERNAL_RUN_LAUNCHED = "EXTERNAL_RUN_LAUNCHED"
+    # a step read the result of an external run it launched, so the host stops polling that run
+    EXTERNAL_RUN_RESULT_FETCHED = "EXTERNAL_RUN_RESULT_FETCHED"
 
     ASSET_MATERIALIZATION = "ASSET_MATERIALIZATION"
     ASSET_MATERIALIZATION_PLANNED = "ASSET_MATERIALIZATION_PLANNED"
@@ -224,6 +237,8 @@ STEP_EVENTS = {
     DagsterEventType.STEP_UP_FOR_RETRY,
     DagsterEventType.STEP_SUSPENDED,
     DagsterEventType.STEP_RESUMED,
+    DagsterEventType.EXTERNAL_RUN_LAUNCHED,
+    DagsterEventType.EXTERNAL_RUN_RESULT_FETCHED,
 }
 
 FAILURE_EVENTS = {
@@ -354,6 +369,10 @@ def _validate_event_specific_data(
         check.inst_param(event_specific_data, "event_specific_data", StepSuccessData)
     elif event_type == DagsterEventType.STEP_SUSPENDED:
         check.inst_param(event_specific_data, "event_specific_data", StepSuspendedData)
+    elif event_type == DagsterEventType.EXTERNAL_RUN_LAUNCHED:
+        check.inst_param(event_specific_data, "event_specific_data", ExternalRunLaunchedData)
+    elif event_type == DagsterEventType.EXTERNAL_RUN_RESULT_FETCHED:
+        check.inst_param(event_specific_data, "event_specific_data", ExternalRunResultFetchedData)
     elif event_type == DagsterEventType.ASSET_MATERIALIZATION:
         check.inst_param(event_specific_data, "event_specific_data", StepMaterializationData)
     elif event_type == DagsterEventType.STEP_EXPECTATION_RESULT:
@@ -668,6 +687,11 @@ class DagsterEvent(
         """bool: If this event is of type STEP_RESUMED."""
         return self.event_type == DagsterEventType.STEP_RESUMED
 
+    @property
+    def is_external_run_launched(self) -> bool:
+        """bool: If this event is of type EXTERNAL_RUN_LAUNCHED."""
+        return self.event_type == DagsterEventType.EXTERNAL_RUN_LAUNCHED
+
     @public
     @property
     def is_successful_output(self) -> bool:
@@ -873,6 +897,22 @@ class DagsterEvent(
     def step_suspended_data(self) -> "StepSuspendedData":
         _assert_type("step_suspended_data", DagsterEventType.STEP_SUSPENDED, self.event_type)
         return cast("StepSuspendedData", self.event_specific_data)
+
+    @property
+    def external_run_launched_data(self) -> "ExternalRunLaunchedData":
+        _assert_type(
+            "external_run_launched_data", DagsterEventType.EXTERNAL_RUN_LAUNCHED, self.event_type
+        )
+        return cast("ExternalRunLaunchedData", self.event_specific_data)
+
+    @property
+    def external_run_result_fetched_data(self) -> "ExternalRunResultFetchedData":
+        _assert_type(
+            "external_run_result_fetched_data",
+            DagsterEventType.EXTERNAL_RUN_RESULT_FETCHED,
+            self.event_type,
+        )
+        return cast("ExternalRunResultFetchedData", self.event_specific_data)
 
     @property
     def asset_materialization_planned_data(self) -> "AssetMaterializationPlannedData":
@@ -1130,6 +1170,49 @@ class DagsterEvent(
             message=(
                 f'Step "{step_context.step.key}" suspended after'
                 f" {format_duration(suspended.duration_ms)}; a later worker will resume it."
+            ),
+        )
+
+    @staticmethod
+    def external_run_launched(
+        job_name: str,
+        step_key: str,
+        launched: "ExternalRunLaunchedData",
+        message: str | None = None,
+    ) -> "DagsterEvent":
+        """The framework's record that a step started work in an external engine.
+
+        Written by ``launch_external_run``, not by user code.
+        """
+        handle = launched.handle
+        return DagsterEvent(
+            event_type_value=DagsterEventType.EXTERNAL_RUN_LAUNCHED.value,
+            job_name=job_name,
+            step_key=step_key,
+            event_specific_data=launched,
+            message=message
+            or f"Launched external run {handle.external_run_id} via {handle.engine_name}.",
+        )
+
+    @staticmethod
+    def external_run_result_fetched(
+        job_name: str, step_key: str, handle: ExternalRunLaunchHandle, message: str | None = None
+    ) -> "DagsterEvent":
+        """The framework's record that a step read an external run's result, or found that the
+        external run failed and launched new work in its place.
+
+        Written by the external-run helpers, not by user code.
+        """
+        return DagsterEvent(
+            event_type_value=DagsterEventType.EXTERNAL_RUN_RESULT_FETCHED.value,
+            job_name=job_name,
+            step_key=step_key,
+            event_specific_data=ExternalRunResultFetchedData(handle=handle),
+            message=message
+            if message is not None
+            else (
+                f"Fetched the result of external run {handle.external_run_id} from"
+                f" {handle.engine_name}."
             ),
         )
 
@@ -1784,6 +1867,51 @@ class AssetObservationData(
         )
 
 
+@whitelist_for_serdes
+@record_custom
+class ExternalRunLaunchedData(IHaveNew):
+    handle: ExternalRunLaunchHandle
+    # the key of the step resource the host polls the run through, so a code server can build
+    # that resource and get its connection without the step's context
+    resource_key: str
+    # every asset the external run materializes, with the partition ranges it covers (none for an
+    # unpartitioned asset); empty for an op-based job that materializes no assets
+    partition_ranges_by_asset_key: Mapping[AssetKey, Sequence[PartitionKeyRange]]
+    # a copy recorded when a later attempt or run reattached to this work, rather than the launch
+    # that started it
+    reattached: bool
+
+    def __new__(
+        cls,
+        handle: ExternalRunLaunchHandle,
+        resource_key: str,
+        partition_ranges_by_asset_key: Mapping[AssetKey, Sequence[PartitionKeyRange]] | None = None,
+        reattached: bool = False,
+    ):
+        ranges_by_key = check.opt_mapping_param(
+            partition_ranges_by_asset_key, "partition_ranges_by_asset_key", key_type=AssetKey
+        )
+        return super().__new__(
+            cls,
+            handle=check.inst_param(handle, "handle", ExternalRunLaunchHandle),
+            # AssetKey keys need this wrapper to serialize
+            partition_ranges_by_asset_key=SerializableNonScalarKeyMapping(
+                {
+                    key: tuple(
+                        check.sequence_param(ranges, "partition_ranges", of_type=PartitionKeyRange)
+                    )
+                    for key, ranges in ranges_by_key.items()
+                }
+            ),
+            resource_key=check.str_param(resource_key, "resource_key"),
+            reattached=check.bool_param(reattached, "reattached"),
+        )
+
+    @property
+    def asset_keys(self) -> Sequence[AssetKey]:
+        return tuple(self.partition_ranges_by_asset_key)
+
+
 @whitelist_for_serdes(skip_when_none_fields={"location_name", "repository_name"})
 class AssetFailedToMaterializeData(
     NamedTuple(
@@ -1907,6 +2035,12 @@ class AssetHealthChangedData:
     asset_key: AssetKey
     previous_health_state: AssetHealthStatus
     new_health_state: AssetHealthStatus
+
+
+@whitelist_for_serdes
+@record
+class ExternalRunResultFetchedData:
+    handle: ExternalRunLaunchHandle
 
 
 @whitelist_for_serdes

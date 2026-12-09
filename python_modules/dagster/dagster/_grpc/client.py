@@ -29,6 +29,7 @@ from dagster._grpc.types import (
     PartitionArgs,
     PartitionNamesArgs,
     PartitionSetExecutionParamArgs,
+    PollExternalRunsArgs,
     SensorExecutionArgs,
 )
 from dagster._grpc.utils import (
@@ -652,6 +653,16 @@ class DagsterGrpcClient:
                 return "".join([chunk.serialized_chunk for chunk in chunks])
             else:
                 raise
+
+    def poll_external_runs(self, args: PollExternalRunsArgs) -> str:
+        check.inst_param(args, "args", PollExternalRunsArgs)
+        res = self._query(
+            "PollExternalRuns",
+            dagster_api_pb2.PollExternalRunsRequest,
+            timeout=max(DEFAULT_GRPC_TIMEOUT, args.grpc_timeout),
+            serialized_poll_external_runs_args=serialize_value(args),
+        )
+        return res.serialized_poll_external_runs_result
 
     def external_notebook_data(self, notebook_path: str) -> bytes:
         check.str_param(notebook_path, "notebook_path")

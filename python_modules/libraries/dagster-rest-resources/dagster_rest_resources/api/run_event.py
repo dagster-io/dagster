@@ -36,6 +36,8 @@ if TYPE_CHECKING:
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent,
         GetRunEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent,
         GetRunEventsLogsForRunEventConnectionEventsHandledOutputEvent,
         GetRunEventsLogsForRunEventConnectionEventsHealthChangedEvent,
@@ -214,6 +216,8 @@ class DgApiRunEventApi:
         | GetRunEventsLogsForRunEventConnectionEventsStepExpectationResultEvent
         | GetRunEventsLogsForRunEventConnectionEventsMaterializationEvent
         | GetRunEventsLogsForRunEventConnectionEventsObservationEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent
         | GetRunEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent
         | GetRunEventsLogsForRunEventConnectionEventsEngineEvent
         | GetRunEventsLogsForRunEventConnectionEventsHookCompletedEvent
