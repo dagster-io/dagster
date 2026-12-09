@@ -1,4 +1,4 @@
-import {useContext, useLayoutEffect, useMemo, useState} from 'react';
+import {useCallback, useContext, useLayoutEffect, useMemo, useState} from 'react';
 
 import {ApolloClient, ApolloQueryResult, gql, useApolloClient} from '../apollo-client';
 import {WorkspaceAssetNode} from './WorkspaceAssetNode';
@@ -30,8 +30,11 @@ export type AssetRecord = Extract<
   {__typename: 'AssetRecordConnection'}
 >['assets'][0];
 
-const POLL_INTERVAL = 60000 * 5; // 5 minutes
-const RETRY_INTERVAL = 1000; // 1 second
+// Retries back off and then stay at the last delay while anything is subscribed.
+const RETRY_DELAYS_MS = [1000, 10_000, 60_000, 5 * 60_000];
+// Records only add or drop keys that have no definition, so a subscriber refetches them only
+// once they're this old. There's no poll.
+const STALE_AFTER_MS = 10 * 60_000;
 
 const DEFAULT_BATCH_LIMIT = 1000;
 
@@ -106,6 +109,17 @@ export function useAllAssets({
   }, [manager, batchLimit, skip]);
 
   const {assets: allAssetNodes, loading: allAssetNodesLoading} = useAllAssetsNodes();
+  const {refetch: refetchWorkspace} = useContext(WorkspaceContext);
+
+  // Refetches the asset definitions along with the records.
+  const refresh = useCallback(async () => {
+    await Promise.all([
+      // The default context rejects when there's no WorkspaceProvider, which shouldn't fail
+      // the records refresh.
+      refetchWorkspace().catch(() => {}),
+      manager.fetchAssets(),
+    ]);
+  }, [refetchWorkspace, manager]);
 
   const allAssetNodesByKey = useMemo(() => getAllAssetNodesByKey(allAssetNodes), [allAssetNodes]);
 
@@ -128,6 +142,7 @@ export function useAllAssets({
     assets,
     loading: loading || allAssetNodesLoading,
     query: manager.fetchAssets,
+    refresh,
     assetsByAssetKey,
     error,
   };
@@ -153,8 +168,10 @@ const getFetchManager = weakMapMemoize(
 class FetchManager {
   private _assetsOrError: AssetRecord[] | PythonErrorFragment | null = null;
   private _subscribers = new Set<(assetsOrError: AssetRecord[] | PythonErrorFragment) => void>();
-  private _fetchTimeout: NodeJS.Timeout | null = null;
   private _fetchPromise: Promise<AssetRecord[] | PythonErrorFragment> | null = null;
+  private _fetchedAt: number | null = null;
+  private _retryTimeout: ReturnType<typeof setTimeout> | null = null;
+  private _retryCount = 0;
   private _batchLimit = DEFAULT_BATCH_LIMIT;
   private _cache: ReturnType<typeof cache<CacheData<AssetRecord[]>>>;
 
@@ -169,7 +186,7 @@ class FetchManager {
 
   subscribe(callback: (assetsOrError: AssetRecord[] | PythonErrorFragment) => void) {
     this._subscribers.add(callback);
-    this.startFetchLoop();
+    this.fetchIfStale();
 
     if (this._assetsOrError) {
       callback(this._assetsOrError);
@@ -177,6 +194,9 @@ class FetchManager {
 
     return () => {
       this._subscribers.delete(callback);
+      if (!this._subscribers.size) {
+        this.cancelRetry();
+      }
     };
   }
 
@@ -186,11 +206,14 @@ class FetchManager {
       return;
     }
     const {data, version} = result.value;
-    if (data && !this._assetsOrError && version === AssetRecordsQueryVersion) {
+    if (version !== AssetRecordsQueryVersion) {
+      // Once a fetch has succeeded, its own save replaces this entry.
+      if (this._fetchedAt === null) {
+        this._cache.delete('data');
+      }
+    } else if (data && !this._assetsOrError) {
       this._assetsOrError = data;
       this._subscribers.forEach((callback) => callback(data));
-    } else {
-      this._cache.delete('data');
     }
   }
 
@@ -198,63 +221,77 @@ class FetchManager {
     this._cache.set('data', {data, version: AssetRecordsQueryVersion});
   }
 
-  // The loop stops once it runs with no subscribers, so restart it whenever it isn't running.
-  private startFetchLoop() {
-    if (this._fetchPromise || this._fetchTimeout) {
+  // A pending retry also stands in for the fetch, so mounting more subscribers while the
+  // records are failing doesn't send more requests.
+  private fetchIfStale() {
+    if (this._fetchPromise || this._retryTimeout) {
       return;
     }
-    this.fetchAssets();
+    const isFresh =
+      this._assetsOrError instanceof Array &&
+      this._fetchedAt !== null &&
+      Date.now() - this._fetchedAt < STALE_AFTER_MS;
+    if (!isFresh) {
+      // fetchAssets schedules the retry, and the Apollo error link already reports request errors.
+      this.fetchAssets().catch(() => {});
+    }
   }
 
-  public fetchAssets = async (pollInterval = POLL_INTERVAL) => {
+  private scheduleRetry() {
+    if (this._retryTimeout || !this._subscribers.size) {
+      return;
+    }
+    const delay = RETRY_DELAYS_MS[Math.min(this._retryCount, RETRY_DELAYS_MS.length - 1)];
+    this._retryCount++;
+    this._retryTimeout = setTimeout(() => {
+      this._retryTimeout = null;
+      this.fetchAssets().catch(() => {});
+    }, delay);
+  }
+
+  private cancelRetry() {
+    if (this._retryTimeout) {
+      clearTimeout(this._retryTimeout);
+      this._retryTimeout = null;
+    }
+    this._retryCount = 0;
+  }
+
+  public fetchAssets = async () => {
     if (this._fetchPromise) {
       return this._fetchPromise;
     }
     if (!this._subscribers.size) {
       return;
     }
-    let nextAssetsOrError: AssetRecord[] | PythonErrorFragment | null = null;
-    let didChange = true;
+    let nextAssetsOrError: AssetRecord[] | PythonErrorFragment;
     try {
       this._fetchPromise = fetchAssets(this.client, this._batchLimit);
       nextAssetsOrError = await this._fetchPromise;
-      if (hashObject(nextAssetsOrError) === hashObject(this._assetsOrError)) {
-        didChange = false;
-      }
-      this._assetsOrError = nextAssetsOrError;
+    } catch (error) {
+      this.scheduleRetry();
+      throw error;
     } finally {
       this._fetchPromise = null;
     }
+    const didChange = hashObject(nextAssetsOrError) !== hashObject(this._assetsOrError);
+    this._assetsOrError = nextAssetsOrError;
 
-    let nextPollInterval = POLL_INTERVAL;
     if (nextAssetsOrError instanceof Array) {
-      setTimeout(() => {
-        this.saveToIndexedDB(nextAssetsOrError);
-      }, 32);
+      this._fetchedAt = Date.now();
+      this.cancelRetry();
+      if (didChange) {
+        setTimeout(() => {
+          this.saveToIndexedDB(nextAssetsOrError);
+        }, 32);
+      }
     } else {
-      if (pollInterval === RETRY_INTERVAL) {
-        // if we're already polling at 1s then set the poll interval back to 5m
-        // to avoid spamming the server with a failing request...
-        nextPollInterval = POLL_INTERVAL;
-      } else {
-        nextPollInterval = RETRY_INTERVAL; // try again in 1 second if there was an error
-      }
+      this.scheduleRetry();
     }
-
     if (didChange) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      this._subscribers.forEach((callback) => callback(this._assetsOrError!));
+      this._subscribers.forEach((callback) => callback(nextAssetsOrError));
     }
-    if (this._subscribers.size) {
-      if (this._fetchTimeout) {
-        return;
-      }
-      this._fetchTimeout = setTimeout(() => {
-        this._fetchTimeout = null;
-        this.fetchAssets(nextPollInterval);
-      }, nextPollInterval);
-    }
-    return this._assetsOrError;
+    return nextAssetsOrError;
   };
 
   setBatchLimit(batchLimit: number) {
