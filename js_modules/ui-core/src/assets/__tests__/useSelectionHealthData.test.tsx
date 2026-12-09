@@ -126,7 +126,8 @@ describe('useSelectionHealthData', () => {
     // Default mock implementations
     mockedUseAllAssets.mockReturnValue({
       assets: [],
-      loading: false,
+      assetsLoading: false,
+      assetRecordsLoading: false,
       query: jest.fn(),
       refresh: jest.fn(),
       assetsByAssetKey: new Map(),
@@ -171,6 +172,7 @@ describe('useSelectionHealthData', () => {
       expect(onFilterData).toHaveBeenCalledWith({
         assets: [],
         loading: false,
+        assetRecordsLoading: false,
       });
     });
 
@@ -306,7 +308,8 @@ describe('useSelectionHealthData', () => {
 
       mockedUseAllAssets.mockReturnValue({
         assets,
-        loading: true,
+        assetsLoading: true,
+        assetRecordsLoading: false,
         query: jest.fn(),
         refresh: jest.fn(),
         assetsByAssetKey: new Map(),
@@ -384,6 +387,7 @@ describe('useSelectionHealthData', () => {
       expect(onFilterData).toHaveBeenCalledWith({
         assets: [],
         loading: false,
+        assetRecordsLoading: false,
       });
     });
 
@@ -413,6 +417,7 @@ describe('useSelectionHealthData', () => {
         expect(onFilterData).toHaveBeenCalledWith({
           assets,
           loading: false,
+          assetRecordsLoading: false,
         });
       });
     });
@@ -438,6 +443,7 @@ describe('useSelectionHealthData', () => {
         expect(onFilterData).toHaveBeenCalledWith({
           assets: [],
           loading: true,
+          assetRecordsLoading: false,
         });
       });
     });
@@ -589,7 +595,8 @@ describe('useSelectionHealthData', () => {
 
       mockedUseAllAssets.mockReturnValue({
         assets: mockAssets,
-        loading: false,
+        assetsLoading: false,
+        assetRecordsLoading: false,
         query: jest.fn(),
         refresh: jest.fn(),
         assetsByAssetKey: new Map(),
@@ -617,7 +624,8 @@ describe('useSelectionHealthData', () => {
 
       mockedUseAllAssets.mockReturnValue({
         assets: mockAssets,
-        loading: true,
+        assetsLoading: true,
+        assetRecordsLoading: false,
         query: jest.fn(),
         refresh: jest.fn(),
         assetsByAssetKey: new Map(),

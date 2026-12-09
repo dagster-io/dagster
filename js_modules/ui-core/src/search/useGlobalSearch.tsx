@@ -297,7 +297,9 @@ export const useGlobalSearch = ({searchContext}: {searchContext: 'global' | 'cat
 
   const {locationEntries, loadingNonAssets} = useContext(WorkspaceContext);
 
-  const {assets: _assets, loading: assetsLoading} = useAllAssets({skip: !initialized});
+  const {assets: _assets, assetsLoading, assetRecordsLoading} = useAllAssets({skip: !initialized});
+  // Index once with every asset rather than again when the records arrive.
+  const allAssetsLoading = assetsLoading || assetRecordsLoading;
   const {showAssetsWithoutDefinitions} = useShowAssetsWithoutDefinitions();
   const {flagAssetGraphGroupsPerCodeLocation} = useFeatureFlags();
 
@@ -353,7 +355,7 @@ export const useGlobalSearch = ({searchContext}: {searchContext: 'global' | 'cat
   ]);
 
   useEffect(() => {
-    if (!initialized || assetsLoading) {
+    if (!initialized || allAssetsLoading) {
       return;
     }
 
@@ -370,7 +372,7 @@ export const useGlobalSearch = ({searchContext}: {searchContext: 'global' | 'cat
     assets,
     searchContext,
     augmentSearchResults,
-    assetsLoading,
+    allAssetsLoading,
   ]);
 
   const primarySearchBuffer = useRef<IndexBuffer | null>(null);
@@ -438,7 +440,7 @@ export const useGlobalSearch = ({searchContext}: {searchContext: 'global' | 'cat
 
   return {
     initialize,
-    loading: assetsLoading || loadingNonAssets,
+    loading: allAssetsLoading || loadingNonAssets,
     searchPrimary,
     searchSecondary,
     terminate,

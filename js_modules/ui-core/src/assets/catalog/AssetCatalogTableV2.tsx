@@ -71,6 +71,7 @@ export const AssetCatalogTableV2 = React.memo(() => {
     allAssets: assets,
     catalogAssets: assetsAfterConnectionFilter,
     assetsLoading,
+    assetRecordsLoading,
     favorites,
     favoritesLoading,
     error,
@@ -207,14 +208,14 @@ export const AssetCatalogTableV2 = React.memo(() => {
       return <PythonErrorInfo error={error} />;
     }
 
-    if (!assets?.length && !loading) {
+    if (!assets?.length && !loading && !assetsLoading && !assetRecordsLoading) {
       return (
         <Box padding={{vertical: 64}}>
           <AssetsEmptyState />
         </Box>
       );
     }
-    if (favorites && filtered.length === 0 && !loading) {
+    if (favorites && filtered.length === 0 && !loading && !assetsLoading && !assetRecordsLoading) {
       return (
         <Box padding={24}>
           <NonIdealState
@@ -232,6 +233,7 @@ export const AssetCatalogTableV2 = React.memo(() => {
           grouped={groupedAndSorted}
           loading={loading}
           selectionLoading={selectionLoading}
+          assetRecordsLoading={assetRecordsLoading}
           selection={assetSelection}
           onChangeSelection={setAssetSelection}
           healthDataLoading={healthDataLoading}
@@ -323,6 +325,7 @@ type TableProps<T extends string, TAsset extends {key: {path: string[]}}> = {
   onToggleFactory: (id: string) => (values: {checked: boolean; shiftKey: boolean}) => void;
   onToggleGroup: (group: T) => (checked: boolean) => void;
   selectionLoading: boolean;
+  assetRecordsLoading: boolean;
   selection: string;
   onChangeSelection: (selection: string) => void;
   groupBy: AssetHealthGroupBy;
@@ -348,6 +351,7 @@ const Table = React.memo(
     onToggleFactory,
     onToggleGroup,
     selectionLoading,
+    assetRecordsLoading,
     selection,
     onChangeSelection,
     groupBy,
@@ -529,7 +533,12 @@ const Table = React.memo(
     return (
       <>
         <IndeterminateLoadingBar
-          $loading={loading || (healthDataLoading && isHealthGroupBy(groupBy)) || selectionLoading}
+          $loading={
+            loading ||
+            (healthDataLoading && isHealthGroupBy(groupBy)) ||
+            selectionLoading ||
+            assetRecordsLoading
+          }
         />
         {tabs}
         <SplitPanelContainer

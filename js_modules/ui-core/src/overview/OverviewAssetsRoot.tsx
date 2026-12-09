@@ -47,7 +47,7 @@ export const OverviewAssetsRoot = ({Header, TabButton}: Props) => {
   useTrackPageView();
   useDocumentTitle('Overview | Assets');
 
-  const {assets, refresh, error, loading} = useAllAssets();
+  const {assets, refresh, error, assetsLoading} = useAllAssets();
   const refreshState = useManualRefresh(refresh);
 
   const groupedAssetsUnfiltered = React.useMemo(() => {
@@ -101,7 +101,7 @@ export const OverviewAssetsRoot = ({Header, TabButton}: Props) => {
   const items = rowVirtualizer.getVirtualItems();
 
   function content() {
-    if (loading) {
+    if (assetsLoading) {
       return (
         <Box
           flex={{alignItems: 'center', justifyContent: 'center', direction: 'column', grow: 1}}

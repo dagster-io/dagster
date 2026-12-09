@@ -38,6 +38,8 @@ const STALE_AFTER_MS = 10 * 60_000;
 
 const DEFAULT_BATCH_LIMIT = 1000;
 
+const NO_RECORDS: AssetRecord[] = [];
+
 // Frozen since it's shared by every skipped caller. Cast because the hook's return type is mutable.
 const NO_ASSETS = Object.freeze([]) as unknown as ReturnType<
   typeof combineSDAsAndExternalAssetsAndFilterByGroup
@@ -79,28 +81,41 @@ export function useAllAssets({
     if (assetsOrError instanceof Array) {
       return assetsOrError;
     }
-    return [];
+    return NO_RECORDS;
   });
 
-  const [loading, setLoading] = useState(true);
+  const [recordsLoading, setRecordsLoading] = useState(() => manager.getAssetsOrError() === null);
   const [error, setError] = useState<PythonErrorFragment | null>(null);
   useLayoutEffect(() => {
     if (skip) {
       return;
     }
     let didCleanup = false;
+    // Start from this manager's state; another deployment's manager may hold an error or nothing.
+    const current = manager.getAssetsOrError();
+    setMaterializedAssets(current instanceof Array ? current : NO_RECORDS);
+    setRecordsLoading(current === null);
+    setError(null);
     manager.setBatchLimit(batchLimit);
-    const unsubscribe = manager.subscribe((assetsOrError) => {
-      if (didCleanup) {
-        return;
-      }
-      if (assetsOrError instanceof Array) {
-        setMaterializedAssets(assetsOrError);
-        setError(null);
-      } else {
-        setError(assetsOrError);
-      }
-      setLoading(false);
+    const unsubscribe = manager.subscribe({
+      onData: (assetsOrError) => {
+        if (didCleanup) {
+          return;
+        }
+        if (assetsOrError instanceof Array) {
+          setMaterializedAssets(assetsOrError);
+          setError(null);
+        } else {
+          setError(assetsOrError);
+        }
+        setRecordsLoading(false);
+      },
+      // The manager keeps retrying; show the definitions alone rather than loading forever.
+      onRequestFailed: () => {
+        if (!didCleanup) {
+          setRecordsLoading(false);
+        }
+      },
     });
     return () => {
       didCleanup = true;
@@ -140,7 +155,10 @@ export function useAllAssets({
 
   return {
     assets,
-    loading: loading || allAssetNodesLoading,
+    // Asset definitions. Records for assets without definitions can take dozens of sequential
+    // pages; check `assetRecordsLoading` too before treating a missing key or a count as final.
+    assetsLoading: skip || allAssetNodesLoading,
+    assetRecordsLoading: !skip && recordsLoading,
     query: manager.fetchAssets,
     refresh,
     assetsByAssetKey,
@@ -165,9 +183,15 @@ const getFetchManager = weakMapMemoize(
   (client: ApolloClient<any>, dbName: string) => new FetchManager(client, dbName),
 );
 
+type FetchSubscriber = {
+  onData: (assetsOrError: AssetRecord[] | PythonErrorFragment) => void;
+  // A request threw (eg: a network error), so no data arrived.
+  onRequestFailed: () => void;
+};
+
 class FetchManager {
   private _assetsOrError: AssetRecord[] | PythonErrorFragment | null = null;
-  private _subscribers = new Set<(assetsOrError: AssetRecord[] | PythonErrorFragment) => void>();
+  private _subscribers = new Set<FetchSubscriber>();
   private _fetchPromise: Promise<AssetRecord[] | PythonErrorFragment> | null = null;
   private _fetchedAt: number | null = null;
   private _retryTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -184,16 +208,19 @@ class FetchManager {
     deleteUnscopedCache();
   }
 
-  subscribe(callback: (assetsOrError: AssetRecord[] | PythonErrorFragment) => void) {
-    this._subscribers.add(callback);
+  subscribe(subscriber: FetchSubscriber) {
+    this._subscribers.add(subscriber);
     this.fetchIfStale();
 
     if (this._assetsOrError) {
-      callback(this._assetsOrError);
+      subscriber.onData(this._assetsOrError);
+    } else if (this._retryTimeout && !this._fetchPromise) {
+      // With no data and nothing in flight, a pending retry means the last request threw.
+      subscriber.onRequestFailed();
     }
 
     return () => {
-      this._subscribers.delete(callback);
+      this._subscribers.delete(subscriber);
       if (!this._subscribers.size) {
         this.cancelRetry();
       }
@@ -213,7 +240,7 @@ class FetchManager {
       }
     } else if (data && !this._assetsOrError) {
       this._assetsOrError = data;
-      this._subscribers.forEach((callback) => callback(data));
+      this._subscribers.forEach((subscriber) => subscriber.onData(data));
     }
   }
 
@@ -269,11 +296,14 @@ class FetchManager {
       this._fetchPromise = fetchAssets(this.client, this._batchLimit);
       nextAssetsOrError = await this._fetchPromise;
     } catch (error) {
-      this.scheduleRetry();
-      throw error;
-    } finally {
+      // Cleared before notifying (not in a `finally`) so a handler can subscribe or start a
+      // new request without it being dropped.
       this._fetchPromise = null;
+      this.scheduleRetry();
+      [...this._subscribers].forEach((subscriber) => subscriber.onRequestFailed());
+      throw error;
     }
+    this._fetchPromise = null;
     const didChange = hashObject(nextAssetsOrError) !== hashObject(this._assetsOrError);
     this._assetsOrError = nextAssetsOrError;
 
@@ -289,7 +319,7 @@ class FetchManager {
       this.scheduleRetry();
     }
     if (didChange) {
-      this._subscribers.forEach((callback) => callback(nextAssetsOrError));
+      this._subscribers.forEach((subscriber) => subscriber.onData(nextAssetsOrError));
     }
     return nextAssetsOrError;
   };

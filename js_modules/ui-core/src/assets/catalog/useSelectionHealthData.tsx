@@ -16,6 +16,8 @@ type SelectionHealthData = {
 type SelectionFilterData = {
   assets: ReturnType<typeof useAllAssets>['assets'];
   loading: boolean;
+  // Assets without definitions may still be arriving; see `useAllAssets`.
+  assetRecordsLoading: boolean;
 };
 
 export const SelectionHealthDataContext = React.createContext<{
@@ -106,12 +108,12 @@ const SelectionHealthDataObserver = React.memo(
     const skipFilters = !filterListeners.size && !healthListeners.size;
     const skipHealth = !healthListeners.size;
 
-    const {assets, loading} = useAllAssets();
+    const {assets, assetsLoading, assetRecordsLoading} = useAllAssets();
 
     const {filtered, loading: filterLoading} = useAssetSelectionFiltering<(typeof assets)[number]>({
       assets,
       assetSelection: selection,
-      loading,
+      loading: assetsLoading,
       includeExternalAssets: true,
       skip: skipFilters,
     });
@@ -123,7 +125,10 @@ const SelectionHealthDataObserver = React.memo(
       loading: filterLoading || skipFilters,
     });
 
-    const isLoading = loading || filtered.length !== Object.keys(liveDataByNode).length;
+    const isLoading =
+      assetsLoading ||
+      assetRecordsLoading ||
+      filtered.length !== Object.keys(liveDataByNode).length;
 
     const healthData: SelectionHealthData = useMemo(
       () => ({
@@ -135,8 +140,8 @@ const SelectionHealthDataObserver = React.memo(
     );
 
     const filterData: SelectionFilterData = useMemo(
-      () => ({assets: filtered, loading: filterLoading}),
-      [filtered, filterLoading],
+      () => ({assets: filtered, loading: filterLoading, assetRecordsLoading}),
+      [filtered, filterLoading, assetRecordsLoading],
     );
 
     const dataRef = useUpdatingRef({filterData, healthData});
@@ -190,6 +195,7 @@ export const useSelectionFilterData = ({selection, skip}: {selection: string; sk
   const [filterData, setFilterData] = React.useState<SelectionFilterData>(() => ({
     assets: [],
     loading: false,
+    assetRecordsLoading: false,
   }));
 
   useLayoutEffect(() => {

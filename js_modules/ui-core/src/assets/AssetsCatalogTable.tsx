@@ -42,7 +42,9 @@ export const AssetsCatalogTable = ({
 
   const [view, setView] = useAssetView();
 
-  const {assets, loading: assetsLoading, refresh, error} = useAllAssets({groupSelector});
+  const {assets, assetsLoading, assetRecordsLoading, refresh, error} = useAllAssets({
+    groupSelector,
+  });
 
   const {favorites, loading: favoritesLoading} = useFavoriteAssets();
   const penultimateAssets = useMemo(() => {
@@ -86,7 +88,7 @@ export const AssetsCatalogTable = ({
     return <PythonErrorInfo error={error} />;
   }
 
-  if (!assets) {
+  if (!assets.length && (assetsLoading || assetRecordsLoading)) {
     return <LoadingSpinner purpose="page" />;
   }
 
@@ -102,7 +104,7 @@ export const AssetsCatalogTable = ({
     <AssetTable
       view={view}
       assets={displayed}
-      isLoading={loading}
+      isLoading={loading || assetRecordsLoading}
       errorState={errorState}
       actionBarComponents={
         <Box flex={{gap: 12, alignItems: 'flex-start'}}>

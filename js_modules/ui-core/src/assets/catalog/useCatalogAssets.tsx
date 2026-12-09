@@ -12,7 +12,7 @@ import {filterConnectionDuplicates} from '../overview/useLinkedAsset';
  * the favorites view, and with connection-loaded duplicates hidden unless the user opted in.
  */
 export const useCatalogAssets = () => {
-  const {assets, loading: assetsLoading, error} = useAllAssets();
+  const {assets, assetsLoading, assetRecordsLoading, error} = useAllAssets();
   const {favorites, loading: favoritesLoading} = useFavoriteAssets();
 
   const penultimateAssets = useMemo(() => {
@@ -41,6 +41,7 @@ export const useCatalogAssets = () => {
     allAssets: assets,
     catalogAssets,
     assetsLoading,
+    assetRecordsLoading,
     favorites,
     favoritesLoading,
     error,

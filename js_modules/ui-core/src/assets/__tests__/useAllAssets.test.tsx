@@ -111,11 +111,37 @@ describe('useAllAssets', () => {
       },
     });
 
-    expect(result.current.loading).toBe(true);
+    expect(result.current.assetRecordsLoading).toBe(true);
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(result.current.assetRecordsLoading).toBe(false);
     });
     expect(result.current.assets?.length).toBe(5);
+  });
+
+  it('clears assetsLoading once the workspace loads, before the records arrive', async () => {
+    const mock = createMock({nodes: [buildAssetRecord({id: 'asset-id-1'})], returnedCursor: null});
+
+    const {result} = renderHook(() => useAllAssets({batchLimit: 2}), {
+      wrapper(props) {
+        return (
+          <MockedProvider mocks={[mock, ...buildWorkspaceMocks([], {delay: 10})]}>
+            <WorkspaceProvider>{props.children}</WorkspaceProvider>
+          </MockedProvider>
+        );
+      },
+    });
+
+    expect(result.current.assetsLoading).toBe(true);
+    await waitFor(() => {
+      expect(result.current.assetsLoading).toBe(false);
+    });
+    expect(result.current.assetRecordsLoading).toBe(true);
+    expect(result.current.assets).toEqual([]);
+
+    await waitFor(() => {
+      expect(result.current.assetRecordsLoading).toBe(false);
+    });
+    expect(result.current.assets?.length).toBe(1);
   });
 
   it('Loads from Indexeddb cache and also requests latest data', async () => {
@@ -382,11 +408,79 @@ describe('useAllAssets', () => {
         },
       });
 
+      expect(result.current.assetRecordsLoading).toBe(true);
       await advance(500);
       expect(result.current.assets?.length).toBe(0);
+      expect(result.current.assetRecordsLoading).toBe(false);
 
       await advance(1000);
       expect(result.current.assets?.length).toBe(1);
+      unmount();
+    });
+
+    it('does not report records loading for a hook that mounts during a retry backoff', async () => {
+      const networkErrorMock = {
+        request: {query: ASSET_RECORDS_QUERY, variables: {limit: 10}},
+        error: new Error('Network down'),
+      };
+
+      const {result, rerender, unmount} = renderHook(
+        ({mountSecond}: {mountSecond: boolean}) => ({
+          first: useAllAssets({batchLimit: 10}),
+          second: useAllAssets({batchLimit: 10, skip: !mountSecond}),
+        }),
+        {
+          initialProps: {mountSecond: false},
+          wrapper(props) {
+            return (
+              <MockedProvider mocks={[networkErrorMock, successMock()]}>
+                {props.children}
+              </MockedProvider>
+            );
+          },
+        },
+      );
+
+      await advance(500);
+      expect(result.current.first.assetRecordsLoading).toBe(false);
+
+      rerender({mountSecond: true});
+      await advance(0);
+      expect(result.current.second.assetRecordsLoading).toBe(false);
+
+      await advance(1000);
+      expect(result.current.second.assets?.length).toBe(1);
+      unmount();
+    });
+
+    it('clears the previous deployment error when switching to a deployment without records', async () => {
+      let localCacheIdPrefix = '/deployment-a';
+      const {result, rerender, unmount} = renderHook(() => useAllAssets({batchLimit: 10}), {
+        wrapper(props) {
+          return (
+            <MockedProvider mocks={[pythonErrorMock(1), successMock()]}>
+              <AppContext.Provider
+                value={{
+                  basePath: '',
+                  rootServerURI: '',
+                  telemetryEnabled: false,
+                  localCacheIdPrefix,
+                }}
+              >
+                {props.children}
+              </AppContext.Provider>
+            </MockedProvider>
+          );
+        },
+      });
+
+      await advance(500);
+      expect(result.current.error).not.toBeNull();
+
+      localCacheIdPrefix = '/deployment-b';
+      rerender();
+      expect(result.current.error).toBeNull();
+      expect(result.current.assetRecordsLoading).toBe(true);
       unmount();
     });
 
@@ -633,7 +727,7 @@ describe('useAllAssets', () => {
     });
 
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(result.current.assetsLoading).toBe(false);
     });
 
     // Should have exactly 1 asset (deduplicated)
