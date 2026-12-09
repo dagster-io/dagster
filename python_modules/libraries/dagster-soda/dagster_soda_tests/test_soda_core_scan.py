@@ -140,10 +140,11 @@ def test_working_directory_resolves_a_relative_database_path(
     os.chdir(elsewhere)
     try:
         results = _run(project, working_directory=".", variables={"MIN_AMOUNT": "1"})
+        # The component must restore the working directory itself.
+        assert os.getcwd() == str(elsewhere)
     finally:
         os.chdir(cwd)
     assert results["row_count___0"] is True
-    assert os.getcwd() == cwd
 
 
 def test_blocking_defaults_off_and_can_be_set_per_asset_key(project: Path) -> None:
@@ -199,3 +200,44 @@ def test_blocking_check_failure_stops_the_downstream_asset(project: Path) -> Non
     assert AssetKey("downstream") in {
         e.asset_key for e in not_blocked.get_asset_materialization_events()
     }
+
+
+def test_blocking_warn_outcome_does_not_block_but_fail_outcome_does(project: Path) -> None:
+    def run(checks: str):
+        (project / "checks" / "orders.yml").write_text(checks)
+        component = SodaScanComponent(
+            checks_paths=["checks"],
+            configuration_path="configuration.yml",
+            data_source_name="wh",
+            working_directory=".",
+            blocking=True,
+            default_severity="error",
+        )
+        defs = component.build_defs(SimpleNamespace(project_root=project))  # ty: ignore[invalid-argument-type]
+
+        @asset
+        def orders() -> None: ...
+
+        @asset(deps=[orders])
+        def downstream() -> None: ...
+
+        result = (
+            Definitions(assets=[orders, downstream], asset_checks=list(defs.asset_checks or []))
+            .resolve_implicit_global_asset_job_def()
+            .execute_in_process(raise_on_error=False)
+        )
+        ran = AssetKey("downstream") in {
+            e.asset_key for e in result.get_asset_materialization_events()
+        }
+        return ran, [e for e in result.get_asset_check_evaluations() if not e.passed]
+
+    # orders has 2 rows: the warn threshold trips without the check failing.
+    ran, failed = run(
+        "checks for orders:\n  - row_count:\n      name: few rows\n      warn: when < 10\n"
+    )
+    assert ran
+    assert [e.severity for e in failed] == [AssetCheckSeverity.WARN]
+
+    ran, failed = run("checks for orders:\n  - row_count > 10\n")
+    assert not ran
+    assert [e.severity for e in failed] == [AssetCheckSeverity.ERROR]

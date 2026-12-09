@@ -253,6 +253,20 @@ def _to_dagster_severity(severity: str) -> Any:
     return AssetCheckSeverity.WARN
 
 
+def _result_severity(outcome: str, severity: str, blocking: bool) -> Any:
+    """Severity of an asset check result.
+
+    Dagster blocks downstream assets only on a failed ERROR-severity check. For a blocking
+    check, a Soda ``fail`` outcome is therefore ERROR and a Soda ``warn`` outcome is always
+    WARN, whatever ``default_severity`` says. Non-blocking checks use ``severity``.
+    """
+    if blocking and outcome == "fail":
+        return AssetCheckSeverity.ERROR
+    if blocking and outcome == "warn":
+        return AssetCheckSeverity.WARN
+    return _to_dagster_severity(severity)
+
+
 def _build_soda_result_map(
     dataset_results: list[Any], context: AssetCheckExecutionContext
 ) -> dict[str, Any]:
@@ -535,11 +549,7 @@ class SodaScanComponent(Component, Model, Resolvable):
                                 passed=passed,
                                 asset_key=asset_key,
                                 check_name=check_name,
-                                severity=(
-                                    AssetCheckSeverity.ERROR
-                                    if blocking and outcome == "fail"
-                                    else _to_dagster_severity(severity)
-                                ),
+                                severity=_result_severity(outcome, severity, blocking),
                                 metadata={
                                     k: MetadataValue.text(str(v)) for k, v in metadata.items()
                                 },
