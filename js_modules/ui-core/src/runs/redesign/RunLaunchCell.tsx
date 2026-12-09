@@ -12,10 +12,10 @@ import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
 
 import {RunTargets} from './RunTargets';
-import {buildTagMap} from './buildTagMap';
+import {buildTagMap} from '../buildTagMap';
 import styles from './css/RunLaunchCell.module.css';
 import {Initiator, TickIdentifier, getLaunchDetails} from './getLaunchDetails';
-import {getPartitionLabel} from './getPartitionLabel';
+import {getPartitionLabel} from '../getPartitionLabel';
 import {getRepoAddress} from './getRepoAddress';
 import {MappedRunsFeedEntry} from './mapRunsFeedData';
 import {canPinTag, usePinnedRunTags} from './usePinnedRunTags';

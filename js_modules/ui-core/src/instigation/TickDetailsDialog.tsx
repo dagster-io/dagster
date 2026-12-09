@@ -19,6 +19,7 @@ import {Link} from 'react-router-dom';
 import {RunList, TargetedRunList} from './InstigationTick';
 import {HISTORY_TICK_FRAGMENT} from './InstigationUtils';
 import {TickMaterializationsTable} from './TickMaterializationsTable';
+import {TickOpenedFrom} from './groupTickRequests';
 import {getTickResultType} from './util';
 import {gql, useQuery} from '../apollo-client';
 import {HistoryTickFragment} from './types/InstigationUtils.types';
@@ -50,14 +51,24 @@ interface DialogProps extends InnerProps {
   isOpen: boolean;
 }
 
-export const TickDetailsDialog = ({tickId, isOpen, instigationSelector, onClose}: DialogProps) => {
+export const TickDetailsDialog = ({
+  tickId,
+  isOpen,
+  instigationSelector,
+  openedFrom,
+  onClose,
+}: DialogProps) => {
   return (
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
       style={{width: '80vw', maxWidth: '1200px', minWidth: '600px'}}
     >
-      <TickDetailsDialogImpl tickId={tickId} instigationSelector={instigationSelector} />
+      <TickDetailsDialogImpl
+        tickId={tickId}
+        instigationSelector={instigationSelector}
+        openedFrom={openedFrom}
+      />
       <DialogFooter topBorder>
         <Button onClick={onClose}>Close</Button>
       </DialogFooter>
@@ -68,9 +79,10 @@ export const TickDetailsDialog = ({tickId, isOpen, instigationSelector, onClose}
 interface InnerProps {
   tickId: string | undefined;
   instigationSelector: InstigationSelector;
+  openedFrom?: TickOpenedFrom;
 }
 
-const TickDetailsDialogImpl = ({tickId, instigationSelector}: InnerProps) => {
+const TickDetailsDialogImpl = ({tickId, instigationSelector, openedFrom}: InnerProps) => {
   const {data, loading} = useQuery<SelectedTickQuery, SelectedTickQueryVariables>(
     JOB_SELECTED_TICK_QUERY,
     {
@@ -148,7 +160,9 @@ const TickDetailsDialogImpl = ({tickId, instigationSelector}: InnerProps) => {
           instigationSelector={instigationSelector}
         />
       ) : null}
-      {resultType === 'materializations' ? <TickMaterializationsTable tick={tick} /> : null}
+      {resultType === 'materializations' ? (
+        <TickMaterializationsTable tick={tick} openedFrom={openedFrom} />
+      ) : null}
       {resultType === 'runs' ? (
         <div style={{height: '500px', overflowY: 'auto'}}>
           {tick.runIds.length ? (
@@ -357,10 +371,6 @@ export const JOB_SELECTED_TICK_QUERY = gql`
         tick(tickId: $tickId) {
           id
           ...HistoryTick
-
-          requestedAssetKeys {
-            path
-          }
           requestedAssetMaterializationCount
           autoMaterializeAssetEvaluationId
           requestedMaterializationsForAssets {
@@ -372,6 +382,22 @@ export const JOB_SELECTED_TICK_QUERY = gql`
           requestedRunsForJobs {
             jobName
             partitionKeys
+          }
+          runs {
+            id
+            tags {
+              key
+              value
+            }
+            assetSelection {
+              path
+            }
+            assetCheckSelection {
+              name
+              assetKey {
+                path
+              }
+            }
           }
         }
       }

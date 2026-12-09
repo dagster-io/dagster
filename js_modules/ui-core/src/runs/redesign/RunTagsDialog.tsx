@@ -13,9 +13,9 @@ import {
 } from '@dagster-io/ui-components';
 
 import {RunIDCell} from './RunIDCell';
-import {buildTagMap} from './buildTagMap';
+import {buildTagMap} from '../buildTagMap';
+import {getPartitionLabel} from '../getPartitionLabel';
 import styles from './css/RunTagsDialog.module.css';
-import {getPartitionLabel} from './getPartitionLabel';
 import {MappedRun} from './mapRunsFeedData';
 import {showCopySuccessToast} from './showCopySuccessToast';
 import {canPinTag, usePinnedRunTags} from './usePinnedRunTags';

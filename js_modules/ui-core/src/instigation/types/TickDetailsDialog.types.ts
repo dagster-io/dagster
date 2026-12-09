@@ -60,7 +60,6 @@ export type SelectedTickQuery = {
           originRunIds: Array<string>;
           logKey: Array<string> | null;
           runKeys: Array<string>;
-          requestedAssetKeys: Array<{__typename: 'AssetKey'; path: Array<string>}>;
           requestedMaterializationsForAssets: Array<{
             __typename: 'RequestedMaterializationsForAsset';
             partitionKeys: Array<string>;
@@ -71,7 +70,18 @@ export type SelectedTickQuery = {
             jobName: string;
             partitionKeys: Array<string>;
           }>;
-          runs: Array<{__typename: 'Run'; id: string; status: Types.RunStatus}>;
+          runs: Array<{
+            __typename: 'Run';
+            id: string;
+            status: Types.RunStatus;
+            tags: Array<{__typename: 'PipelineTag'; key: string; value: string}>;
+            assetSelection: Array<{__typename: 'AssetKey'; path: Array<string>}> | null;
+            assetCheckSelection: Array<{
+              __typename: 'AssetCheckhandle';
+              name: string;
+              assetKey: {__typename: 'AssetKey'; path: Array<string>};
+            }> | null;
+          }>;
           error: {
             __typename: 'PythonError';
             message: string;
@@ -95,4 +105,4 @@ export type SelectedTickQuery = {
     | {__typename: 'PythonError'};
 };
 
-export const SelectedTickQueryVersion = 'ac85427c7250ff5e14c8bf1ae2790bd6129a406f64a598db42407eeee6d43afc';
+export const SelectedTickQueryVersion = '633cd9743850615b6a734e10e5cde12fb420e813c7316b3f0430c633d592a5dc';

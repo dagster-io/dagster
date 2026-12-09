@@ -10,6 +10,11 @@ import {useRestoreFocus} from '../../hooks/useRestoreFocus';
 import {SelectionToggle} from '../../hooks/useSelectionReducer';
 import {TickDetailsDialog} from '../../instigation/TickDetailsDialog';
 
+type SelectedTick = {
+  tick: TickIdentifier;
+  entry: MappedRunsFeedEntry;
+};
+
 type RunsFeedListProps = {
   entries: MappedRunsFeedEntry[];
   isLoading: boolean;
@@ -20,7 +25,7 @@ type RunsFeedListProps = {
 
 export const RunsFeedList = ({entries, isLoading, checkedIds, onToggleRun}: RunsFeedListProps) => {
   const listRef = useRef<HTMLDivElement>(null);
-  const [selectedTick, setSelectedTick] = useState<TickIdentifier | null>(null);
+  const [selectedTick, setSelectedTick] = useState<SelectedTick | null>(null);
   const [runDialog, setRunDialog] = useState<RunDialog | null>(null);
 
   // If the dialog's row left the page while it was open, focus the first available link, or the
@@ -40,9 +45,9 @@ export const RunsFeedList = ({entries, isLoading, checkedIds, onToggleRun}: Runs
     }
   }, [selectedTick, runDialog, restoreFocus]);
 
-  const openTickDetails = (tick: TickIdentifier, triggerElement: HTMLElement) => {
+  const openTickDetails = (selected: SelectedTick, triggerElement: HTMLElement) => {
     rememberTrigger(triggerElement);
-    setSelectedTick(tick);
+    setSelectedTick(selected);
   };
 
   const openRunDialog = (dialog: RunDialog, triggerElement: HTMLElement) => {
@@ -64,7 +69,9 @@ export const RunsFeedList = ({entries, isLoading, checkedIds, onToggleRun}: Runs
             <RunRow
               key={entry.id}
               entry={entry}
-              onOpenTickDetails={openTickDetails}
+              onOpenTickDetails={(tick, triggerElement) =>
+                openTickDetails({tick, entry}, triggerElement)
+              }
               onOpenRunDialog={openRunDialog}
               checked={checkedIds?.has(entry.id)}
               onToggleChecked={onToggleRun && ((toggle) => onToggleRun(entry.id, toggle))}
@@ -75,8 +82,9 @@ export const RunsFeedList = ({entries, isLoading, checkedIds, onToggleRun}: Runs
           <TickDetailsDialog
             isOpen
             onClose={() => setSelectedTick(null)}
-            tickId={selectedTick.tickId}
-            instigationSelector={selectedTick.instigationSelector}
+            tickId={selectedTick.tick.tickId}
+            instigationSelector={selectedTick.tick.instigationSelector}
+            openedFrom={selectedTick.entry}
           />
         )}
         {runDialog && (

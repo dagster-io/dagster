@@ -1,4 +1,4 @@
-import {buildTagMap} from './buildTagMap';
+import {buildTagMap} from '../buildTagMap';
 import {getRepoAddress} from './getRepoAddress';
 import {MappedRunsFeedEntry} from './mapRunsFeedData';
 import {InstigationSelector} from '../../graphql/types';

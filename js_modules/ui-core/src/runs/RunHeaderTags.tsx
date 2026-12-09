@@ -79,6 +79,7 @@ export const RunHeaderTags = ({run, repoAddress, isJob, loading}: Props) => {
           instigationSelector={tickDetails.instigationSelector}
           instigationType={tickDetails.instigationType}
           tickId={tickDetails.tickId}
+          run={run}
         />
       ) : null}
       {partitionTag && <RunTag tag={partitionTag} />}
