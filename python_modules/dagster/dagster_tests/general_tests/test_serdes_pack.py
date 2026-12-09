@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import unittest.mock
+from typing import NamedTuple
 
 import dagster as dg
 import pytest
@@ -511,3 +512,47 @@ def test_instigator_cursor_unknown_version_raises():
 
     with pytest.raises(DagsterInvariantViolationError, match="Invalid serialized cursor version"):
         asset_daemon_cursor_from_instigator_serialized_cursor(future_cursor, None)
+def test_skip_when_empty_fields_round_trip():
+    """Field presence varies per instance for skip_when_empty_fields classes, so
+    a columnar table must not drop values that only some instances carry."""
+
+    @whitelist_for_serdes(skip_when_empty_fields={"tags"})
+    class SkippableEmptyItem(NamedTuple):
+        name: str
+        tags: list = []
+
+    empty = SkippableEmptyItem(name="a", tags=[])
+    populated = SkippableEmptyItem(name="b", tags=["x"])
+
+    # Field omitted from the first object, present in the second
+    assert deserialize_deduped(serialize_deduped([empty, populated])) == [
+        empty,
+        populated,
+    ]
+    # Field present in the first object, omitted from the second
+    assert deserialize_deduped(serialize_deduped([populated, empty])) == [
+        populated,
+        empty,
+    ]
+
+
+def test_skip_when_none_fields_round_trip():
+    """Same as above for skip_when_none_fields: a None field must round-trip as
+    the constructor default, not as an explicit None."""
+
+    @whitelist_for_serdes(skip_when_none_fields={"note"})
+    class SkippableNoneItem(NamedTuple):
+        name: str
+        note: str | None = None
+
+    without_note = SkippableNoneItem(name="a", note=None)
+    with_note = SkippableNoneItem(name="b", note="hi")
+
+    assert deserialize_deduped(serialize_deduped([without_note, with_note])) == [
+        without_note,
+        with_note,
+    ]
+    assert deserialize_deduped(serialize_deduped([with_note, without_note])) == [
+        with_note,
+        without_note,
+    ]
