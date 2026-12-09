@@ -27,6 +27,9 @@ export function useRunsFeed({filter, view, skip}: RunsFeedOptions) {
     pageSize: RUNS_PER_PAGE,
     variables: {filter, view},
     skip,
+    // Under cache-and-network, a cache update during a load makes Apollo report the load as done.
+    // Each new filter or page still starts with the app's default policy.
+    nextFetchPolicy: 'cache-first',
     nextCursorForResult: ({runsFeedOrError}) =>
       runsFeedOrError.__typename === 'RunsFeedConnection' && runsFeedOrError.hasMore
         ? runsFeedOrError.cursor

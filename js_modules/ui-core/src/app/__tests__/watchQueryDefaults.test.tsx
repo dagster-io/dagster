@@ -10,7 +10,7 @@ import {
   Observable,
   useQuery,
 } from '../../apollo-client';
-import {WATCH_QUERY_DEFAULTS} from '../AppProvider';
+import {WATCH_QUERY_DEFAULTS} from '../watchQueryDefaults';
 
 // Built with `parse` rather than `gql` so GraphQL codegen doesn't register it as an app query.
 const QUERY = parse('query PollTestQuery { version }');

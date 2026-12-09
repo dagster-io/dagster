@@ -7,6 +7,7 @@ import {Router} from 'react-router-dom';
 import {ApolloLink, InMemoryCache} from '../../../apollo-client';
 import {AnalyticsContext} from '../../../app/analytics';
 import {IsMobileContext} from '../../../app/layout/IsMobileContext';
+import {WATCH_QUERY_DEFAULTS} from '../../../app/watchQueryDefaults';
 import {
   buildDeletePipelineRunSuccess,
   buildPythonError,
@@ -111,8 +112,19 @@ const mockTerminateBatch = (
   result: {data: buildQuery({pipelineRunsOrError: buildRuns({results: []})})},
 });
 
-const renderPage = (path: string, mocks: MockedResponse[], isMobile = false) => {
+type RenderPageOptions = {
+  isMobile?: boolean;
+  /** Uses the app's cache-and-network policy, under which a page served from cache still loads. */
+  appQueryDefaults?: boolean;
+};
+
+const renderPage = (
+  path: string,
+  mocks: MockedResponse[],
+  {isMobile = false, appQueryDefaults = false}: RenderPageOptions = {},
+) => {
   const history = createMemoryHistory({initialEntries: [path]});
+  const cache = new InMemoryCache({possibleTypes});
   const operations: string[] = [];
   const logLink = new ApolloLink((operation, forward) => {
     operations.push(operation.operationName);
@@ -123,7 +135,8 @@ const renderPage = (path: string, mocks: MockedResponse[], isMobile = false) => 
       <Router history={history}>
         <MockedProvider
           link={ApolloLink.from([logLink, new MockLink([...mocks, ...buildRunTagFocusMocks()])])}
-          cache={new InMemoryCache({possibleTypes})}
+          cache={cache}
+          defaultOptions={appQueryDefaults ? {watchQuery: WATCH_QUERY_DEFAULTS} : undefined}
         >
           <IsMobileContext.Provider value={isMobile}>
             <RunsPage />
@@ -132,7 +145,7 @@ const renderPage = (path: string, mocks: MockedResponse[], isMobile = false) => 
       </Router>
     </AnalyticsContext.Provider>,
   );
-  return {history, operations};
+  return {history, operations, cache};
 };
 
 const findRunLink = (id: string) => screen.findByRole('link', {name: `Run ${shortenId(id)}`});
@@ -420,6 +433,7 @@ describe('RunsPage', () => {
 
     expect(await screen.findByText('Unexpected error')).toBeVisible();
     expect(await screen.findByRole('button', OLDER_BUTTON)).toBeDisabled();
+    expect(await screen.findByRole('button', {name: 'Refresh'})).toBeEnabled();
   });
 
   it('shows a Python error and keeps the pagination controls', async () => {
@@ -429,6 +443,211 @@ describe('RunsPage', () => {
     expect(await screen.findByText('Feed query failed')).toBeVisible();
     expect(await screen.findByRole('button', OLDER_BUTTON)).toBeDisabled();
     expect(screen.queryByText('No runs found')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: 'Refresh'})).toBeEnabled();
+  });
+});
+
+describe('RunsPage data age', () => {
+  const LOAD_DELAY_MS = 1000;
+  const FAILURE_FILTER = {statuses: [RunStatus.FAILURE]};
+
+  const findRefreshButton = (name: string) => screen.findByRole('button', {name});
+
+  const countFeedQueries = (operations: string[]) =>
+    operations.filter((operation) => operation === 'RunsFeedQuery').length;
+
+  const advance = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+  // The refresh hook holds each refresh for at least a second and schedules the next one when that
+  // ends; advancing past it separately keeps one long act from reading as a slow request.
+  const finishRefresh = () => advance(1000);
+
+  // A second at a time, so the refresh hook times slow loads as the app would.
+  const advanceBySeconds = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      await advance(1000);
+    }
+  };
+
+  const renderWithAppDefaults = (mocks: MockedResponse[]) =>
+    renderPage('/runs', mocks, {appQueryDefaults: true});
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('reads Refreshing data… until the first load, then counts the age', async () => {
+    renderWithAppDefaults([mockFeed({data: FIRST_PAGE, delay: LOAD_DELAY_MS})]);
+
+    expect(await findRefreshButton('Refreshing data…')).toBeEnabled();
+
+    await advance(LOAD_DELAY_MS);
+    expect(await findRefreshButton('Data 0s old')).toBeEnabled();
+
+    await advance(10_000);
+    expect(await findRefreshButton('Data 10s old')).toBeVisible();
+  });
+
+  it('reads Refreshing data… during an auto-refresh, then restarts the age', async () => {
+    renderWithAppDefaults([
+      mockFeed({data: FIRST_PAGE, maxUsageCount: 1}),
+      mockFeed({data: FIRST_PAGE, delay: LOAD_DELAY_MS}),
+    ]);
+    await findRefreshButton('Data 0s old');
+
+    await advance(15_000);
+    expect(await findRefreshButton('Refreshing data…')).toBeEnabled();
+
+    await advance(LOAD_DELAY_MS);
+    expect(await findRefreshButton('Data 0s old')).toBeVisible();
+  });
+
+  it('refreshes on click and restarts the auto-refresh timer', async () => {
+    const user = userEvent.setup({advanceTimers: jest.advanceTimersByTime});
+    const {operations} = renderWithAppDefaults([mockFeed({data: FIRST_PAGE})]);
+    await findRefreshButton('Data 0s old');
+    await advance(10_000);
+
+    await user.click(await findRefreshButton('Data 10s old'));
+    expect(await findRefreshButton('Data 0s old')).toBeVisible();
+    expect(countFeedQueries(operations)).toBe(2);
+    await finishRefresh();
+
+    // The original schedule would have refreshed at 15s.
+    await advance(8000);
+    expect(countFeedQueries(operations)).toBe(2);
+
+    await advance(8000);
+    expect(countFeedQueries(operations)).toBe(3);
+  });
+
+  it('ignores a click during a load', async () => {
+    const user = userEvent.setup({advanceTimers: jest.advanceTimersByTime});
+    const {operations} = renderWithAppDefaults([
+      mockFeed({data: FIRST_PAGE, delay: 30_000, maxUsageCount: 1}),
+      mockFeed({data: FIRST_PAGE}),
+    ]);
+
+    await user.click(await findRefreshButton('Refreshing data…'));
+    await advanceBySeconds(30);
+    expect(await findRefreshButton('Data 0s old')).toBeVisible();
+    expect(countFeedQueries(operations)).toBe(1);
+
+    // The auto-refresh that fired mid-load backs off to 60s; a click would have restarted it.
+    await advanceBySeconds(61);
+    expect(countFeedQueries(operations)).toBe(2);
+  });
+
+  it('reads Refreshing data… after a filter change until the new results load', async () => {
+    const user = userEvent.setup({advanceTimers: jest.advanceTimersByTime});
+    renderWithAppDefaults([
+      mockFeed({data: FIRST_PAGE}),
+      mockFeed({data: SECOND_PAGE, filter: FAILURE_FILTER, delay: LOAD_DELAY_MS}),
+    ]);
+    await findRefreshButton('Data 0s old');
+    await advance(10_000);
+    await findRefreshButton('Data 10s old');
+
+    await user.type(await findSearchInput(), 'status:failure{Enter}');
+    expect(await findRefreshButton('Refreshing data…')).toBeVisible();
+
+    await advance(LOAD_DELAY_MS);
+    expect(await findRefreshButton('Data 0s old')).toBeVisible();
+  });
+
+  it('reads Refreshing data… when going back to a cached page', async () => {
+    const user = userEvent.setup({advanceTimers: jest.advanceTimersByTime});
+    renderWithAppDefaults([
+      mockFeed({data: FIRST_PAGE, delay: LOAD_DELAY_MS}),
+      mockFeed({data: SECOND_PAGE, cursor: 'first'}),
+    ]);
+    await advance(LOAD_DELAY_MS);
+    await user.click(await screen.findByRole('button', OLDER_BUTTON));
+    await findRunLink(SECOND_PAGE_RUN_ID);
+    await advance(10_000);
+    await findRefreshButton('Data 10s old');
+
+    await user.click(await screen.findByRole('button', NEWER_BUTTON));
+    expect(await findRefreshButton('Refreshing data…')).toBeVisible();
+
+    await advance(LOAD_DELAY_MS);
+    expect(await findRefreshButton('Data 0s old')).toBeVisible();
+  });
+
+  it('counts a load with no runs as loaded', async () => {
+    renderWithAppDefaults([mockFeed({data: EMPTY_PAGE})]);
+
+    expect(await findRefreshButton('Data 0s old')).toBeVisible();
+  });
+
+  it('reads Refresh after a failed refresh and counts the age from the next load', async () => {
+    renderWithAppDefaults([
+      mockFeed({data: FIRST_PAGE, maxUsageCount: 1}),
+      mockFeed({error: new Error('Network down'), maxUsageCount: 1}),
+      mockFeed({data: FIRST_PAGE}),
+    ]);
+    await findRefreshButton('Data 0s old');
+
+    await advance(15_000);
+    expect(await screen.findByText('Unexpected error')).toBeVisible();
+    expect(await findRefreshButton('Refresh')).toBeEnabled();
+    await finishRefresh();
+
+    await advance(10_000);
+    expect(await findRefreshButton('Refresh')).toBeVisible();
+
+    await advance(5000);
+    expect(await findRefreshButton('Data 0s old')).toBeVisible();
+  });
+
+  describe('when a listed run changes in the cache during a refresh', () => {
+    // Terminating a run writes this field.
+    const changeListedRun = (cache: InMemoryCache) =>
+      act(async () => {
+        cache.modify({
+          id: cache.identify({__typename: 'Run', id: FIRST_PAGE_RUN_ID}),
+          fields: {canTerminate: (canTerminate: boolean) => !canTerminate},
+        });
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+    it('reads Refreshing data… until the refresh finishes, then restarts the age', async () => {
+      const user = userEvent.setup({advanceTimers: jest.advanceTimersByTime});
+      const {cache, operations} = renderWithAppDefaults([
+        mockFeed({data: FIRST_PAGE, maxUsageCount: 1}),
+        mockFeed({data: FIRST_PAGE, delay: 5000}),
+      ]);
+      await findRefreshButton('Data 0s old');
+      await advance(15_000);
+
+      await changeListedRun(cache);
+      await user.click(await findRefreshButton('Refreshing data…'));
+      expect(countFeedQueries(operations)).toBe(2);
+
+      await advance(4000);
+      expect(await findRefreshButton('Refreshing data…')).toBeVisible();
+
+      await advance(1000);
+      expect(await findRefreshButton('Data 0s old')).toBeVisible();
+    });
+
+    it('reads Refresh if the refresh then fails', async () => {
+      const {cache} = renderWithAppDefaults([
+        mockFeed({data: FIRST_PAGE, maxUsageCount: 1}),
+        mockFeed({error: new Error('Network down'), delay: 5000}),
+      ]);
+      await findRefreshButton('Data 0s old');
+      await advance(15_000);
+
+      await changeListedRun(cache);
+      await advance(5000);
+      expect(await screen.findByText('Unexpected error')).toBeVisible();
+      expect(await findRefreshButton('Refresh')).toBeEnabled();
+    });
   });
 });
 
@@ -531,7 +750,7 @@ describe('RunsPage terminate all', () => {
   });
 
   it('is available on mobile', async () => {
-    renderPage('/runs', [mockFeed({data: FIRST_PAGE})], true);
+    renderPage('/runs', [mockFeed({data: FIRST_PAGE})], {isMobile: true});
 
     await findRunLink(FIRST_PAGE_RUN_ID);
     expect(await screen.findByRole('button', TERMINATE_ALL_BUTTON)).toBeEnabled();
@@ -768,7 +987,7 @@ describe('RunsPage selection', () => {
   });
 
   it('has no selection controls on mobile', async () => {
-    renderPage('/runs', [mockFeed({data: FIRST_PAGE})], true);
+    renderPage('/runs', [mockFeed({data: FIRST_PAGE})], {isMobile: true});
 
     await findRunLink(FIRST_PAGE_RUN_ID);
     expect(screen.queryByRole('checkbox', {name: /^Select run/})).not.toBeInTheDocument();

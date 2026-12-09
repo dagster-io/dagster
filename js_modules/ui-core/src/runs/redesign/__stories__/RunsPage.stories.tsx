@@ -3,6 +3,7 @@ import {MemoryRouter} from 'react-router-dom';
 
 import {InMemoryCache} from '../../../apollo-client';
 import {AnalyticsContext} from '../../../app/analytics';
+import {WATCH_QUERY_DEFAULTS} from '../../../app/watchQueryDefaults';
 import {
   buildAssetKey,
   buildPythonError,
@@ -150,7 +151,11 @@ type PageTemplateProps = {
 const PageTemplate = ({mocks}: PageTemplateProps) => (
   <AnalyticsContext.Provider value={ANALYTICS}>
     <MemoryRouter initialEntries={['/runs']}>
-      <MockedProvider mocks={mocks} cache={new InMemoryCache({possibleTypes})}>
+      <MockedProvider
+        mocks={mocks}
+        cache={new InMemoryCache({possibleTypes})}
+        defaultOptions={{watchQuery: WATCH_QUERY_DEFAULTS}}
+      >
         <div style={{height: 640}}>
           <RunsPage />
         </div>

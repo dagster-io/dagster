@@ -19,11 +19,11 @@ import {WebSocketProvider} from './WebSocketProvider';
 import {AnalyticsContext, dummyAnalytics} from './analytics';
 import {LayoutModeProvider} from './layout/LayoutModeProvider';
 import {migrateLocalStorageKeys} from './migrateLocalStorageKeys';
+import {WATCH_QUERY_DEFAULTS} from './watchQueryDefaults';
 import {
   ApolloClient,
   ApolloLink,
   ApolloProvider,
-  DefaultOptions,
   HttpLink,
   InMemoryCache,
   split,
@@ -54,13 +54,6 @@ const idempotencyLink = new ApolloLink((operation, forward) => {
 });
 
 const httpStatusCodesToRetry = new Set([502, 503, 504, 429, 409]);
-
-export const WATCH_QUERY_DEFAULTS: DefaultOptions['watchQuery'] = {
-  fetchPolicy: 'cache-and-network',
-  // Pause `pollInterval` / `startPolling` queries in background tabs. Refreshes driven by
-  // `useRefreshAtInterval` already pause on their own.
-  skipPollAttempt: () => document.visibilityState === 'hidden',
-};
 
 export interface AppProviderProps {
   children: React.ReactNode;

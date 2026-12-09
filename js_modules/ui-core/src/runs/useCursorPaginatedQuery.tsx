@@ -3,7 +3,7 @@ import {DocumentNode} from 'graphql';
 import {History} from 'history';
 import {useHistory, useLocation} from 'react-router-dom';
 
-import {useQuery} from '../apollo-client';
+import {WatchQueryFetchPolicy, useQuery} from '../apollo-client';
 import {useQueryPersistedState} from '../hooks/useQueryPersistedState';
 
 interface CursorPaginationQueryVariables {
@@ -76,6 +76,7 @@ export function useCursorPaginatedQuery<T, TVars extends CursorPaginationQueryVa
   getResultArray: (result: T | undefined) => unknown[];
   nextCursorForResult: (result: T) => string | undefined;
   hasMoreForResult?: (result: T) => boolean;
+  nextFetchPolicy?: WatchQueryFetchPolicy;
 }) {
   const queryKey = options.queryKey || 'cursor';
   const history = useHistory();
@@ -96,6 +97,7 @@ export function useCursorPaginatedQuery<T, TVars extends CursorPaginationQueryVa
   const queryResult = useQuery<T, TVars>(options.query, {
     skip: options.skip,
     variables: queryVars,
+    nextFetchPolicy: options.nextFetchPolicy,
     notifyOnNetworkStatusChange: true,
   });
 

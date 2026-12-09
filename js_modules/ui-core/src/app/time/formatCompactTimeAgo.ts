@@ -1,42 +1,27 @@
-import {unitToShortLabel} from '../../ui/formatDuration';
-
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+import {formatCompactElapsedTime, getElapsedTimeUnit} from './formatCompactElapsedTime';
+import {DAY_MS} from '../../ui/formatDuration';
 
 // Past this many days a short date reads better than a day count.
 const MAX_DAYS = 99;
-
-type ShortLabelUnit = keyof typeof unitToShortLabel;
-
-const formatUnitsAgo = (count: number, singular: ShortLabelUnit, plural: ShortLabelUnit) =>
-  `${count} ${unitToShortLabel[count === 1 ? singular : plural]} ago`;
 
 type DateFormatOptions = {
   locale: string;
   timezone: string;
 };
 
-/** Compact elapsed text: 5 sec ago, 12 min ago, 3 hr ago, 9 days ago, then a bare short date. */
+/**
+ * Formats how long ago a timestamp was, falling back to a short date past 99 days. For example:
+ *   - 5 sec ago, 12 min ago, 3 hr ago, 9 days ago
+ *   - May 1, or May 1, 2025 in another year
+ */
 export const formatCompactTimeAgo = (
   nowMs: number,
   thenMs: number,
   {locale, timezone}: DateFormatOptions,
 ) => {
   const elapsedMs = Math.max(0, nowMs - thenMs);
-  if (elapsedMs < MINUTE) {
-    return formatUnitsAgo(Math.floor(elapsedMs / SECOND), 'second', 'seconds');
-  }
-  if (elapsedMs < HOUR) {
-    return formatUnitsAgo(Math.floor(elapsedMs / MINUTE), 'minute', 'minutes');
-  }
-  if (elapsedMs < DAY) {
-    return formatUnitsAgo(Math.floor(elapsedMs / HOUR), 'hour', 'hours');
-  }
-  const days = Math.floor(elapsedMs / DAY);
-  if (days <= MAX_DAYS) {
-    return formatUnitsAgo(days, 'day', 'days');
+  if (Math.floor(elapsedMs / DAY_MS) <= MAX_DAYS) {
+    return `${formatCompactElapsedTime(elapsedMs, 'short')} ago`;
   }
 
   // Any fixed locale serves the comparison; the displayed date uses the caller's locale.
@@ -51,21 +36,8 @@ export const formatCompactTimeAgo = (
   });
 };
 
-const getCompactTimeAgoUnitMs = (elapsedMs: number) => {
-  if (elapsedMs < MINUTE) {
-    return SECOND;
-  }
-  if (elapsedMs < HOUR) {
-    return MINUTE;
-  }
-  if (elapsedMs < DAY) {
-    return HOUR;
-  }
-  return DAY;
-};
-
 export const getNextCompactTimeAgoUpdateMs = (nowMs: number, thenMs: number) => {
   const elapsedMs = Math.max(0, nowMs - thenMs);
-  const unit = getCompactTimeAgoUnitMs(elapsedMs);
-  return unit - (elapsedMs % unit);
+  const {unitMs} = getElapsedTimeUnit(elapsedMs);
+  return unitMs - (elapsedMs % unitMs);
 };

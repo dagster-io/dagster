@@ -10,6 +10,7 @@ import {
 import {useEffect, useMemo, useRef, useState} from 'react';
 
 import {BulkRunActionsBar} from './BulkRunActionsBar';
+import {DataAgeRefreshButton} from './DataAgeRefreshButton';
 import {RunsDateRangeSelect} from './RunsDateRangeSelect';
 import {RunsFeed} from './RunsFeed';
 import {RunsSearchInput} from './RunsSearchInput';
@@ -17,7 +18,6 @@ import {TerminateAllRuns} from './TerminateAllRuns';
 import styles from './css/RunsPage.module.css';
 import {MappedRun, MappedRunsFeedEntry} from './mapRunsFeedData';
 import {useRunsFeed} from './useRunsFeed';
-import {QueryRefreshCountdown} from '../../app/QueryRefresh';
 import {useTrackPageView} from '../../app/analytics';
 import {useIsMobile} from '../../app/layout/IsMobileContext';
 import {RunsFeedView} from '../../graphql/types';
@@ -74,7 +74,7 @@ export const RunsPage = () => {
     [runs, checkedIds],
   );
 
-  // Scroll after the new page renders. A cached page never sets loading, so the cursor is a dependency.
+  // Scroll after the new page renders. A cached page doesn't always set loading, so the cursor is a dependency.
   useEffect(() => {
     if (shouldScrollToTopRef.current && !isLoading) {
       shouldScrollToTopRef.current = false;
@@ -125,7 +125,7 @@ export const RunsPage = () => {
           }
           right={
             <Box flex={{alignItems: 'center', gap: 12}}>
-              <QueryRefreshCountdown refreshState={refreshState} />
+              <DataAgeRefreshButton refreshState={refreshState} hasError={!!error} />
               <CursorHistoryControls
                 {...paginationProps}
                 popCursor={popCursor}

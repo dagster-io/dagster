@@ -24,7 +24,8 @@ export type RefreshState<T = void> =
     }
   | QueryRefreshState;
 
-const handleRefreshError = (error: unknown) => {
+/** Logs a refresh's error unless the Apollo error link already reported it. */
+export const handleRefreshError = (error: unknown) => {
   if (
     error instanceof ApolloError &&
     (error.graphQLErrors.length > 0 || error.networkError !== null) &&
