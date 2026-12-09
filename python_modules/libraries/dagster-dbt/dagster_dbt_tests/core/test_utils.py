@@ -135,3 +135,28 @@ def test_select_unique_ids_by_node_class(test_dbt_model_versions_manifest: dict[
 
     assert _select("test_type:generic") == generic_tests
     assert _select("test_type:singular") == set()
+
+
+def test_select_unique_ids_by_test_type(test_dbt_functions_manifest: dict[str, Any]) -> None:
+    """`test_type:` tells generic tests from singular ones in a project that has both."""
+    pytest.importorskip("dbt.version")
+
+    manifest = test_dbt_functions_manifest
+    tests = {
+        unique_id: node
+        for unique_id, node in manifest["nodes"].items()
+        if node["resource_type"] == "test"
+    }
+    generic_tests = {unique_id for unique_id, node in tests.items() if node.get("test_metadata")}
+    singular_tests = tests.keys() - generic_tests
+    assert generic_tests and singular_tests
+
+    def _select(select: str, exclude: str = "") -> AbstractSet[str]:
+        return select_unique_ids(
+            select=select, exclude=exclude, selector="", project=None, manifest_json=manifest
+        )
+
+    assert _select("test_type:generic") == generic_tests
+    assert _select("test_type:singular") == singular_tests
+    assert _select("test_type:data") == tests.keys()
+    assert _select("resource_type:test", exclude="test_type:singular") == generic_tests
