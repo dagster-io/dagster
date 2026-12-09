@@ -56,6 +56,13 @@ attributes:
     my_table: my_table
 ```
 
+### Optional attributes
+
+- `variables`: scan variables, the equivalent of `soda scan -v NAME=value`; they resolve `${NAME}` in the checks (including a `checks for ${NAME}:` header) and the configuration. Asset check names are built after substitution.
+- `working_directory`: directory (relative to the project root) the scan runs in, so relative paths in the Soda configuration, such as a DuckDB `path:`, resolve as they do for `soda scan`. The scan changes the process working directory while it runs.
+- `blocking` / `blocking_by_asset_key`: make checks blocking, so a failed check stops downstream assets; `blocking_by_asset_key` overrides `blocking` per asset key (for example `warehouse/orders: false`).
+- A directory in `checks_paths` is expanded to its `.yml` / `.yaml` files.
+
 ## Documentation
 
 The docs for **dagster-soda** can be found [here](https://docs.dagster.io/integrations/libraries/soda/dagster-soda).

@@ -2,12 +2,14 @@
 
 import os
 import re
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from dagster import (
     AssetCheckResult,
+    AssetCheckSeverity,
     AssetCheckSpec,
     AssetKey,
     Definitions,
@@ -33,6 +35,10 @@ INVALID_CHECK_NAME_CHARS = re.compile(r"[^a-zA-Z0-9_]")
 def _sanitize_check_name(name: str) -> str:
     """Convert a string to a valid Dagster check name."""
     return INVALID_CHECK_NAME_CHARS.sub("_", name)[:100].strip("_") or "check"
+
+
+# ``os.chdir`` is process-wide, so scans that change directory must not overlap.
+_WORKING_DIRECTORY_LOCK = threading.Lock()
 
 
 def _add_configuration(scan: Any, config_path: str) -> None:
@@ -87,18 +93,44 @@ def _resolve_checks_paths(checks_paths: list[str], base_dir: Path) -> list[Path]
     return resolved
 
 
+def _substitute_variables(value: Any, variables: dict[str, str] | None) -> Any:
+    """Replace ``${NAME}`` in the strings (and mapping keys) of a parsed YAML document.
+
+    Substituting after parsing means a variable value can never change the document's
+    structure, whatever characters it contains.
+    """
+    if not variables:
+        return value
+    if isinstance(value, str):
+        for name, replacement in variables.items():
+            value = value.replace("${" + name + "}", str(replacement))
+        return value
+    if isinstance(value, list):
+        return [_substitute_variables(item, variables) for item in value]
+    if isinstance(value, dict):
+        return {
+            _substitute_variables(k, variables): _substitute_variables(v, variables)
+            for k, v in value.items()
+        }
+    return value
+
+
+def _load_sodacl(yaml_path: Path, variables: dict[str, str] | None = None) -> dict[Any, Any]:
+    """Parse a SodaCL file with the scan variables substituted.
+
+    Soda reports a check and its dataset with the scan variables already substituted, so
+    ``${NAME}`` is substituted here too for the names to match the results.
+    """
+    parsed = safe_load_yaml(yaml_path.read_text(encoding="utf-8")) or {}
+    substituted = _substitute_variables(parsed, variables)
+    return substituted if isinstance(substituted, dict) else {}
+
+
 def _parse_check_identifiers_from_yaml(
     yaml_path: Path, dataset: str, variables: dict[str, str] | None = None
 ) -> list[str]:
-    """Extract individual check identifiers for a dataset from a SodaCL YAML file.
-
-    Soda reports a check with its scan variables already substituted, so ``${NAME}`` is
-    substituted here too for the identifiers to match the results.
-    """
-    content = yaml_path.read_text(encoding="utf-8")
-    for name, value in (variables or {}).items():
-        content = content.replace("${" + name + "}", str(value))
-    parsed = safe_load_yaml(content) or {}
+    """Extract individual check identifiers for a dataset from a SodaCL YAML file."""
+    parsed = _load_sodacl(yaml_path, variables)
     key = f"{SODACL_CHECKS_FOR_PREFIX}{dataset}"
     if key not in parsed:
         return []
@@ -112,7 +144,7 @@ def _parse_check_identifiers_from_yaml(
         if isinstance(item, dict):
             for check_def, config in item.items():
                 if isinstance(config, dict) and "name" in config:
-                    identifiers.append(_sanitize_check_name(str(config["name"])))  # ty: ignore[invalid-argument-type]
+                    identifiers.append(_sanitize_check_name(str(config["name"])))
                 else:
                     identifiers.append(_sanitize_check_name(str(check_def)) or f"soda_{i}")
                 break
@@ -159,6 +191,25 @@ def _collect_check_identifiers_for_dataset(
     return all_identifiers
 
 
+def _scan_error_message(scan: Any) -> str | None:
+    """Return a description of the errors a finished scan reported, or None if it had none.
+
+    Newer soda-core versions expose ``has_errors``; soda-core 3 exposes ``has_error_logs``.
+    """
+    if callable(getattr(scan, "has_errors", None)) and scan.has_errors() is True:
+        get_tracebacks = getattr(scan, "get_error_traceback_str_list", None)
+        tracebacks = get_tracebacks() if callable(get_tracebacks) else []
+        return (
+            "; ".join(str(t) for t in tracebacks)
+            if isinstance(tracebacks, list) and tracebacks
+            else "unknown"
+        )
+    if callable(getattr(scan, "has_error_logs", None)) and scan.has_error_logs() is True:
+        get_logs_text = getattr(scan, "get_error_logs_text", None)
+        return str(get_logs_text()) if callable(get_logs_text) else "unknown"
+    return None
+
+
 def _filter_results_for_dataset(scan_results: Any, dataset: str) -> list[Any]:
     """Filter scan results to only include checks for the given dataset."""
     checks = _field(scan_results, "checks", "check_results") or []
@@ -196,8 +247,6 @@ def _get_severity(soda_check: Any, default_severity: str = "warn") -> str:
 
 def _to_dagster_severity(severity: str) -> Any:
     """Convert Soda severity to Dagster AssetCheckSeverity."""
-    from dagster import AssetCheckSeverity
-
     severity_lower = severity.lower() if severity else "warn"
     if severity_lower in ("error", "fail"):
         return AssetCheckSeverity.ERROR
@@ -252,8 +301,10 @@ class SodaScanComponent(Component, Model, Resolvable):
     blocking: bool = Field(
         default=False,
         description=(
-            "When true, the checks are blocking: a failed ERROR-severity check stops downstream "
-            "assets in the run, as a non-zero ``soda scan`` exit code stops a pipeline."
+            "When true, the checks are blocking: a failed check stops downstream assets in the "
+            "run, as a non-zero ``soda scan`` exit code stops a pipeline. A check whose Soda "
+            "outcome is ``fail`` is reported with ERROR severity (the severity Dagster requires "
+            "to block); a ``warn`` outcome never blocks."
         ),
     )
     blocking_by_asset_key: dict[str, bool] | None = Field(
@@ -283,8 +334,7 @@ class SodaScanComponent(Component, Model, Resolvable):
     def _parse_datasets_from_yaml(self, yaml_path: Path) -> list[str]:
         """Extract dataset names from a SodaCL YAML file."""
         datasets: list[str] = []
-        content = yaml_path.read_text(encoding="utf-8")
-        parsed = safe_load_yaml(content) or {}
+        parsed = _load_sodacl(yaml_path, self.variables)
 
         for key in parsed.keys():
             if isinstance(key, str) and key.startswith(SODACL_CHECKS_FOR_PREFIX):
@@ -299,10 +349,25 @@ class SodaScanComponent(Component, Model, Resolvable):
         if not self.working_directory:
             return project_root
         working_directory = Path(self.working_directory)
-        return working_directory if working_directory.is_absolute() else project_root / working_directory
+        return (
+            working_directory
+            if working_directory.is_absolute()
+            else project_root / working_directory
+        )
 
     def _is_blocking(self, asset_key: AssetKey) -> bool:
         return (self.blocking_by_asset_key or {}).get(asset_key.to_user_string(), self.blocking)
+
+    def _run_scan(self, config_path: Path, checks_files: list[Path]) -> Any:
+        scan = Scan()
+        scan.set_data_source_name(self.data_source_name)
+        if self.variables:
+            scan.add_variables({k: str(v) for k, v in self.variables.items()})
+        _add_configuration(scan, str(config_path))
+        for checks_file in checks_files:
+            _add_sodacl_file(scan, str(checks_file))
+        scan.execute()
+        return scan
 
     def _resolve_asset_key(self, soda_dataset: str) -> AssetKey:
         """Map Soda dataset name to Dagster AssetKey using asset_key_map."""
@@ -391,55 +456,33 @@ class SodaScanComponent(Component, Model, Resolvable):
                                 self.checks_paths, base_dir
                             )
 
-                            previous_cwd = os.getcwd()
                             if self.working_directory:
-                                os.chdir(base_dir)
-                            try:
-                                scan = Scan()
-                                scan.set_data_source_name(self.data_source_name)
-                                if self.variables:
-                                    scan.add_variables(
-                                        {k: str(v) for k, v in self.variables.items()}
-                                    )
-                                _add_configuration(scan, str(config_path))
+                                with _WORKING_DIRECTORY_LOCK:
+                                    previous_cwd = os.getcwd()
+                                    os.chdir(base_dir)
+                                    try:
+                                        scan = self._run_scan(config_path, resolved_checks_paths)
+                                    finally:
+                                        os.chdir(previous_cwd)
+                            else:
+                                scan = self._run_scan(config_path, resolved_checks_paths)
 
-                                for checks_file in resolved_checks_paths:
-                                    _add_sodacl_file(scan, str(checks_file))
-
-                                scan.execute()
-                            finally:
-                                if self.working_directory:
-                                    os.chdir(previous_cwd)
-
-                            has_errors = getattr(scan, "has_errors", None)
-                            if callable(has_errors):
-                                scan_has_errors = has_errors()
-                                if scan_has_errors is True:
-                                    get_error_tracebacks = getattr(
-                                        scan, "get_error_traceback_str_list", None
-                                    )
-                                    error_msgs_raw = (
-                                        get_error_tracebacks()
-                                        if callable(get_error_tracebacks)
-                                        else []
-                                    )
-                                    error_msgs = (
-                                        [str(msg) for msg in error_msgs_raw]
-                                        if isinstance(error_msgs_raw, list)
-                                        else []
-                                    )
-                                    message = "; ".join(error_msgs) if error_msgs else "unknown"
-                                    yield from _yield_failed_all(
-                                        f"Soda scan reported errors: {message}"
-                                    )
-                                    return
+                            error_message = _scan_error_message(scan)
+                            if error_message:
+                                yield from _yield_failed_all(
+                                    f"Soda scan reported errors: {error_message}"
+                                )
+                                return
 
                             if hasattr(scan, "get_scan_results"):
                                 scan_results = scan.get_scan_results()
                             elif hasattr(scan, "build_scan_results"):
                                 scan_results = scan.build_scan_results()
                             else:
-                                scan_results = scan
+                                raise AttributeError(
+                                    "Scan has neither get_scan_results nor build_scan_results; "
+                                    "this version of soda-core is not supported"
+                                )
                             dataset_results = _filter_results_for_dataset(scan_results, dataset)
                         except Exception as e:
                             yield from _yield_failed_all(
@@ -492,7 +535,11 @@ class SodaScanComponent(Component, Model, Resolvable):
                                 passed=passed,
                                 asset_key=asset_key,
                                 check_name=check_name,
-                                severity=_to_dagster_severity(severity),
+                                severity=(
+                                    AssetCheckSeverity.ERROR
+                                    if blocking and outcome == "fail"
+                                    else _to_dagster_severity(severity)
+                                ),
                                 metadata={
                                     k: MetadataValue.text(str(v)) for k, v in metadata.items()
                                 },

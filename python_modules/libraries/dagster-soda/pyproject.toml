@@ -30,6 +30,8 @@ test = [
     "dagster[test]",
     "dagster-shared",
     "dagster-dg-cli",
+    "duckdb",
+    "soda-core-duckdb",
 ]
 
 [tool.uv]
