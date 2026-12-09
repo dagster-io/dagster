@@ -26,15 +26,15 @@ _MAX_ANCESTRY_DEPTH = 64
 
 @whitelist_for_serdes
 @record
-class PipesLaunchHandle:
-    """Durable record of an external run launched by a pipes client.
+class ExternalRunLaunchHandle:
+    """Durable record of an external run launched by a step.
 
     Written to the event log at launch so that a later execution of the same step (step
     retry, resumed run worker, or run-level retry) can find the in-flight external run
     and reattach to it instead of launching a duplicate.
     """
 
-    client_name: str
+    engine_name: str
     external_run_id: str
     step_key: str
     retry_number: int
@@ -46,18 +46,18 @@ class PipesLaunchHandle:
 def record_external_launch(
     context: "OpExecutionContext | AssetExecutionContext",
     *,
-    client_name: str,
+    engine_name: str,
     external_run_id: str,
     external_run_url: str | None = None,
     extras: Mapping[str, Any] | None = None,
-) -> PipesLaunchHandle:
-    """Persist a :py:class:`PipesLaunchHandle` for the current step as an engine event.
+) -> ExternalRunLaunchHandle:
+    """Persist a :py:class:`ExternalRunLaunchHandle` for the current step as an engine event.
 
     Call immediately after starting the external run, before polling it.
     """
     step_key = context.get_step_execution_context().step.key
-    handle = PipesLaunchHandle(
-        client_name=client_name,
+    handle = ExternalRunLaunchHandle(
+        engine_name=engine_name,
         external_run_id=external_run_id,
         step_key=step_key,
         retry_number=context.retry_number,
@@ -66,22 +66,22 @@ def record_external_launch(
         extras=dict(extras) if extras else {},
     )
     _report_handle_event(
-        context, handle, f"[pipes] Launched external run {external_run_id} via {client_name}."
+        context, handle, f"[pipes] Launched external run {external_run_id} via {engine_name}."
     )
     return handle
 
 
 def record_external_reattach(
     context: "OpExecutionContext | AssetExecutionContext",
-    handle: PipesLaunchHandle,
-) -> PipesLaunchHandle:
+    handle: ExternalRunLaunchHandle,
+) -> ExternalRunLaunchHandle:
     """Persist a reattachment to a previously launched external run.
 
     Re-emits the handle (with the current retry number) so the freshest handle lives in
     the current run's event log, and the launch → reattach chain is auditable.
     """
-    updated = PipesLaunchHandle(
-        client_name=handle.client_name,
+    updated = ExternalRunLaunchHandle(
+        engine_name=handle.engine_name,
         external_run_id=handle.external_run_id,
         step_key=context.get_step_execution_context().step.key,
         retry_number=context.retry_number,
@@ -93,14 +93,14 @@ def record_external_reattach(
         context,
         updated,
         f"[pipes] Reattached to in-progress external run {handle.external_run_id} via"
-        f" {handle.client_name}.",
+        f" {handle.engine_name}.",
     )
     return updated
 
 
 def _report_handle_event(
     context: "OpExecutionContext | AssetExecutionContext",
-    handle: PipesLaunchHandle,
+    handle: ExternalRunLaunchHandle,
     message: str,
 ) -> None:
     metadata: dict[str, MetadataValue] = {
@@ -119,9 +119,9 @@ def _report_handle_event(
 def find_latest_launch_handle(
     context: "OpExecutionContext | AssetExecutionContext",
     *,
-    client_name: str,
-) -> PipesLaunchHandle | None:
-    """Find the most recent launch handle recorded by `client_name` for the current step.
+    engine_name: str,
+) -> ExternalRunLaunchHandle | None:
+    """Find the most recent launch handle recorded by `engine_name` for the current step.
 
     Searches the current run's event log first (covering step retries and resumed run
     workers), then walks the parent run chain — but only across from-failure retries, so
@@ -136,7 +136,7 @@ def find_latest_launch_handle(
         instance=context.instance,
         run=context.dagster_run,
         step_key=context.get_step_execution_context().step.key,
-        client_name=client_name,
+        engine_name=engine_name,
     )
 
 
@@ -145,13 +145,13 @@ def find_latest_launch_handle_for_run(
     instance: "DagsterInstance",
     run: DagsterRun,
     step_key: str,
-    client_name: str,
-) -> PipesLaunchHandle | None:
+    engine_name: str,
+) -> ExternalRunLaunchHandle | None:
     current: DagsterRun | None = run
     seen: set[str] = set()
     while current and current.run_id not in seen and len(seen) < _MAX_ANCESTRY_DEPTH:
         seen.add(current.run_id)
-        handle = _latest_handle_in_run(instance, current.run_id, step_key, client_name)
+        handle = _latest_handle_in_run(instance, current.run_id, step_key, engine_name)
         if handle:
             return handle
         if not _is_from_failure_retry(current):
@@ -167,8 +167,8 @@ def _is_from_failure_retry(run: DagsterRun) -> bool:
 
 
 def _latest_handle_in_run(
-    instance: "DagsterInstance", run_id: str, step_key: str, client_name: str
-) -> PipesLaunchHandle | None:
+    instance: "DagsterInstance", run_id: str, step_key: str, engine_name: str
+) -> ExternalRunLaunchHandle | None:
     entries = instance.all_logs(run_id, of_type=DagsterEventType.ENGINE_EVENT)
     for entry in reversed(entries):
         if entry.step_key != step_key or entry.dagster_event is None:
@@ -178,13 +178,13 @@ def _latest_handle_in_run(
         if not isinstance(value, TextMetadataValue) or value.value is None:
             continue
         try:
-            handle = deserialize_value(value.value, PipesLaunchHandle)
+            handle = deserialize_value(value.value, ExternalRunLaunchHandle)
         except Exception:
             # An unreadable handle (e.g. written by a different dagster version) must
             # not cause the step to fail.
             _logger.warning("Ignoring unreadable launch handle in run %s", run_id, exc_info=True)
             continue
 
-        if handle.step_key == step_key and handle.client_name == client_name:
+        if handle.step_key == step_key and handle.engine_name == engine_name:
             return handle
     return None

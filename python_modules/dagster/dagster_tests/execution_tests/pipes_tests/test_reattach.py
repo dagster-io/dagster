@@ -14,7 +14,7 @@ from dagster._core.pipes.client import PipesClient, PipesClientCompletedInvocati
 from dagster._core.pipes.context import PipesExtras
 from dagster._core.pipes.reattach import (
     PIPES_LAUNCH_HANDLE_METADATA_KEY,
-    PipesLaunchHandle,
+    ExternalRunLaunchHandle,
     find_latest_launch_handle,
     find_latest_launch_handle_for_run,
     record_external_launch,
@@ -67,7 +67,7 @@ def test_launch_records_handle(client):
         handles = _handles_from_run(instance, result.run_id, "my_asset")
         assert len(handles) == 1
         handle = handles[0]
-        assert handle.client_name == "ReattachableSubprocessClient"
+        assert handle.engine_name == "ReattachableSubprocessClient"
         assert handle.step_key == "my_asset"
         assert handle.retry_number == 0
         workdir = Path(handle.extras["workdir"])
@@ -135,7 +135,7 @@ def test_reattach_semantics(client):
 
 def test_ancestry_lookup():
     # Handles written in a parent run are found from a from-failure retry of that run,
-    # but not from an intentional re-execution, a different step, or a different client.
+    # but not from an intentional re-execution, a different step, or a different engine.
     with dg.instance_for_test() as instance:
         parent = _add_run(instance, run_id=str(uuid.uuid4()))
         retry_child = _add_run(
@@ -152,15 +152,15 @@ def test_ancestry_lookup():
             root_run_id=parent.run_id,
         )
 
-        def _find(run, step_key="the_step", client_name="ReattachableSubprocessClient"):
+        def _find(run, step_key="the_step", engine_name="ReattachableSubprocessClient"):
             return find_latest_launch_handle_for_run(
-                instance=instance, run=run, step_key=step_key, client_name=client_name
+                instance=instance, run=run, step_key=step_key, engine_name=engine_name
             )
 
         assert _find(retry_child) is None
 
-        handle = PipesLaunchHandle(
-            client_name="ReattachableSubprocessClient",
+        handle = ExternalRunLaunchHandle(
+            engine_name="ReattachableSubprocessClient",
             external_run_id="ext-123",
             step_key="the_step",
             retry_number=0,
@@ -183,9 +183,9 @@ def test_ancestry_lookup():
         # parent's handle
         assert _find(reexecution_child) is None
 
-        # step_key or client mismatch finds nothing
+        # step_key or engine_name mismatch finds nothing
         assert _find(retry_child, step_key="other_step") is None
-        assert _find(retry_child, client_name="OtherClient") is None
+        assert _find(retry_child, engine_name="OtherClient") is None
 
 
 # ########################
@@ -233,7 +233,7 @@ class ReattachableSubprocessClient(PipesClient):
             message_reader=PipesTempFileMessageReader(),
             extras=extras,
         ) as session:
-            handle = find_latest_launch_handle(context, client_name="ReattachableSubprocessClient")
+            handle = find_latest_launch_handle(context, engine_name="ReattachableSubprocessClient")
             if handle and self._get_state(handle) in (
                 ExternalRunState.RUNNING,
                 ExternalRunState.SUCCESS,
@@ -256,7 +256,7 @@ class ReattachableSubprocessClient(PipesClient):
 
     def _launch(
         self, context: OpExecutionContext | AssetExecutionContext, cmd: str
-    ) -> PipesLaunchHandle:
+    ) -> ExternalRunLaunchHandle:
         external_run_id = str(uuid.uuid4())
         workdir = self.root / external_run_id
         workdir.mkdir()
@@ -269,7 +269,7 @@ class ReattachableSubprocessClient(PipesClient):
         )
         return record_external_launch(
             context,
-            client_name="ReattachableSubprocessClient",
+            engine_name="ReattachableSubprocessClient",
             external_run_id=external_run_id,
             extras={
                 "workdir": str(workdir),
@@ -278,7 +278,7 @@ class ReattachableSubprocessClient(PipesClient):
             },
         )
 
-    def _get_state(self, handle: PipesLaunchHandle) -> ExternalRunState:
+    def _get_state(self, handle: ExternalRunLaunchHandle) -> ExternalRunState:
         workdir = Path(handle.extras["workdir"])
         exit_status_file = workdir / "exit_status"
         if exit_status_file.exists():
@@ -301,7 +301,7 @@ class ReattachableSubprocessClient(PipesClient):
         # process gone without writing a status file: unrecoverable
         return ExternalRunState.FAILED
 
-    def _poll_to_completion(self, handle: PipesLaunchHandle) -> int:
+    def _poll_to_completion(self, handle: ExternalRunLaunchHandle) -> int:
         workdir = Path(handle.extras["workdir"])
         exit_status_file = workdir / "exit_status"
         deadline = time.time() + POLL_TIMEOUT_SECONDS
@@ -334,14 +334,14 @@ def _process_create_time(pid: int) -> str | None:
     return result.stdout.strip() or None
 
 
-def _handles_from_run(instance, run_id: str, step_key: str) -> list[PipesLaunchHandle]:
+def _handles_from_run(instance, run_id: str, step_key: str) -> list[ExternalRunLaunchHandle]:
     handles = []
     for entry in instance.all_logs(run_id, of_type=DagsterEventType.ENGINE_EVENT):
         if entry.step_key != step_key or entry.dagster_event is None:
             continue
         value = entry.dagster_event.engine_event_data.metadata.get(PIPES_LAUNCH_HANDLE_METADATA_KEY)
         if value is not None:
-            handles.append(deserialize_value(value.value, PipesLaunchHandle))
+            handles.append(deserialize_value(value.value, ExternalRunLaunchHandle))
     return handles
 
 
