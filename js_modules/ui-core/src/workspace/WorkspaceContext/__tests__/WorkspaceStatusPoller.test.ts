@@ -44,10 +44,17 @@ describe('WorkspaceStatusPoller', () => {
 
   const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 
+  let visibilityState: DocumentVisibilityState = 'visible';
+  const setVisibility = (next: DocumentVisibilityState) => {
+    visibilityState = next;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
   beforeEach(() => {
     jest.resetAllMocks();
     mockGetData.mockResolvedValue({data: undefined, error: new Error('test error')});
-    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    visibilityState = 'visible';
+    jest.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibilityState);
     jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -190,31 +197,226 @@ describe('WorkspaceStatusPoller', () => {
     expect(subscriber).toHaveBeenCalledTimes(0);
   });
 
-  it('cleans up interval on destroy', () => {
-    mockGetCachedData.mockResolvedValue(undefined);
-    mockGetData.mockResolvedValue({data: undefined, error: new Error('test error')});
-    poller = new WorkspaceStatusPoller({
-      localCacheIdPrefix,
-      getData: mockGetData,
-      setCodeLocationStatusAtom: mockSetCodeLocationStatusAtom,
+  describe('cadence', () => {
+    beforeEach(() => {
+      mockGetData.mockImplementation(async () => ({data: makeData(makeStatus('loc1', 'v1'))}));
     });
-    const clearSpy = jest.spyOn(global, 'clearInterval');
-    poller.destroy();
-    expect(clearSpy).toHaveBeenCalled();
-    clearSpy.mockRestore();
+
+    // Polls at 0s, 5s, … 60s, at which point the poller is idle.
+    const goIdle = async () => {
+      poller = makePoller();
+      await advance(60000);
+      expect(mockGetData).toHaveBeenCalledTimes(13);
+      mockGetData.mockClear();
+    };
+
+    it('polls every 5s while there is input', async () => {
+      poller = makePoller();
+      for (let i = 0; i < 6; i++) {
+        await advance(30000);
+        window.dispatchEvent(new Event('wheel'));
+      }
+      expect(mockGetData).toHaveBeenCalledTimes(1 + 180 / 5);
+    });
+
+    it('polls every 30s after 60s without input', async () => {
+      await goIdle();
+      await advance(29999);
+      expect(mockGetData).toHaveBeenCalledTimes(0);
+      await advance(1);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+      await advance(60000);
+      expect(mockGetData).toHaveBeenCalledTimes(3);
+    });
+
+    it('polls on input when idle, then every 5s', async () => {
+      await goIdle();
+      await advance(10000);
+      window.dispatchEvent(new Event('keydown'));
+      // Not synchronously, so that a navigation in a click handler happens first.
+      expect(mockGetData).toHaveBeenCalledTimes(0);
+      await advance(0);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+      await advance(60000);
+      expect(mockGetData).toHaveBeenCalledTimes(13);
+    });
+
+    it('polls after a navigation made by the click that ends an idle period', async () => {
+      await goIdle();
+      await advance(10000);
+      const paths: string[] = [];
+      mockGetData.mockImplementation(async () => {
+        paths.push(window.location.pathname);
+        return {data: makeData(makeStatus('loc1', 'v1'))};
+      });
+      const link = document.createElement('a');
+      link.addEventListener('click', () => window.history.pushState({}, '', '/after-click'));
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      await advance(0);
+      expect(paths).toEqual(['/after-click']);
+      window.history.pushState({}, '', '/');
+    });
+
+    it('waits until 5s after the last poll when input ends an idle period', async () => {
+      await goIdle();
+      await advance(32000);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new Event('click'));
+      await advance(2999);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(mockGetData).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not poll more often however much input there is', async () => {
+      poller = makePoller();
+      for (let i = 0; i < 100; i++) {
+        window.dispatchEvent(new Event('keydown'));
+        await advance(100);
+      }
+      expect(mockGetData).toHaveBeenCalledTimes(3);
+    });
+
+    it('stays at 5s when idle until every location has loaded', async () => {
+      const loading = {
+        ...makeStatus('loc2', 'v1'),
+        loadStatus: RepositoryLocationLoadStatus.LOADING,
+      };
+      mockGetData.mockImplementation(async () => ({
+        data: makeData(makeStatus('loc1', 'v1'), loading),
+      }));
+      await goIdle();
+      await advance(30000);
+      expect(mockGetData).toHaveBeenCalledTimes(6);
+
+      mockGetData.mockImplementation(async () => ({
+        data: makeData(makeStatus('loc1', 'v1'), makeStatus('loc2', 'v2')),
+      }));
+      await advance(5000);
+      mockGetData.mockClear();
+      await advance(29999);
+      expect(mockGetData).toHaveBeenCalledTimes(0);
+      await advance(1);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes back to 5s when an idle poll finds a location loading', async () => {
+      await goIdle();
+      const loading = {
+        ...makeStatus('loc1', 'v2'),
+        loadStatus: RepositoryLocationLoadStatus.LOADING,
+      };
+      mockGetData.mockImplementation(async () => ({data: makeData(loading)}));
+      await advance(30000);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+      await advance(10000);
+      expect(mockGetData).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not poll while hidden, and polls at once on becoming visible', async () => {
+      poller = makePoller();
+      await advance(2000);
+      setVisibility('hidden');
+      await advance(600000);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+      setVisibility('visible');
+      await advance(0);
+      expect(mockGetData).toHaveBeenCalledTimes(2);
+      await advance(60000);
+      expect(mockGetData).toHaveBeenCalledTimes(14);
+    });
+
+    it('does not poll at once on becoming visible within 5s of the last poll', async () => {
+      poller = makePoller();
+      await advance(2000);
+      setVisibility('hidden');
+      await advance(1000);
+      setVisibility('visible');
+      await advance(1999);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(mockGetData).toHaveBeenCalledTimes(2);
+    });
+
+    it('polls when a tab opened in the background is first shown', async () => {
+      visibilityState = 'hidden';
+      poller = makePoller();
+      await advance(7000);
+      expect(mockGetData).toHaveBeenCalledTimes(0);
+      setVisibility('visible');
+      await advance(0);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+    });
+
+    it('resumes if the visibilitychange event is missed', async () => {
+      visibilityState = 'hidden';
+      poller = makePoller();
+      await advance(7000);
+      visibilityState = 'visible';
+      await advance(3000);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+    });
+
+    // `getData` is mocked, so this doesn't cover a real request that never returns: later polls
+    // join it in `fetchData` until it settles.
+    it('schedules the next poll without waiting for a response', async () => {
+      mockGetData.mockResolvedValueOnce({data: undefined, error: new Error('test error')});
+      mockGetData.mockReturnValue(new Promise(() => {}));
+      await goIdle();
+      await advance(30000);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+    });
+
+    it('polls at once on input after the machine wakes', async () => {
+      await goIdle();
+      jest.setSystemTime(Date.now() + 8 * 60 * 60 * 1000);
+      window.dispatchEvent(new Event('keydown'));
+      await advance(0);
+      expect(mockGetData).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps polling after the clock moves backwards', async () => {
+      poller = makePoller();
+      await advance(0);
+      jest.setSystemTime(Date.now() - 60 * 60 * 1000);
+      setVisibility('visible');
+      await advance(5000);
+      expect(mockGetData).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops one poller on destroy without affecting another', async () => {
+      const other = makePoller();
+      poller = makePoller();
+      poller.destroy();
+      mockGetData.mockClear();
+      await advance(10000);
+      setVisibility('visible');
+      expect(mockGetData).toHaveBeenCalledTimes(2);
+      other.destroy();
+      mockGetData.mockClear();
+      window.dispatchEvent(new Event('click'));
+      setVisibility('visible');
+      await advance(120000);
+      window.dispatchEvent(new Event('click'));
+      await advance(120000);
+      expect(mockGetData).toHaveBeenCalledTimes(0);
+    });
   });
 
-  it('does not poll when document is hidden', () => {
-    mockGetCachedData.mockResolvedValue(undefined);
-    mockGetData.mockResolvedValue({data: undefined, error: new Error('test error')});
-    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    poller = new WorkspaceStatusPoller({
-      localCacheIdPrefix,
-      getData: mockGetData,
-      setCodeLocationStatusAtom: mockSetCodeLocationStatusAtom,
-    });
-    jest.advanceTimersByTime(10000);
-    expect(mockGetData).not.toHaveBeenCalled();
+  it('ignores a response that arrives after destroy', async () => {
+    let resolve: (value: unknown) => void = () => {};
+    mockGetData.mockReturnValue(new Promise((res) => (resolve = res)));
+    const subscriber = jest.fn();
+    poller = makePoller();
+    poller.subscribe(subscriber);
+    poller.destroy();
+    resolve({data: makeData(makeStatus('loc1', 'v1'))});
+    await advance(120000);
+    expect(subscriber).not.toHaveBeenCalled();
+    expect(mockSetCodeLocationStatusAtom).not.toHaveBeenCalled();
+    expect(mockGetData).toHaveBeenCalledTimes(1);
   });
 
   describe('atom updates', () => {
