@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   Colors,
@@ -135,9 +136,16 @@ export const BackfillPreviewDialog = ({
         style={{maxHeight: '50vh'}}
         data-testid={testId('backfill-preview-modal-content')}
       >
-        {error && <div role="alert">{error.message}</div>}
-        {metadataResult.error && <div role="alert">{metadataResult.error.message}</div>}
-        <BackfillPreviewTableHeader />
+        {(error || metadataResult.error) && (
+          <Box padding={{vertical: 12, horizontal: 20}} role="alert">
+            <Alert
+              intent="error"
+              title={error ? 'Unable to preview backfill' : 'Unable to load upstream asset details'}
+              description={error?.message ?? metadataResult.error?.message}
+            />
+          </Box>
+        )}
+        {(!error || previewRows.length > 0) && <BackfillPreviewTableHeader />}
         <Inner totalHeight={totalHeight}>
           {items.map(({index, size, start}) => {
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion

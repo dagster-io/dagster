@@ -36,7 +36,11 @@ import {
 import {WorkspaceProvider} from '../../workspace/WorkspaceContext/WorkspaceContext';
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
 import {buildRepoAddress} from '../../workspace/buildRepoAddress';
-import {BACKFILL_PREVIEW_METADATA_QUERY, BACKFILL_PREVIEW_QUERY} from '../BackfillPreviewDialog';
+import {
+  BACKFILL_PREVIEW_METADATA_QUERY,
+  BACKFILL_PREVIEW_QUERY,
+  BackfillPreviewDialog,
+} from '../BackfillPreviewDialog';
 import {
   LAUNCH_ASSET_WARNINGS_QUERY,
   LaunchAssetChoosePartitionsDialog,
@@ -61,6 +65,36 @@ const workspaceMocks = buildWorkspaceMocks([]);
 
 describe('launchAssetChoosePartitionsDialog', () => {
   afterEach(restoreViewportClientRect);
+
+  it('shows the reason a backfill cannot be previewed', async () => {
+    const preview = buildQueryMock<BackfillPreviewQuery, BackfillPreviewQueryVariables>({
+      query: BACKFILL_PREVIEW_QUERY,
+      variables: {
+        assetKeys: [{path: ['daily']}],
+        partitionNames: ['a'],
+        allPartitions: false,
+        includeMissingUpstream: true,
+      },
+      error: new Error('Required upstream partition does not exist'),
+    });
+    render(
+      <MemoryRouter>
+        <MockedProvider mocks={[preview]}>
+          <BackfillPreviewDialog
+            isOpen
+            includeMissingUpstream
+            setOpen={() => {}}
+            assets={[buildAsset('daily', ['a'])]}
+            keysFiltered={['a']}
+          />
+        </MockedProvider>
+      </MemoryRouter>,
+    );
+    const alert = within(await screen.findByRole('alert'));
+    expect(alert.getByText('Unable to preview backfill')).toBeVisible();
+    expect(alert.getByText('Required upstream partition does not exist')).toBeVisible();
+    expect(screen.queryByText('Partitions to launch')).toBeNull();
+  });
 
   it('shows the definition and policy of each added asset in an all-partitions preview', async () => {
     mockViewportClientRect();
