@@ -232,12 +232,27 @@ def test_blocking_warn_outcome_does_not_block_but_fail_outcome_does(project: Pat
         return ran, [e for e in result.get_asset_check_evaluations() if not e.passed]
 
     # orders has 2 rows: the warn threshold trips without the check failing.
-    ran, failed = run(
-        "checks for orders:\n  - row_count:\n      name: few rows\n      warn: when < 10\n"
-    )
+    ran, failed = run("checks for orders:\n  - row_count:\n      warn: when < 10\n")
     assert ran
     assert [e.severity for e in failed] == [AssetCheckSeverity.WARN]
 
     ran, failed = run("checks for orders:\n  - row_count > 10\n")
     assert not ran
     assert [e.severity for e in failed] == [AssetCheckSeverity.ERROR]
+
+
+def test_unnamed_check_with_warn_and_fail_thresholds_matches_soda_results(project: Path) -> None:
+    (project / "checks" / "orders.yml").write_text(
+        "checks for orders:\n"
+        "  - row_count:\n"
+        "      fail: when > 100\n"
+        "      warn: when < 10\n"
+        "  - min(amount) >= 1:\n"
+        "      warn: when < 5\n"
+    )
+    evaluations = _evaluations(project, working_directory=".")
+    assert not [e for e in evaluations if "error" in e.metadata]
+    assert {e.check_name: e.passed for e in evaluations} == {
+        "row_count_warn_when___10_fail_when___100": False,  # warn outcome
+        "min_amount_____1_warn_when___5": True,
+    }

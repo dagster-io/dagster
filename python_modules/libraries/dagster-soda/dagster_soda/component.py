@@ -126,6 +126,22 @@ def _load_sodacl(yaml_path: Path, variables: dict[str, str] | None = None) -> di
     return substituted if isinstance(substituted, dict) else {}
 
 
+def _soda_check_name(check_def: str, config: Any) -> str:
+    """The name Soda reports for a check that has no ``name:``.
+
+    Soda appends the ``warn`` then ``fail`` thresholds to the check line, in that order
+    whatever the YAML order: ``row_count`` with ``warn: when < 10`` is reported as
+    ``row_count warn when < 10``.
+    """
+    name = check_def
+    if isinstance(config, dict):
+        for threshold in ("warn", "fail"):
+            condition = config.get(threshold)
+            if isinstance(condition, str):
+                name += f" {threshold} {condition}"
+    return name
+
+
 def _parse_check_identifiers_from_yaml(
     yaml_path: Path, dataset: str, variables: dict[str, str] | None = None
 ) -> list[str]:
@@ -146,7 +162,10 @@ def _parse_check_identifiers_from_yaml(
                 if isinstance(config, dict) and "name" in config:
                     identifiers.append(_sanitize_check_name(str(config["name"])))
                 else:
-                    identifiers.append(_sanitize_check_name(str(check_def)) or f"soda_{i}")
+                    identifiers.append(
+                        _sanitize_check_name(_soda_check_name(str(check_def), config))
+                        or f"soda_{i}"
+                    )
                 break
         elif isinstance(item, str):
             identifiers.append(_sanitize_check_name(item) or f"soda_{i}")
