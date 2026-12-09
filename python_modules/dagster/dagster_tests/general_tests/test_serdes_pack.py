@@ -512,6 +512,8 @@ def test_instigator_cursor_unknown_version_raises():
 
     with pytest.raises(DagsterInvariantViolationError, match="Invalid serialized cursor version"):
         asset_daemon_cursor_from_instigator_serialized_cursor(future_cursor, None)
+
+
 def test_skip_when_empty_fields_round_trip():
     """Field presence varies per instance for skip_when_empty_fields classes, so
     a columnar table must not drop values that only some instances carry."""
