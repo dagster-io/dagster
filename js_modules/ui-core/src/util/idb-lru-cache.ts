@@ -8,6 +8,8 @@ interface CacheOptions {
   maxCount: number;
 }
 
+const DB_NAME_PREFIX = 'idb-lru-cache-v1-';
+
 class IDBError extends Error {
   constructor(
     message: string,
@@ -33,7 +35,7 @@ class IDBLRUCache<T> {
   private hasOpened = false;
 
   constructor({dbName, dbVersion, maxCount}: CacheOptions) {
-    this.dbName = `idb-lru-cache-v1-${dbName}`;
+    this.dbName = `${DB_NAME_PREFIX}${dbName}`;
     this.maxCount = maxCount;
     this.dbVersion = dbVersion;
     this.lruCache = new LRUCache<T>(maxCount);
@@ -164,4 +166,13 @@ class IDBLRUCache<T> {
 
 export function cache<T>(options: CacheOptions): IDBLRUCache<T> {
   return new IDBLRUCache<T>(options);
+}
+
+// Best-effort: storage may be blocked, and the delete waits for other tabs to close the database.
+export function deleteCache(dbName: string) {
+  try {
+    indexedDB.deleteDatabase(`${DB_NAME_PREFIX}${dbName}`);
+  } catch {
+    // Nothing to clean up if IndexedDB is unavailable.
+  }
 }

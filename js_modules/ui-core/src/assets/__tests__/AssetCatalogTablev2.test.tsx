@@ -50,6 +50,7 @@ jest.mock('../../util/idb-lru-cache', () => {
       mockedCache.constructorArgs = args;
       return mockedCache;
     },
+    deleteCache: jest.fn(),
   };
 });
 

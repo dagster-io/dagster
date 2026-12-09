@@ -1,12 +1,14 @@
 import {MockedProvider} from '@apollo/client/testing';
-import {renderHook, waitFor} from '@testing-library/react';
+import {act, renderHook, waitFor} from '@testing-library/react';
 
+import {AppContext} from '../../app/AppContext';
 import {
   buildAssetKey,
   buildAssetNode,
   buildAssetRecord,
   buildAssetRecordConnection,
   buildDefinitionTag,
+  buildPythonError,
   buildRepository,
   buildRepositoryLocation,
   buildTeamAssetOwner,
@@ -45,6 +47,7 @@ jest.mock('../../util/idb-lru-cache', () => {
       mockedCacheInstance.constructorArgs = args;
       return mockedCacheInstance;
     },
+    deleteCache: jest.fn(),
   };
 });
 
@@ -191,15 +194,7 @@ describe('useAllAssets', () => {
       {
         initialProps: {skip: false},
         wrapper(props) {
-          // Bypass the Apollo cache so the restarted fetch reaches the mocks.
-          return (
-            <MockedProvider
-              defaultOptions={{query: {fetchPolicy: 'network-only'}}}
-              mocks={[firstMock, secondMock]}
-            >
-              {props.children}
-            </MockedProvider>
-          );
+          return <MockedProvider mocks={[firstMock, secondMock]}>{props.children}</MockedProvider>;
         },
       },
     );
@@ -216,6 +211,78 @@ describe('useAllAssets', () => {
       expect(result.current.assets?.length).toBe(2);
     });
     expect(secondResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps separate IndexedDB data for each deployment', async () => {
+    const cacheInstance = getMockCacheInstance();
+
+    renderHook(() => useAllAssets({skip: true}), {
+      wrapper(props) {
+        return (
+          <AppContext.Provider
+            value={{
+              basePath: '',
+              rootServerURI: '',
+              telemetryEnabled: false,
+              localCacheIdPrefix: '/staging',
+            }}
+          >
+            <MockedProvider>{props.children}</MockedProvider>
+          </AppContext.Provider>
+        );
+      },
+    });
+
+    expect(cacheInstance.constructorArgs).toEqual([
+      {dbName: '/staging/MaterializedAssets', maxCount: 1},
+    ]);
+  });
+
+  it('retries a Python error once after 1s and then falls back to the normal poll interval until it clears', async () => {
+    jest.useFakeTimers();
+    try {
+      const mock = buildQueryMock<AssetRecordsQuery, AssetRecordsQueryVariables>({
+        query: ASSET_RECORDS_QUERY,
+        variables: {limit: 10},
+        data: {assetRecordsOrError: buildPythonError()},
+        maxUsageCount: 4,
+      });
+      const mockResult = getMockResultFn(mock);
+      const successMock = createMock({
+        limit: 10,
+        nodes: [buildAssetRecord({id: 'asset-id-1'})],
+        returnedCursor: null,
+      });
+
+      const {result, unmount} = renderHook(() => useAllAssets({batchLimit: 10}), {
+        wrapper(props) {
+          return <MockedProvider mocks={[mock, successMock]}>{props.children}</MockedProvider>;
+        },
+      });
+      const advance = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+      await advance(500);
+      expect(result.current.error).not.toBeNull();
+      expect(mockResult).toHaveBeenCalledTimes(1);
+
+      await advance(1000);
+      expect(mockResult).toHaveBeenCalledTimes(2);
+
+      await advance(60_000);
+      expect(mockResult).toHaveBeenCalledTimes(2);
+
+      await advance(5 * 60_000);
+      expect(mockResult).toHaveBeenCalledTimes(4);
+      expect(result.current.error).not.toBeNull();
+
+      await advance(5 * 60_000);
+      expect(result.current.assets?.length).toBe(1);
+      expect(result.current.error).toBeNull();
+
+      unmount();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('dedupes SDAs that are defined in multiple locations and combines their definitions', async () => {

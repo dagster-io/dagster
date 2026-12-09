@@ -4,12 +4,13 @@ import {ApolloClient, ApolloQueryResult, gql, useApolloClient} from '../apollo-c
 import {WorkspaceAssetNode} from './WorkspaceAssetNode';
 import {PYTHON_ERROR_FRAGMENT} from '../app/PythonErrorFragment';
 import {PythonErrorFragment} from '../app/types/PythonErrorFragment.types';
+import {usePrefixedCacheKey} from '../app/usePrefixedCacheKey';
 import {tokenForAssetKey} from '../asset-graph/Utils';
 import {AssetNodeKeyFragment} from '../asset-graph/types/AssetNode.types';
 import {AssetGroupSelector} from '../graphql/types';
 import {CacheData} from '../search/useIndexedDBCachedQuery';
 import {hashObject} from '../util/hashObject';
-import {cache} from '../util/idb-lru-cache';
+import {cache, deleteCache} from '../util/idb-lru-cache';
 import {weakMapMemoize} from '../util/weakMapMemoize';
 import {
   AssetRecordsQuery,
@@ -69,7 +70,7 @@ export function useAllAssets({
   skip?: boolean;
 } = {}) {
   const client = useApolloClient();
-  const manager = getFetchManager(client);
+  const manager = getFetchManager(client, usePrefixedCacheKey('MaterializedAssets'));
   const [materializedAssets, setMaterializedAssets] = useState<AssetRecord[]>(() => {
     const assetsOrError = manager.getAssetsOrError();
     if (assetsOrError instanceof Array) {
@@ -92,6 +93,7 @@ export function useAllAssets({
       }
       if (assetsOrError instanceof Array) {
         setMaterializedAssets(assetsOrError);
+        setError(null);
       } else {
         setError(assetsOrError);
       }
@@ -133,7 +135,20 @@ export function useAllAssets({
 
 export type Asset = ReturnType<typeof useAllAssets>['assets'][number];
 
-const getFetchManager = weakMapMemoize((client: ApolloClient<any>) => new FetchManager(client));
+// One-time migration: delete the database that every deployment used to share. Safe to remove
+// once old clients have cleaned it up.
+let didDeleteUnscopedCache = false;
+function deleteUnscopedCache() {
+  if (didDeleteUnscopedCache) {
+    return;
+  }
+  didDeleteUnscopedCache = true;
+  deleteCache('MaterializedAssets');
+}
+
+const getFetchManager = weakMapMemoize(
+  (client: ApolloClient<any>, dbName: string) => new FetchManager(client, dbName),
+);
 
 class FetchManager {
   private _assetsOrError: AssetRecord[] | PythonErrorFragment | null = null;
@@ -143,9 +158,13 @@ class FetchManager {
   private _batchLimit = DEFAULT_BATCH_LIMIT;
   private _cache: ReturnType<typeof cache<CacheData<AssetRecord[]>>>;
 
-  constructor(private readonly client: ApolloClient<any>) {
-    this._cache = cache<CacheData<AssetRecord[]>>({dbName: 'MaterializedAssets', maxCount: 1});
+  constructor(
+    private readonly client: ApolloClient<any>,
+    dbName: string,
+  ) {
+    this._cache = cache<CacheData<AssetRecord[]>>({dbName, maxCount: 1});
     this.loadFromIndexedDB(); // Load from IndexedDB on construction, intentionally not awaited.
+    deleteUnscopedCache();
   }
 
   subscribe(callback: (assetsOrError: AssetRecord[] | PythonErrorFragment) => void) {
@@ -214,7 +233,7 @@ class FetchManager {
       }, 32);
     } else {
       if (pollInterval === RETRY_INTERVAL) {
-        // if we're already polling at 1s then set the poll interval back to 1m
+        // if we're already polling at 1s then set the poll interval back to 5m
         // to avoid spamming the server with a failing request...
         nextPollInterval = POLL_INTERVAL;
       } else {
@@ -232,7 +251,7 @@ class FetchManager {
       }
       this._fetchTimeout = setTimeout(() => {
         this._fetchTimeout = null;
-        this.fetchAssets();
+        this.fetchAssets(nextPollInterval);
       }, nextPollInterval);
     }
     return this._assetsOrError;
@@ -258,6 +277,8 @@ async function fetchAssets(client: ApolloClient<any>, batchLimit: number) {
     >({
       query: ASSET_RECORDS_QUERY,
       variables: {cursor, limit: batchLimit},
+      // Nothing else reads these records, and normalizing every page blocks the main thread.
+      fetchPolicy: 'no-cache',
     });
     if (!result || result.error) {
       throw new Error(result.error?.message ?? 'Unknown error');
