@@ -71,6 +71,12 @@ In the example below, the following asset will be automatically updated whenever
 - If an upstream asset is _observed_, this will only be treated as an update to the upstream asset if the data version has changed since the previous observation.
 - If an upstream asset is _materialized_, this will be treated as an update to the upstream asset regardless of the data version of that materialization.
 
+**Example: An unpartitioned asset waits for a missing day**
+
+Suppose `sales_summary` is an unpartitioned asset that uses `AutomationCondition.eager()` and depends on two daily partitions of `daily_orders`, `2026-12-01` and `2026-12-02`. If only Dec 1 has materialized, Dagster waits to request a run for `sales_summary` because Dec 2 is still missing.
+
+To find the missing day, open `daily_orders` in the Dagster UI and select **Partitions**. Once you materialize Dec 2, the next automation evaluation requests a run for `sales_summary`.
+
 To customize this behavior, see the [customizing eager](/guides/automate/declarative-automation/customizing-automation-conditions/customizing-eager-condition) guide.
 
 </TabItem>
