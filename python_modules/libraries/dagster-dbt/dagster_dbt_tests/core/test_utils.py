@@ -1,5 +1,7 @@
 import json
+from collections.abc import Set as AbstractSet
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -87,3 +89,49 @@ def test_select_all_on_fusion_keeps_isolated_nodes() -> None:
     assert isolated in selected
     assert selected == manifest["nodes"].keys()
     from_cli.assert_not_called()
+
+
+def test_select_unique_ids_by_node_class(test_dbt_model_versions_manifest: dict[str, Any]) -> None:
+    """`access:`, `version:` and `test_type:` match on the class of the dbt node."""
+    pytest.importorskip("dbt.version")
+
+    manifest = test_dbt_model_versions_manifest
+    models = {
+        unique_id: node
+        for unique_id, node in manifest["nodes"].items()
+        if node["resource_type"] == "model"
+    }
+    generic_tests = {
+        unique_id
+        for unique_id, node in manifest["nodes"].items()
+        if node["resource_type"] == "test" and node.get("test_metadata")
+    }
+    assert generic_tests
+
+    def _select(select: str) -> AbstractSet[str]:
+        return select_unique_ids(
+            select=select, exclude="", selector="", project=None, manifest_json=manifest
+        )
+
+    def _models(selected: AbstractSet[str]) -> AbstractSet[str]:
+        return {unique_id for unique_id in selected if unique_id in models}
+
+    assert _models(_select("access:protected")) == models.keys()
+    assert _models(_select("access:public")) == set()
+    assert _models(_select("version:latest")) == {
+        unique_id
+        for unique_id, node in models.items()
+        if node["version"] is not None and node["version"] == node["latest_version"]
+    }
+    assert _models(_select("version:old")) == {
+        unique_id
+        for unique_id, node in models.items()
+        if node["version"] is not None and node["version"] != node["latest_version"]
+    }
+    assert _models(_select("version:none")) == {
+        unique_id for unique_id, node in models.items() if node["version"] is None
+    }
+    assert _select("version:latest") and _select("version:old")
+
+    assert _select("test_type:generic") == generic_tests
+    assert _select("test_type:singular") == set()

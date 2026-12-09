@@ -141,7 +141,13 @@ def _select_unique_ids_from_manifest(
     import dbt.graph.cli as graph_cli
     import dbt.graph.selector as graph_selector
     from dbt.contracts.graph.manifest import Manifest
-    from dbt.contracts.graph.nodes import SavedQuery, SemanticModel
+    from dbt.contracts.graph.nodes import (
+        GenericTestNode,
+        ModelNode,
+        SavedQuery,
+        SemanticModel,
+        SingularTestNode,
+    )
     from dbt.contracts.selection import SelectorFile
     from dbt.graph.selector_spec import IndirectSelection, SelectionSpec
     from networkx import DiGraph
@@ -176,6 +182,41 @@ def _select_unique_ids_from_manifest(
             # manifest.json, and dbt reads it for `cautious` and `buildable` indirect selection.
             return list((self.get("depends_on") or {}).get("nodes") or [])
 
+    class _ModelShim(_DictShim):
+        """dbt's `access:` and `version:` selector methods only match instances of `ModelNode`."""
+
+        @property
+        def __class__(self):
+            return ModelNode
+
+        @property
+        def is_latest_version(self) -> bool:
+            # dbt derives this from `version` and `latest_version`; it is not a key in manifest.json.
+            return self.get("version") is not None and self.get("version") == self.get(
+                "latest_version"
+            )
+
+    class _GenericTestShim(_DictShim):
+        """dbt's `test_type:` selector method matches tests by the class of the node."""
+
+        @property
+        def __class__(self):
+            return GenericTestNode
+
+    class _SingularTestShim(_DictShim):
+        @property
+        def __class__(self):
+            return SingularTestNode
+
+    def _shim_node(info: Mapping[str, Any]) -> _DictShim:
+        resource_type = info.get("resource_type")
+        if resource_type == "model":
+            return _ModelShim(info)
+        if resource_type == "test":
+            # Only generic tests record the test macro they were generated from
+            return _GenericTestShim(info) if info.get("test_metadata") else _SingularTestShim(info)
+        return _DictShim(info)
+
     unit_tests = {}
     if DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION >= version.parse("1.8.0"):
         from dbt.contracts.graph.nodes import UnitTestDefinition
@@ -208,7 +249,7 @@ def _select_unique_ids_from_manifest(
         )
 
     manifest = Manifest(
-        nodes={unique_id: _DictShim(info) for unique_id, info in manifest_json["nodes"].items()},  # ty: ignore[invalid-argument-type]
+        nodes={unique_id: _shim_node(info) for unique_id, info in manifest_json["nodes"].items()},  # ty: ignore[invalid-argument-type]
         sources={  # ty: ignore[invalid-argument-type]
             unique_id: _DictShim(info) for unique_id, info in manifest_json["sources"].items()
         },
