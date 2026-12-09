@@ -192,11 +192,27 @@ export function assembleRangesFromTransitions(
   );
 }
 
+type PartitionDefinitionForComparison = {
+  description: string;
+  dimensionTypes: {name: string; dynamicPartitionsDefinitionName?: string | null}[];
+};
+
 export function partitionDefinitionsEqual(
-  a: {description: string; dimensionTypes: {name: string}[]},
-  b: {description: string; dimensionTypes: {name: string}[]},
+  a: PartitionDefinitionForComparison,
+  b: PartitionDefinitionForComparison,
 ) {
-  return a.description === b.description && isEqual(a.dimensionTypes, b.dimensionTypes);
+  return (
+    a.description === b.description &&
+    a.dimensionTypes.length === b.dimensionTypes.length &&
+    a.dimensionTypes.every((dim, idx) => {
+      const other = b.dimensionTypes[idx];
+      return (
+        dim.name === other?.name &&
+        (dim.dynamicPartitionsDefinitionName ?? null) ===
+          (other.dynamicPartitionsDefinitionName ?? null)
+      );
+    })
+  );
 }
 
 export function explodePartitionKeysInSelectionMatching(

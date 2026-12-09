@@ -202,21 +202,7 @@ describe('launchAssetChoosePartitionsDialog', () => {
               setOpen={() => {}}
               repoAddress={buildRepoAddress('test', 'test')}
               target={{type: 'job', jobName: '__ASSET_JOB', assetKeys: [child.assetKey]}}
-              assets={[
-                {
-                  ...child,
-                  partitionDefinition: child.partitionDefinition && {
-                    ...child.partitionDefinition,
-                    dimensionTypes: child.partitionDefinition.dimensionTypes.map(
-                      ({name, dynamicPartitionsDefinitionName}) => ({
-                        name,
-                        dynamicPartitionsDefinitionName,
-                        __typename: 'DimensionDefinitionType',
-                      }),
-                    ),
-                  },
-                },
-              ]}
+              assets={[child]}
               upstreamAssetKeys={[{path: parent.assetKey.path}]}
             />
           </WorkspaceProvider>
