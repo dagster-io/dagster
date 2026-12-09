@@ -492,10 +492,10 @@ const LaunchAssetChoosePartitionsDialogBody = ({
     }
     if (missingFailedOnly) {
       notices.push(
-        `Only ${partitionCountString(
+        `Your selection includes ${partitionCountString(
           keysFiltered.length,
           'failed and missing',
-        )} partitions will be materialized.`,
+        )}.`,
       );
     }
     return notices.join(' ');

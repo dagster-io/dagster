@@ -32,5 +32,23 @@ export type BackfillPreviewQuery = {
   }>;
 };
 
+export type BackfillPreviewMetadataQueryVariables = Exact<{
+  assetKeys: Array<Types.AssetKeyInput> | Types.AssetKeyInput;
+}>;
+
+export type BackfillPreviewMetadataQuery = {
+  __typename: 'Query';
+  assetNodes: Array<{
+    __typename: 'AssetNode';
+    id: string;
+    assetKey: {__typename: 'AssetKey'; path: Array<string>};
+    partitionDefinition: {__typename: 'PartitionDefinition'; description: string} | null;
+    backfillPolicy: {__typename: 'BackfillPolicy'; description: string} | null;
+  }>;
+};
+
 export const BackfillPreviewQueryVersion =
   '311123f3ba1fe6483867526bafbc345a9c87ec8a27fe5cc07e0e4eed64dea7c3';
+
+export const BackfillPreviewMetadataQueryVersion =
+  'b3219141434cac993a88f70d8c27f8a1a41a5bef4a624e930b75fd225f273f73';

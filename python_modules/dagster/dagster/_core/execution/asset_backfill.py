@@ -550,38 +550,41 @@ class AssetBackfillData(NamedTuple):
         """
         check.sequence_param(partitions_by_assets, "partitions_by_asset", PartitionsByAssetSelector)
 
-        non_partitioned_asset_keys = set()
-        partitions_subsets_by_asset_key = dict()
-        for partitions_by_asset_selector in partitions_by_assets:
-            asset_key = partitions_by_asset_selector.asset_key
-            partitions = partitions_by_asset_selector.partitions
-            partitions_def = asset_graph.get(asset_key).partitions_def
-            if partitions and partitions_def:
-                partitions_subset = partitions_def.empty_subset()
-                for partition_range in partitions.ranges:
-                    partitions_subset = partitions_subset.with_partition_key_range(
-                        partitions_def=partitions_def,
-                        partition_key_range=PartitionKeyRange(
-                            start=partition_range.start,
-                            end=partition_range.end,
-                        ),
-                    )
-                    partitions_subsets_by_asset_key[asset_key] = partitions_subset
-            elif partitions_def:
-                # no partitions selected for partitioned asset, we will select all partitions
-                all_partitions = partitions_def.subset_with_all_partitions()
-                partitions_subsets_by_asset_key[asset_key] = all_partitions
-            else:
-                # asset is not partitioned
-                non_partitioned_asset_keys.add(asset_key)
+        with partition_loading_context(
+            datetime_from_timestamp(backfill_start_timestamp), dynamic_partitions_store
+        ):
+            non_partitioned_asset_keys = set()
+            partitions_subsets_by_asset_key = dict()
+            for partitions_by_asset_selector in partitions_by_assets:
+                asset_key = partitions_by_asset_selector.asset_key
+                partitions = partitions_by_asset_selector.partitions
+                partitions_def = asset_graph.get(asset_key).partitions_def
+                if partitions and partitions_def:
+                    partitions_subset = partitions_def.empty_subset()
+                    for partition_range in partitions.ranges:
+                        partitions_subset = partitions_subset.with_partition_key_range(
+                            partitions_def=partitions_def,
+                            partition_key_range=PartitionKeyRange(
+                                start=partition_range.start,
+                                end=partition_range.end,
+                            ),
+                        )
+                        partitions_subsets_by_asset_key[asset_key] = partitions_subset
+                elif partitions_def:
+                    # no partitions selected for partitioned asset, we will select all partitions
+                    all_partitions = partitions_def.subset_with_all_partitions()
+                    partitions_subsets_by_asset_key[asset_key] = all_partitions
+                else:
+                    # asset is not partitioned
+                    non_partitioned_asset_keys.add(asset_key)
 
-        target_subset = AssetGraphSubset(
-            partitions_subsets_by_asset_key=partitions_subsets_by_asset_key,
-            non_partitioned_asset_keys=non_partitioned_asset_keys,
-        )
-        if upstream_graph_view is not None:
-            target_subset = _include_missing_upstream(target_subset, upstream_graph_view)
-        return cls.empty(target_subset, backfill_start_timestamp, dynamic_partitions_store)
+            target_subset = AssetGraphSubset(
+                partitions_subsets_by_asset_key=partitions_subsets_by_asset_key,
+                non_partitioned_asset_keys=non_partitioned_asset_keys,
+            )
+            if upstream_graph_view is not None:
+                target_subset = _include_missing_upstream(target_subset, upstream_graph_view)
+            return cls.empty(target_subset, backfill_start_timestamp, dynamic_partitions_store)
 
     @classmethod
     def from_asset_partitions(

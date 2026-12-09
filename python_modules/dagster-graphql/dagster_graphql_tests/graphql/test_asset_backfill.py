@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from unittest import mock
 
 import dagster._check as check
@@ -16,7 +17,10 @@ from dagster import (
     asset,
     define_asset_job,
     multi_asset,
+    repository,
+    resource,
     static_partitioned_config,
+    with_resources,
 )
 from dagster._core.definitions.assets.graph.asset_graph_subset import AssetGraphSubset
 from dagster._core.definitions.partitions.definition import (
@@ -28,6 +32,7 @@ from dagster._core.definitions.partitions.definition import (
 from dagster._core.definitions.repository_definition.repository_definition import (
     RepositoryDefinition,
 )
+from dagster._core.definitions.selector import JobSubsetSelector
 from dagster._core.execution.asset_backfill import AssetBackfillData
 from dagster._core.instance import DagsterInstance
 from dagster._core.test_utils import ensure_dagster_tests_import, instance_for_test
@@ -1911,26 +1916,99 @@ def test_missing_upstream_external_parent():
         assert backfill.asset_selection == [AssetKey("report")]
 
 
-def feed_defs():
-    @asset(partitions_def=StaticPartitionsDefinition(["a"]))
+def same_repository_config_defs():
+    @asset
     def prices(): ...
 
-    return Definitions(assets=[prices])
+    @resource(config_schema={"desk": str})
+    def warehouse(): ...
 
-
-def portfolio_defs():
     @asset(
+        deps=[prices],
         partitions_def=StaticPartitionsDefinition(["a"]),
-        deps=["prices"],
-        config_schema={"desk": Field(str, default_value="default")},
+        config_schema={"desk": str},
+        required_resource_keys={"warehouse"},
     )
     def portfolio(): ...
 
-    return Definitions(assets=[portfolio])
+    return Definitions(assets=[prices, portfolio], resources={"warehouse": warehouse})
+
+
+def test_missing_upstream_same_repository_subset_run_config():
+    config = {
+        "ops": {"portfolio": {"config": {"desk": "ny"}}},
+        "resources": {"warehouse": {"config": {"desk": "ny"}}},
+    }
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(__file__, "same_repository_config_defs", instance) as context,
+    ):
+        result = execute_dagster_graphql(
+            context,
+            LAUNCH_PARTITION_BACKFILL_MUTATION,
+            variables={
+                "backfillParams": {
+                    "assetSelection": [{"path": ["portfolio"]}],
+                    "partitionNames": ["a"],
+                    "includeMissingUpstream": True,
+                    "runConfigData": config,
+                }
+            },
+        ).data["launchPartitionBackfill"]
+        backfill = instance.get_backfill(result["backfillId"])
+        assert backfill and backfill.asset_selection and backfill.run_config == config
+        assert set(backfill.asset_selection) == {AssetKey("prices"), AssetKey("portfolio")}
+        for key in backfill.asset_selection:
+            handle = context.asset_graph.get_repository_handle(key)
+            location = context.get_code_location(handle.location_name)
+            job = location.get_job(
+                JobSubsetSelector(
+                    location_name=handle.location_name,
+                    repository_name=handle.repository_name,
+                    job_name="__ASSET_JOB",
+                    op_selection=None,
+                    asset_selection={key},
+                )
+            )
+            plan = location.get_execution_plan(
+                job,
+                backfill.run_config,
+                step_keys_to_execute=None,
+                known_state=None,
+                instance=instance,
+            )
+            assert plan.step_keys_in_plan == [key.to_user_string()]
+
+
+@repository
+def feed_repo():
+    @resource(config_schema={"feed": Field(str, default_value="default")})
+    def warehouse(): ...
+
+    @asset(partitions_def=StaticPartitionsDefinition(["a"]), required_resource_keys={"warehouse"})
+    def prices(): ...
+
+    return with_resources([prices], {"warehouse": warehouse})
+
+
+@repository
+def portfolio_repo():
+    @resource(config_schema={"desk": Field(str, default_value="default")})
+    def warehouse(): ...
+
+    @asset(
+        partitions_def=StaticPartitionsDefinition(["a"]),
+        deps=["prices"],
+        required_resource_keys={"warehouse"},
+    )
+    def portfolio(): ...
+
+    return with_resources([portfolio], {"warehouse": warehouse})
 
 
 @pytest.mark.parametrize("per_asset", [False, True])
-def test_missing_upstream_config_cross_location(per_asset):
+@pytest.mark.parametrize("shared_location", [False, True])
+def test_missing_upstream_config_cross_repository(per_asset, shared_location):
     key = {"path": ["portfolio"]}
     selection = (
         {
@@ -1941,15 +2019,16 @@ def test_missing_upstream_config_cross_location(per_asset):
         if per_asset
         else {"assetSelection": [key], "partitionNames": ["a"]}
     )
-    config = {"ops": {"portfolio": {"config": {"desk": "ny"}}}}
+    config = {"resources": {"warehouse": {"config": {"desk": "ny"}}}}
     params = {**selection, "includeMissingUpstream": True}
     with (
         instance_for_test() as instance,
-        temp_workspace_file(
-            [
-                ("feed", __file__, "feed_defs"),
-                ("strategy", __file__, "portfolio_defs"),
-            ]
+        (
+            nullcontext(__file__)
+            if shared_location
+            else temp_workspace_file(
+                [("feed", __file__, "feed_repo"), ("strategy", __file__, "portfolio_repo")]
+            )
         ) as workspace,
         define_out_of_process_context(workspace, None, instance) as context,
     ):
@@ -1962,7 +2041,8 @@ def test_missing_upstream_config_cross_location(per_asset):
             ).data["launchPartitionBackfill"]
 
         rejected = launch(config)
-        assert "additional code locations: feed" in rejected["message"]
+        location = main_repo_location_name() if shared_location else "feed"
+        assert f"additional repositories: feed_repo@{location}" in rejected["message"]
         assert not instance.get_backfills()
         expanded = launch({})
         expanded_backfill = instance.get_backfill(expanded["backfillId"])

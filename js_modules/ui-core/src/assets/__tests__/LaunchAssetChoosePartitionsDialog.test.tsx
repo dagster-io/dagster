@@ -1,5 +1,5 @@
 import {MockedProvider} from '@apollo/client/testing';
-import {render, screen, waitFor} from '@testing-library/react';
+import {render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import dayjs from 'dayjs';
 import {MemoryRouter} from 'react-router';
@@ -8,6 +8,9 @@ import {
   buildAddDynamicPartitionSuccess,
   buildAssetKey,
   buildAssetNode,
+  buildAssetPartitions,
+  buildAssetBackfillTargetPartitions,
+  buildBackfillPolicy,
   buildInstance,
   buildDimensionDefinitionType,
   buildDimensionPartitionKeys,
@@ -23,16 +26,24 @@ import {
   AddDynamicPartitionMutationVariables,
 } from '../../partitions/types/CreatePartitionDialog.types';
 import {TestPermissionsProvider} from '../../testing/TestPermissions';
-import {buildMutationMock, buildQueryMock, getMockResultFn} from '../../testing/mocking';
+import {
+  buildMutationMock,
+  buildQueryMock,
+  getMockResultFn,
+  mockViewportClientRect,
+  restoreViewportClientRect,
+} from '../../testing/mocking';
 import {WorkspaceProvider} from '../../workspace/WorkspaceContext/WorkspaceContext';
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
 import {buildRepoAddress} from '../../workspace/buildRepoAddress';
-import {BACKFILL_PREVIEW_QUERY} from '../BackfillPreviewDialog';
+import {BACKFILL_PREVIEW_METADATA_QUERY, BACKFILL_PREVIEW_QUERY} from '../BackfillPreviewDialog';
 import {
   LAUNCH_ASSET_WARNINGS_QUERY,
   LaunchAssetChoosePartitionsDialog,
 } from '../LaunchAssetChoosePartitionsDialog';
 import {
+  BackfillPreviewMetadataQuery,
+  BackfillPreviewMetadataQueryVariables,
   BackfillPreviewQuery,
   BackfillPreviewQueryVariables,
 } from '../types/BackfillPreviewDialog.types';
@@ -49,8 +60,23 @@ import {PARTITION_HEALTH_QUERY} from '../usePartitionHealthData';
 const workspaceMocks = buildWorkspaceMocks([]);
 
 describe('launchAssetChoosePartitionsDialog', () => {
-  it('previews missing upstream dependencies for an all-partitions backfill', async () => {
+  afterEach(restoreViewportClientRect);
+
+  it('shows the definition and policy of each added asset in an all-partitions preview', async () => {
+    mockViewportClientRect();
     const asset = buildAsset('daily', ['a']);
+    const hourly = buildAssetNode({
+      id: 'hourly',
+      assetKey: buildAssetKey({path: ['hourly']}),
+      partitionDefinition: buildPartitionDefinition({description: 'Hourly market data'}),
+      backfillPolicy: buildBackfillPolicy({description: '12 partitions per run'}),
+    });
+    const parent = buildAssetNode({
+      id: 'parent',
+      assetKey: buildAssetKey({path: ['parent']}),
+      partitionDefinition: null,
+      backfillPolicy: null,
+    });
     const preview = buildQueryMock<BackfillPreviewQuery, BackfillPreviewQueryVariables>({
       query: BACKFILL_PREVIEW_QUERY,
       variables: {
@@ -58,9 +84,35 @@ describe('launchAssetChoosePartitionsDialog', () => {
         allPartitions: true,
         includeMissingUpstream: true,
       },
-      data: {assetBackfillPreview: []},
+      data: {
+        assetBackfillPreview: [
+          buildAssetPartitions({
+            assetKey: parent.assetKey,
+            partitions: null,
+          }),
+          buildAssetPartitions({
+            assetKey: hourly.assetKey,
+            partitions: buildAssetBackfillTargetPartitions({
+              partitionKeys: ['08:00'],
+              ranges: null,
+            }),
+          }),
+          buildAssetPartitions({
+            assetKey: asset.assetKey,
+            partitions: buildAssetBackfillTargetPartitions({partitionKeys: ['a'], ranges: null}),
+          }),
+        ],
+      },
     });
     const onPreview = getMockResultFn(preview);
+    const metadata = buildQueryMock<
+      BackfillPreviewMetadataQuery,
+      BackfillPreviewMetadataQueryVariables
+    >({
+      query: BACKFILL_PREVIEW_METADATA_QUERY,
+      variables: {assetKeys: [{path: ['parent']}, {path: ['hourly']}]},
+      data: {assetNodes: [hourly, parent]},
+    });
     const health = buildQueryMock<PartitionHealthQuery, PartitionHealthQueryVariables>({
       query: PARTITION_HEALTH_QUERY,
       variables: {assetKey: {path: ['daily']}},
@@ -68,7 +120,7 @@ describe('launchAssetChoosePartitionsDialog', () => {
     });
     render(
       <MemoryRouter>
-        <MockedProvider mocks={[health, preview, ...workspaceMocks]}>
+        <MockedProvider mocks={[health, preview, metadata, ...workspaceMocks]}>
           <WorkspaceProvider>
             <LaunchAssetChoosePartitionsDialog
               open
@@ -89,6 +141,14 @@ describe('launchAssetChoosePartitionsDialog', () => {
     await userEvent.click(option);
     await userEvent.click(await screen.findByTestId('backfill-preview-button'));
     await waitFor(() => expect(onPreview).toHaveBeenCalled());
+    const hourlyRow = within(await screen.findByTestId('preview-row-hourly'));
+    expect(await hourlyRow.findByText('Hourly market data')).toBeVisible();
+    expect(hourlyRow.getByText('12 partitions per run')).toBeVisible();
+    expect(
+      within(screen.getByTestId('preview-row-parent')).getByText(
+        'Unpartitioned · will materialize once',
+      ),
+    ).toBeVisible();
   });
 
   it('keeps named jobs on the job launch path', async () => {
@@ -172,6 +232,14 @@ describe('launchAssetChoosePartitionsDialog', () => {
     ).toBeVisible();
     expect(screen.queryByText('remove these partitions')).toBeNull();
     expect(screen.getByText(`${RECENT_PARTITION_KEYS.length} partitions`)).toBeVisible();
+    await userEvent.click(screen.getByTestId('missing-only-checkbox'));
+    expect(
+      screen.getByText(
+        new RegExp(
+          `Your selection includes ${RECENT_PARTITION_KEYS.length} failed and missing partitions`,
+        ),
+      ),
+    ).toBeVisible();
     await userEvent.click(toggle);
     expect(await screen.findByText('remove these partitions')).toBeVisible();
   });

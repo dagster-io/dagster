@@ -29,6 +29,7 @@
   "PartitionSubsetListQuery": "acb33adfd087cf2bc4254fc30332ca01b34c64c116c0c470aa060b39bdbf6323",
   "AutoMaterializeSensorFlag": "961162c030e7e3c35be91db37c1990ad31b53cb8225d216fece2bdc2a6210bce",
   "BackfillPreviewQuery": "311123f3ba1fe6483867526bafbc345a9c87ec8a27fe5cc07e0e4eed64dea7c3",
+  "BackfillPreviewMetadataQuery": "b3219141434cac993a88f70d8c27f8a1a41a5bef4a624e930b75fd225f273f73",
   "AssetStaleStatusQuery": "2c0792a380368dfd0b6c892bd7c18f86bb34e599a2f8b020852b4a6285defa37",
   "DeleteDynamicPartitionsMutation": "89a9c3ce67e9c317c50f0858eb087b7c4ca2794d2cb951218ced3304232787aa",
   "LaunchAssetWarningsQuery": "1924efd011a8fa46372d16674bca736ef10e46d3aff77430b0bd24461359813e",

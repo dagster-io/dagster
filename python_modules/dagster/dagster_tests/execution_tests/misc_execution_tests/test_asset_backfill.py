@@ -3777,6 +3777,54 @@ def test_include_upstream_adds_execution_set_siblings_for_multi_asset():
     ) == {"2023-03-03"}
 
 
+@pytest.mark.parametrize("include_upstream", [False, True])
+@pytest.mark.parametrize("all_partitions", [False, True])
+def test_dynamic_partitions_by_asset_with_missing_upstream(all_partitions, include_upstream):
+    parent, child = two_dynamic_assets
+    graph = get_asset_graph({"repo": [parent, child]})
+    with dg.instance_for_test() as instance:
+        instance.add_dynamic_partitions("foo", ["a", "b", "c"])
+        instance.report_runless_asset_event(dg.AssetMaterialization(parent.key, partition="a"))
+        view = _get_asset_graph_view(instance, graph)
+        data = AssetBackfillData.from_partitions_by_assets(
+            asset_graph=graph,
+            dynamic_partitions_store=instance,
+            backfill_start_timestamp=view.effective_dt.timestamp(),
+            partitions_by_assets=[
+                PartitionsByAssetSelector(
+                    asset_key=child.key,
+                    partitions=None
+                    if all_partitions
+                    else PartitionsSelector(ranges=[PartitionRangeSelector(start="a", end="b")]),
+                )
+            ],
+            upstream_graph_view=view if include_upstream else None,
+        )
+        keys = {"a", "b", "c"} if all_partitions else {"a", "b"}
+        expected = {AssetKeyPartitionKey(child.key, key) for key in keys}
+        if include_upstream:
+            expected.update(AssetKeyPartitionKey(parent.key, key) for key in keys - {"a"})
+        assert set(data.target_subset.iterate_asset_partitions()) == expected
+
+
+def test_partitions_by_asset_uses_backfill_start_time():
+    @dg.asset(partitions_def=dg.DailyPartitionsDefinition("2023-01-01"))
+    def daily(): ...
+
+    graph = get_asset_graph({"repo": [daily]})
+    with dg.DagsterInstance.ephemeral() as instance:
+        data = AssetBackfillData.from_partitions_by_assets(
+            asset_graph=graph,
+            dynamic_partitions_store=instance,
+            backfill_start_timestamp=create_datetime(2023, 1, 3).timestamp(),
+            partitions_by_assets=[PartitionsByAssetSelector(asset_key=daily.key)],
+        )
+        assert set(data.target_subset.get_partitions_subset(daily.key).get_partition_keys()) == {
+            "2023-01-01",
+            "2023-01-02",
+        }
+
+
 def test_materialized_unpartitioned_parent_stops_upstream_expansion():
     @dg.asset
     def raw(): ...

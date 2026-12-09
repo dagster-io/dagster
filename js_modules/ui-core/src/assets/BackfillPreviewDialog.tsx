@@ -21,6 +21,8 @@ import {AssetKey} from './types';
 import {gql, useQuery} from '../apollo-client';
 import styles from './css/BackfillPreviewDialog.module.css';
 import {
+  BackfillPreviewMetadataQuery,
+  BackfillPreviewMetadataQueryVariables,
   BackfillPreviewQuery,
   BackfillPreviewQueryVariables,
 } from './types/BackfillPreviewDialog.types';
@@ -72,9 +74,24 @@ export const BackfillPreviewDialog = ({
   );
   const {data, loading, error} = queryResult;
 
-  const assetsByToken = useMemo(() => {
-    return Object.fromEntries(assets.map((asset) => [tokenForAssetKey(asset.assetKey), asset]));
-  }, [assets]);
+  const selectedAssets = useMemo(
+    () => new Map(assets.map((asset) => [tokenForAssetKey(asset.assetKey), asset])),
+    [assets],
+  );
+  const addedAssetKeys = useMemo(
+    () =>
+      (data?.assetBackfillPreview || [])
+        .filter(({assetKey}) => !selectedAssets.has(tokenForAssetKey(assetKey)))
+        .map(asAssetKeyInput),
+    [data, selectedAssets],
+  );
+  const metadataResult = useQuery<
+    BackfillPreviewMetadataQuery,
+    BackfillPreviewMetadataQueryVariables
+  >(BACKFILL_PREVIEW_METADATA_QUERY, {
+    variables: {assetKeys: addedAssetKeys},
+    skip: !isOpen || addedAssetKeys.length === 0,
+  });
 
   const previewRows = useMemo(() => {
     const preview = data?.assetBackfillPreview || [];
@@ -82,9 +99,12 @@ export const BackfillPreviewDialog = ({
       return assets.map((asset) => ({...asset, partitions: null}));
     }
 
+    const addedAssets = new Map(
+      metadataResult.data?.assetNodes.map((asset) => [tokenForAssetKey(asset.assetKey), asset]),
+    );
     return preview.map((item) => {
       const token = tokenForAssetKey(item.assetKey);
-      const metadata = assetsByToken[token];
+      const metadata = selectedAssets.get(token) ?? addedAssets.get(token);
       return {
         assetKey: item.assetKey,
         partitions: item.partitions,
@@ -92,7 +112,7 @@ export const BackfillPreviewDialog = ({
         backfillPolicy: metadata?.backfillPolicy || null,
       };
     });
-  }, [assets, assetsByToken, data, loading]);
+  }, [assets, selectedAssets, metadataResult.data, data, loading]);
 
   const rowVirtualizer = useVirtualizer({
     count: previewRows.length,
@@ -116,6 +136,7 @@ export const BackfillPreviewDialog = ({
         data-testid={testId('backfill-preview-modal-content')}
       >
         {error && <div role="alert">{error.message}</div>}
+        {metadataResult.error && <div role="alert">{metadataResult.error.message}</div>}
         <BackfillPreviewTableHeader />
         <Inner totalHeight={totalHeight}>
           {items.map(({index, size, start}) => {
@@ -124,7 +145,12 @@ export const BackfillPreviewDialog = ({
             const token = tokenForAssetKey(assetKey);
 
             return (
-              <Row key={token} height={size} start={start}>
+              <Row
+                key={token}
+                height={size}
+                start={start}
+                data-testid={testId(`preview-row-${token}`)}
+              >
                 <Box
                   className={styles.rowGrid}
                   border={index < previewRows.length - 1 ? 'bottom' : undefined}
@@ -149,10 +175,10 @@ export const BackfillPreviewDialog = ({
                   <RowCell style={{color: Colors.textDefault(), alignItems: 'flex-start'}}>
                     {partitions ? (
                       <TargetPartitionsDisplay targetPartitions={partitions} />
-                    ) : loading ? (
+                    ) : loading && !data ? (
                       <Spinner purpose="body-text" />
                     ) : (
-                      'No partitions available to materialize'
+                      'Unpartitioned · will materialize once'
                     )}
                   </RowCell>
                 </Box>
@@ -205,6 +231,23 @@ export const BACKFILL_PREVIEW_QUERY = gql`
           start
           end
         }
+      }
+    }
+  }
+`;
+
+export const BACKFILL_PREVIEW_METADATA_QUERY = gql`
+  query BackfillPreviewMetadataQuery($assetKeys: [AssetKeyInput!]!) {
+    assetNodes(assetKeys: $assetKeys) {
+      id
+      assetKey {
+        path
+      }
+      partitionDefinition {
+        description
+      }
+      backfillPolicy {
+        description
       }
     }
   }

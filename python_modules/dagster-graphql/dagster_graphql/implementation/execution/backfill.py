@@ -75,14 +75,17 @@ def _validate_upstream_expansion(
         graphene_info, graph, targets, Permissions.LAUNCH_PARTITION_BACKFILL
     )
     if backfill.run_config:
-        selected_locations = {
-            graph.get_repository_handle(key).location_name for key in selected_assets
+        selected_repositories = {
+            graph.get_repository_handle(key).to_selector() for key in selected_assets
         }
-        target_locations = {graph.get_repository_handle(key).location_name for key in targets}
-        if added_locations := target_locations - selected_locations:
+        target_repositories = {graph.get_repository_handle(key).to_selector() for key in targets}
+        if added_repositories := target_repositories - selected_repositories:
+            names = sorted(
+                f"{repo.repository_name}@{repo.location_name}" for repo in added_repositories
+            )
             raise DagsterInvariantViolationError(
                 "Including missing upstream dependencies would apply the same run config to "
-                f"additional code locations: {', '.join(sorted(added_locations))}. "
+                f"additional repositories: {', '.join(names)}. "
                 "Clear the run config or backfill those upstream assets separately."
             )
 
