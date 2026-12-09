@@ -44,6 +44,10 @@ _OBJ_ID_KEY = "__oid__"  # inline ref: replaced object → "tableId:rowIndex"
 _TABLE_CLASS_KEY = "c"  # table field: the serdes storage name for this class
 _TABLE_FIELDS_KEY = "f"  # table field: ordered list of field names
 _TABLE_ROWS_KEY = "r"  # table field: list of rows (each row is positional values)
+# Row value marking a field that was absent from a packed object, e.g. omitted
+# by skip_when_empty_fields / skip_when_none_fields. Fields holding this marker
+# are left out when the object is rebuilt, so constructor defaults apply.
+_COLUMNAR_MISSING: dict[str, bool] = {"__columnar_missing__": True}
 
 
 ###############################################################################
@@ -195,7 +199,18 @@ class _ColumnarCollector:
 
         table_id = self._class_to_table_id[class_name]
         table = self.tables[table_id]
-        row = [fields_dict.get(f) for f in table[_TABLE_FIELDS_KEY]]
+        fields = table[_TABLE_FIELDS_KEY]
+        # Field presence can vary between instances of the same class, e.g. a
+        # field omitted by skip_when_empty_fields / skip_when_none_fields. Extend
+        # the table with any new fields, padding existing rows with the missing
+        # marker so rows stay positionally aligned, and mark fields this object
+        # lacks as missing instead of None.
+        new_fields = sorted(k for k in fields_dict if k != "__class__" and k not in fields)
+        if new_fields:
+            fields.extend(new_fields)
+            for existing_row in table[_TABLE_ROWS_KEY]:
+                existing_row.extend(_COLUMNAR_MISSING for _ in new_fields)
+        row = [fields_dict.get(f, _COLUMNAR_MISSING) for f in fields]
 
         row_key = (table_id, _make_hashable(row))
         existing_idx = self._dedup.get(row_key)
@@ -274,6 +289,10 @@ def _unpack_columnar(
 
                 obj_dict: dict[str, Any] = {"__class__": table[_TABLE_CLASS_KEY]}
                 for field_name, field_val in zip(table[_TABLE_FIELDS_KEY], row):
+                    if field_val == _COLUMNAR_MISSING:
+                        # Field was absent from this object when packed; leave it
+                        # out so the constructor default applies.
+                        continue
                     obj_dict[field_name] = _unpack_columnar(
                         field_val, tables, whitelist_map, context, row_cache
                     )
