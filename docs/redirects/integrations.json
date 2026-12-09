@@ -1758,5 +1758,10 @@
     "source": "/docs/integrations/libraries/motherduck/dagster-fivetran",
     "destination": "/docs/integrations/libraries/fivetran/dagster-fivetran",
     "permanent": true
+  },
+  {
+    "source": "/docs/integrations/libraries/patito",
+    "destination": "/docs/integrations/libraries/polars/patito",
+    "permanent": true
   }
 ]
