@@ -23,7 +23,7 @@ import {Link} from 'react-router-dom';
 
 import styles from './css/OverviewAssetsRoot.module.css';
 import {PythonErrorInfo} from '../app/PythonErrorInfo';
-import {FIFTEEN_SECONDS, RefreshState, useRefreshAtInterval} from '../app/QueryRefresh';
+import {RefreshState, useManualRefresh} from '../app/QueryRefresh';
 import {useTrackPageView} from '../app/analytics';
 import {useAssetsBaseData} from '../asset-data/AssetBaseDataProvider';
 import {StatusCase, buildAssetNodeStatusContent} from '../asset-graph/AssetNodeStatusContent';
@@ -47,12 +47,8 @@ export const OverviewAssetsRoot = ({Header, TabButton}: Props) => {
   useTrackPageView();
   useDocumentTitle('Overview | Assets');
 
-  const {assets, query, error, loading} = useAllAssets();
-  const refreshState = useRefreshAtInterval<any>({
-    refresh: query,
-    intervalMs: FIFTEEN_SECONDS,
-    leading: true,
-  });
+  const {assets, refresh, error, loading} = useAllAssets();
+  const refreshState = useManualRefresh(refresh);
 
   const groupedAssetsUnfiltered = React.useMemo(() => {
     if (assets) {

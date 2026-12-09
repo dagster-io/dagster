@@ -18,7 +18,11 @@ from dagster_fivetran.sensor_builder import (
     FivetranPollingSensorCursor,
     build_fivetran_polling_sensor,
 )
-from dagster_fivetran.translator import FivetranMetadataSet
+from dagster_fivetran.translator import (
+    DagsterFivetranTranslator,
+    FivetranConnectorTableProps,
+    FivetranMetadataSet,
+)
 
 from dagster_fivetran_tests.conftest import (
     SAMPLE_CONNECTORS_FOR_GROUP,
@@ -29,6 +33,7 @@ from dagster_fivetran_tests.conftest import (
     TEST_API_KEY,
     TEST_API_SECRET,
     TEST_CONNECTOR_ID,
+    TEST_DESTINATION_DATABASE,
     TEST_DESTINATION_ID,
     TEST_GROUP_ID,
     TEST_PREVIOUS_MAX_TIME_STR,
@@ -80,7 +85,7 @@ def _add_workspace_data_mocks(rsps: responses.RequestsMock) -> None:
     )
 
 
-def _simulate_orchestration_materializations(instance) -> None:
+def _simulate_orchestration_materializations(instance, key_prefix: str | None = None) -> None:
     """Simulate the orchestration path by writing materializations with sync_completed_at
     metadata into the instance's event log, as if sync_and_poll had already run.
     """
@@ -97,7 +102,7 @@ def _simulate_orchestration_materializations(instance) -> None:
     for key in table_keys:
         instance.report_runless_asset_event(
             AssetMaterialization(
-                asset_key=key,
+                asset_key=key.with_prefix(key_prefix) if key_prefix else key,
                 metadata={
                     **FivetranMetadataSet(
                         connector_id=TEST_CONNECTOR_ID,
@@ -418,3 +423,37 @@ def test_sensor_first_tick_with_orchestration_sets_cursor_correctly() -> None:
         assert result.cursor
         cursor = deserialize_value(result.cursor, FivetranPollingSensorCursor)
         assert cursor.effective_timestamp_by_connector_id[TEST_CONNECTOR_ID] == NEW_SYNC_TIMESTAMP
+
+
+def test_sensor_dedup_with_translator_using_destination_props() -> None:
+    class DatabasePrefixTranslator(DagsterFivetranTranslator):
+        def get_asset_spec(self, props: FivetranConnectorTableProps):  # pyright: ignore[reportIncompatibleMethodOverride]
+            spec = super().get_asset_spec(props)
+            assert props.database is not None
+            return spec.replace_attributes(key=spec.key.with_prefix(props.database))
+
+    workspace = _build_workspace()
+
+    with (
+        responses.RequestsMock() as rsps,
+        instance_for_test() as instance,
+        scoped_definitions_load_context(),
+    ):
+        _add_workspace_data_mocks(rsps)
+        rsps.add(
+            method=responses.GET,
+            url=get_fivetran_connector_api_url(TEST_CONNECTOR_ID),
+            json=get_sample_connection_details(
+                succeeded_at=NEW_SYNC_TIME_STR,
+                failed_at=TEST_PREVIOUS_MAX_TIME_STR,
+            ),
+            status=200,
+        )
+        _simulate_orchestration_materializations(instance, key_prefix=TEST_DESTINATION_DATABASE)
+
+        sensor_def = build_fivetran_polling_sensor(
+            workspace=workspace, dagster_fivetran_translator=DatabasePrefixTranslator()
+        )
+        result = sensor_def.evaluate_tick(build_sensor_context(instance=instance))
+
+        assert not [e for e in result.asset_events if isinstance(e, AssetMaterialization)]

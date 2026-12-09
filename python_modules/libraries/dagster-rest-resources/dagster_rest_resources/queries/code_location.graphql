@@ -20,6 +20,29 @@ query GetLocationStatuses {
       message
     }
   }
+  workspaceOrError {
+    __typename
+    ... on Workspace {
+      locationEntries {
+        name
+        locationOrLoadError {
+          __typename
+          ... on PythonError {
+            message
+            errorChain {
+              isExplicitLink
+              error {
+                message
+              }
+            }
+          }
+        }
+      }
+    }
+    ... on PythonError {
+      message
+    }
+  }
 }
 
 mutation AddOrUpdateCodeLocation($document: GenericScalar!) {
@@ -45,6 +68,28 @@ mutation DeleteCodeLocation($locationName: String!) {
     __typename
     ... on DeleteLocationSuccess {
       locationName
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+mutation ReloadCodeLocation($locationName: String!) {
+  reloadRepositoryLocation(repositoryLocationName: $locationName) {
+    __typename
+    ... on WorkspaceLocationEntry {
+      name
+      loadStatus
+    }
+    ... on ReloadNotSupported {
+      message
+    }
+    ... on RepositoryLocationNotFound {
+      message
     }
     ... on UnauthorizedError {
       message

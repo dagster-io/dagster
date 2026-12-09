@@ -1,8 +1,10 @@
+import itertools
 import os
 import subprocess
 import tempfile
 import threading
 import time
+from unittest import mock
 
 import dagster as dg
 import pytest
@@ -20,7 +22,7 @@ from dagster._core.executor.step_delegating import (
     StepHandler,
 )
 from dagster._core.instance import DagsterInstance
-from dagster._core.test_utils import environ, poll_for_pool_pending_step
+from dagster._core.test_utils import create_run_for_test, environ, poll_for_pool_pending_step
 from dagster._utils.merger import merge_dicts
 from dagster._utils.test.definitions import scoped_definitions_load_context
 from dagster.components.definitions import lazy_repository
@@ -172,6 +174,45 @@ def test_execute_with_tailer_offset():
     assert result.success
     assert TestStepHandler.saw_baz_op
     assert TestStepHandler.verify_step_count == 0
+
+
+@pytest.mark.parametrize(
+    "tailer_offset, expected_reads",
+    [
+        # four full pages, then the last one
+        pytest.param("0", 5, id="no_offset"),
+        # pages overlap so events committed out of order are read again; the count is not fixed
+        pytest.param("100000", None, id="offset"),
+    ],
+)
+def test_a_resume_replay_reads_one_page_at_a_time(tailer_offset: str, expected_reads: int | None):
+    """The replay reads the next page only once the caller has taken the last one, and replays
+    every event once and in order.
+    """
+    with (
+        dg.instance_for_test() as instance,
+        environ(
+            {
+                "DAGSTER_EXECUTOR_POP_EVENTS_OFFSET": tailer_offset,
+                "DAGSTER_EXECUTOR_POP_EVENTS_LIMIT": "5",
+            }
+        ),
+    ):
+        run = create_run_for_test(instance, job_name="foo")
+        for i in range(23):
+            instance.report_engine_event(f"event {i}", run)
+        executor = StepDelegatingExecutor(TestStepHandler(), retries=RetryMode.DISABLED)
+        with mock.patch.object(
+            instance, "get_records_for_run", wraps=instance.get_records_for_run
+        ) as read:
+            replay = executor._pop_all_events(instance, run.run_id, set())  # noqa: SLF001
+            first_page = list(itertools.islice(replay, 5))
+            assert read.call_count == 1
+            events = [*first_page, *replay]
+
+    assert [event.message for event in events] == [f"event {i}" for i in range(23)]
+    if expected_reads is not None:
+        assert read.call_count == expected_reads
 
 
 def test_skip_execute():

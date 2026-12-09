@@ -83,7 +83,7 @@ The sensor polls Fivetran for connector status updates on each tick. When it det
 
 If you use the polling sensor alongside Dagster-triggered syncs, the sensor will not emit duplicate events for syncs that Dagster already materialized. You can safely enable both the polling sensor and Dagster orchestration together.
 
-By default, Dagster disables Fivetran's auto-schedule when it triggers a sync. To keep Fivetran's schedule active, set `disable_schedule_on_trigger=False`:
+By default, Dagster disables Fivetran's auto-schedule when it triggers a sync, which also turns off Fivetran's automatic retry of failed syncs. To keep Fivetran's schedule and retries active, set `disable_schedule_on_trigger=False`:
 
 ```python
 fivetran_workspace = FivetranWorkspace(
@@ -178,9 +178,12 @@ If you prefer Dagster to continue polling in the same step rather than raising a
 
 ### Keeping Fivetran's schedule active alongside Dagster
 
-By default, the first time Dagster triggers a Fivetran sync, it sets the connector's schedule to "manual", which disables Fivetran's auto-scheduling. This ensures Dagster is the sole orchestrator.
+By default (`disable_schedule_on_trigger=True`), each time Dagster triggers a Fivetran sync, it sets the connector's schedule to "manual", so Dagster is the sole orchestrator. This has two costs:
 
-If you want to keep Fivetran's own schedule active while also triggering syncs from Dagster, set `disable_schedule_on_trigger=False` on the <PyObject section="libraries" integration="fivetran" module="dagster_fivetran" object="FivetranWorkspace" /> resource:
+- It removes the schedule you configured in Fivetran.
+- Fivetran no longer automatically retries failed syncs, because it only retries scheduled connectors.
+
+If you want to keep Fivetran's own schedule and retries active while also triggering extra syncs from Dagster, set `disable_schedule_on_trigger=False` on the <PyObject section="libraries" integration="fivetran" module="dagster_fivetran" object="FivetranWorkspace" /> resource:
 
 ```python
 fivetran_workspace = FivetranWorkspace(
@@ -192,6 +195,12 @@ fivetran_workspace = FivetranWorkspace(
 ```
 
 When using this mode with the polling sensor enabled, the sensor automatically deduplicates materialization events to avoid double-counting syncs that were triggered by Dagster.
+
+:::note
+
+The default will change to `False` in a future release. Set `disable_schedule_on_trigger` explicitly to keep the current behavior and silence the deprecation warning.
+
+:::
 
 ### Customize asset definition metadata for Fivetran assets
 

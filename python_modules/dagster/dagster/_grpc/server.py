@@ -41,6 +41,7 @@ from dagster._core.errors import (
     DagsterUserCodeUnreachableError,
     user_code_error_boundary,
 )
+from dagster._core.events import DagsterEventType
 from dagster._core.instance import DagsterInstance, InstanceRef
 from dagster._core.origin import DEFAULT_DAGSTER_ENTRY_POINT, get_python_environment_entry_point
 from dagster._core.remote_origin import RemoteRepositoryOrigin
@@ -591,6 +592,16 @@ class DagsterApiServer(DagsterApiServicer):
 
                         run = instance.get_run_by_id(run_id)
                         if not run or run.is_finished:
+                            continue
+
+                        # A suspended run's worker exits on purpose and a later worker resumes it.
+                        # The run may already be resumed, so this reads the log, not the status.
+                        if (
+                            process.exitcode == 0
+                            and instance.get_records_for_run(
+                                run_id, of_type=DagsterEventType.RUN_SUSPENDED, limit=1
+                            ).records
+                        ):
                             continue
 
                         message = get_run_crash_explanation(

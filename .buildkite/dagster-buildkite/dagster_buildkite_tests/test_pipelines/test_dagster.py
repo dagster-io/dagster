@@ -1,32 +1,14 @@
 """Tests for the dagster pipeline CLI entry point and package change detection."""
 
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from buildkite_shared.context import PythonPackage, discover_python_packages
 from buildkite_shared.test_utils import assert_valid_pipeline_yaml, get_step_skip
 from buildkite_shared.utils import oss_path
 from dagster_buildkite.cli import dagster
-from dagster_buildkite.defines import GIT_REPO_ROOT
 from dagster_buildkite.pipelines.dagster_oss_main import build_dagster_oss_main_steps
 from dagster_buildkite_tests.helpers import get_test_buildkite_context
 from pytest import CaptureFixture
-
-# ########################
-# ##### FIXTURES
-# ########################
-
-
-@pytest.fixture(autouse=True)
-def _chdir_to_repo_root(monkeypatch):
-    monkeypatch.chdir(GIT_REPO_ROOT)
-
-
-@pytest.fixture(scope="session")
-def packages() -> dict[str, PythonPackage]:
-    return {pkg.name: pkg for pkg in sorted(discover_python_packages(Path(GIT_REPO_ROOT)))}
-
 
 # ########################
 # ##### HELPERS
@@ -182,6 +164,23 @@ def test_ui_core_steps(packages):
         packages,
     )
     assert get_step_skip(steps, "dagster-ui-core") is not None
+
+
+@pytest.mark.parametrize("step", ["dagster-ui-components", "dagster-ui-core"])
+@pytest.mark.parametrize(
+    ("message", "skipped"),
+    [
+        ("no directives", True),
+        ("[NO_SKIP]", False),
+        ("[NO_SKIP_TESTS]", False),
+    ],
+)
+def test_ui_steps_run_when_all_tests_run(packages, step, message, skipped):
+    ctx = get_test_buildkite_context(
+        env={"BUILDKITE_MESSAGE": message}, changed_files=[], packages=packages
+    )
+    steps = build_dagster_oss_main_steps(ctx)
+    assert (get_step_skip(steps, step) is not None) == skipped
 
 
 def test_sql_schema_check_steps(packages):

@@ -45,7 +45,7 @@ To create a full deployment:
 
 :::note
 
-[Organization Admin permissions](/deployment/dagster-plus/authentication-and-access-control/rbac/user-roles-permissions) are required to delete deployments. Additionally, note that deleting a deployment also deletes all its associated data, including code locations, jobs, schedules, and sensors.
+To delete a full deployment, you must be an Organization Admin or have the [Admin role](/deployment/dagster-plus/authentication-and-access-control/rbac/user-roles-permissions) on that deployment. The last remaining full deployment in an organization can't be deleted. Additionally, note that deleting a deployment also deletes all its associated data, including code locations, jobs, schedules, and sensors.
 
 :::
 

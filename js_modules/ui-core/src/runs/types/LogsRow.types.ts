@@ -56,9 +56,11 @@ export type DagsterEventType =
   | 'STEP_INPUT'
   | 'STEP_OUTPUT'
   | 'STEP_RESTARTED'
+  | 'STEP_RESUMED'
   | 'STEP_SKIPPED'
   | 'STEP_START'
   | 'STEP_SUCCESS'
+  | 'STEP_SUSPENDED'
   | 'STEP_UP_FOR_RETRY'
   | 'STEP_WORKER_STARTED'
   | 'STEP_WORKER_STARTING';
@@ -1132,6 +1134,17 @@ export type LogsRowStructuredFragment_ExecutionStepRestartEvent = {
   stepKey: string | null;
 };
 
+export type LogsRowStructuredFragment_ExecutionStepResumedEvent = {
+  __typename: 'ExecutionStepResumedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
+};
+
 export type LogsRowStructuredFragment_ExecutionStepSkippedEvent = {
   __typename: 'ExecutionStepSkippedEvent';
   message: string;
@@ -1157,6 +1170,17 @@ export type LogsRowStructuredFragment_ExecutionStepSuccessEvent = {
   timestamp: string;
   level: Types.LogLevel;
   stepKey: string | null;
+};
+
+export type LogsRowStructuredFragment_ExecutionStepSuspendedEvent = {
+  __typename: 'ExecutionStepSuspendedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
 };
 
 export type LogsRowStructuredFragment_ExecutionStepUpForRetryEvent = {
@@ -3482,9 +3506,11 @@ export type LogsRowStructuredFragment =
   | LogsRowStructuredFragment_ExecutionStepInputEvent
   | LogsRowStructuredFragment_ExecutionStepOutputEvent
   | LogsRowStructuredFragment_ExecutionStepRestartEvent
+  | LogsRowStructuredFragment_ExecutionStepResumedEvent
   | LogsRowStructuredFragment_ExecutionStepSkippedEvent
   | LogsRowStructuredFragment_ExecutionStepStartEvent
   | LogsRowStructuredFragment_ExecutionStepSuccessEvent
+  | LogsRowStructuredFragment_ExecutionStepSuspendedEvent
   | LogsRowStructuredFragment_ExecutionStepUpForRetryEvent
   | LogsRowStructuredFragment_FailedToMaterializeEvent
   | LogsRowStructuredFragment_HandledOutputEvent
@@ -3603,6 +3629,14 @@ export type LogsRowUnstructuredFragment_ExecutionStepRestartEvent = {
   stepKey: string | null;
 };
 
+export type LogsRowUnstructuredFragment_ExecutionStepResumedEvent = {
+  __typename: 'ExecutionStepResumedEvent';
+  message: string;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+};
+
 export type LogsRowUnstructuredFragment_ExecutionStepSkippedEvent = {
   __typename: 'ExecutionStepSkippedEvent';
   message: string;
@@ -3621,6 +3655,14 @@ export type LogsRowUnstructuredFragment_ExecutionStepStartEvent = {
 
 export type LogsRowUnstructuredFragment_ExecutionStepSuccessEvent = {
   __typename: 'ExecutionStepSuccessEvent';
+  message: string;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+};
+
+export type LogsRowUnstructuredFragment_ExecutionStepSuspendedEvent = {
+  __typename: 'ExecutionStepSuspendedEvent';
   message: string;
   timestamp: string;
   level: Types.LogLevel;
@@ -3871,9 +3913,11 @@ export type LogsRowUnstructuredFragment =
   | LogsRowUnstructuredFragment_ExecutionStepInputEvent
   | LogsRowUnstructuredFragment_ExecutionStepOutputEvent
   | LogsRowUnstructuredFragment_ExecutionStepRestartEvent
+  | LogsRowUnstructuredFragment_ExecutionStepResumedEvent
   | LogsRowUnstructuredFragment_ExecutionStepSkippedEvent
   | LogsRowUnstructuredFragment_ExecutionStepStartEvent
   | LogsRowUnstructuredFragment_ExecutionStepSuccessEvent
+  | LogsRowUnstructuredFragment_ExecutionStepSuspendedEvent
   | LogsRowUnstructuredFragment_ExecutionStepUpForRetryEvent
   | LogsRowUnstructuredFragment_FailedToMaterializeEvent
   | LogsRowUnstructuredFragment_HandledOutputEvent

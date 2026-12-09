@@ -48,7 +48,12 @@ from dagster._core.errors import DagsterInvariantViolationError, HookExecutionEr
 from dagster._core.execution.context.system import IPlanContext, IStepContext, StepExecutionContext
 from dagster._core.execution.plan.handle import ResolvedFromDynamicStepHandle, StepHandle
 from dagster._core.execution.plan.inputs import StepInputData
-from dagster._core.execution.plan.objects import StepFailureData, StepRetryData, StepSuccessData
+from dagster._core.execution.plan.objects import (
+    StepFailureData,
+    StepRetryData,
+    StepSuccessData,
+    StepSuspendedData,
+)
 from dagster._core.execution.plan.outputs import StepOutputData
 from dagster._core.log_manager import DagsterLogManager
 from dagster._core.storage.compute_log_manager import CapturedLogContext, LogRetrievalShellCommand
@@ -73,6 +78,7 @@ EventSpecificData = Union[
     StepOutputData,
     StepFailureData,
     StepSuccessData,
+    StepSuspendedData,
     "StepMaterializationData",
     "StepExpectationResultData",
     StepInputData,
@@ -123,6 +129,11 @@ class DagsterEventType(str, Enum):
 
     STEP_UP_FOR_RETRY = "STEP_UP_FOR_RETRY"  # "failed" but want to retry
     STEP_RESTARTED = "STEP_RESTARTED"
+    # the attempt ended with the step suspended: its work continues outside this worker and a
+    # later worker resumes the step
+    STEP_SUSPENDED = "STEP_SUSPENDED"
+    # a later worker picked a suspended step up again, in place of STEP_START
+    STEP_RESUMED = "STEP_RESUMED"
 
     ASSET_MATERIALIZATION = "ASSET_MATERIALIZATION"
     ASSET_MATERIALIZATION_PLANNED = "ASSET_MATERIALIZATION_PLANNED"
@@ -211,6 +222,8 @@ STEP_EVENTS = {
     DagsterEventType.LOADED_INPUT,
     DagsterEventType.STEP_RESTARTED,
     DagsterEventType.STEP_UP_FOR_RETRY,
+    DagsterEventType.STEP_SUSPENDED,
+    DagsterEventType.STEP_RESUMED,
 }
 
 FAILURE_EVENTS = {
@@ -339,6 +352,8 @@ def _validate_event_specific_data(
         check.inst_param(event_specific_data, "event_specific_data", StepFailureData)
     elif event_type == DagsterEventType.STEP_SUCCESS:
         check.inst_param(event_specific_data, "event_specific_data", StepSuccessData)
+    elif event_type == DagsterEventType.STEP_SUSPENDED:
+        check.inst_param(event_specific_data, "event_specific_data", StepSuspendedData)
     elif event_type == DagsterEventType.ASSET_MATERIALIZATION:
         check.inst_param(event_specific_data, "event_specific_data", StepMaterializationData)
     elif event_type == DagsterEventType.STEP_EXPECTATION_RESULT:
@@ -643,6 +658,16 @@ class DagsterEvent(
         """bool: If this event is of type STEP_SUCCESS."""
         return self.event_type == DagsterEventType.STEP_SUCCESS
 
+    @property
+    def is_step_suspended(self) -> bool:
+        """bool: If this event is of type STEP_SUSPENDED."""
+        return self.event_type == DagsterEventType.STEP_SUSPENDED
+
+    @property
+    def is_step_resumed(self) -> bool:
+        """bool: If this event is of type STEP_RESUMED."""
+        return self.event_type == DagsterEventType.STEP_RESUMED
+
     @public
     @property
     def is_successful_output(self) -> bool:
@@ -843,6 +868,11 @@ class DagsterEvent(
     def asset_observation_data(self) -> "AssetObservationData":
         _assert_type("asset_observation_data", DagsterEventType.ASSET_OBSERVATION, self.event_type)
         return cast("AssetObservationData", self.event_specific_data)
+
+    @property
+    def step_suspended_data(self) -> "StepSuspendedData":
+        _assert_type("step_suspended_data", DagsterEventType.STEP_SUSPENDED, self.event_type)
+        return cast("StepSuspendedData", self.event_specific_data)
 
     @property
     def asset_materialization_planned_data(self) -> "AssetMaterializationPlannedData":
@@ -1087,6 +1117,28 @@ class DagsterEvent(
             event_type=DagsterEventType.STEP_RESTARTED,
             step_context=step_context,
             message=f'Started re-execution (attempt # {previous_attempts + 1}) of step "{step_context.step.key}".',
+        )
+
+    @staticmethod
+    def step_suspended_event(
+        step_context: IStepContext, suspended: "StepSuspendedData"
+    ) -> "DagsterEvent":
+        return DagsterEvent.from_step(
+            event_type=DagsterEventType.STEP_SUSPENDED,
+            step_context=step_context,
+            event_specific_data=suspended,
+            message=(
+                f'Step "{step_context.step.key}" suspended after'
+                f" {format_duration(suspended.duration_ms)}; a later worker will resume it."
+            ),
+        )
+
+    @staticmethod
+    def step_resumed_event(step_context: IStepContext) -> "DagsterEvent":
+        return DagsterEvent.from_step(
+            event_type=DagsterEventType.STEP_RESUMED,
+            step_context=step_context,
+            message=f'Resumed step "{step_context.step.key}".',
         )
 
     @staticmethod

@@ -1,3 +1,4 @@
+import re
 from abc import abstractmethod
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -13,6 +14,9 @@ from dagster._core.storage.db_io_manager import (
     DbTypeHandler,
     TablePartitionDimension,
     TableSlice,
+    check_sql_columns,
+    check_sql_identifier,
+    dotted_sql_identifier_regex,
     escape_backslash_sql_string_literal,
     static_where_clause,
 )
@@ -368,6 +372,31 @@ class BigQueryIOManager(ConfigurableIOManagerFactory):
             yield mgr
 
 
+# Project ids may contain hyphens, and domain-scoped ones '.' and ':'; tables may contain hyphens.
+# Both are only written inside backticks. Datasets also appear unquoted, in CREATE SCHEMA.
+BIGQUERY_PROJECT_REGEX = re.compile(r"[\w.:-]+")
+BIGQUERY_DATASET_REGEX = re.compile(r"\w+")
+BIGQUERY_TABLE_REGEX = re.compile(r"[\w-]+")
+# A column part may already be quoted in backticks. A backslash would escape the closing backtick.
+BIGQUERY_COLUMN_PART_PATTERN = r"[^\W\d]\w*|`[^`\\]+`"
+# A column may name a struct field, as in address.city.
+BIGQUERY_COLUMN_REGEX = dotted_sql_identifier_regex(BIGQUERY_COLUMN_PART_PATTERN)
+BIGQUERY_ACCEPTED_COLUMNS = (
+    "a plain identifier such as my_column, a backtick-quoted identifier such as `my-column`,"
+    " or a dotted path of those such as address.city"
+)
+
+
+def check_table_slice_names(table_slice: TableSlice) -> None:
+    if table_slice.database is not None:
+        check_sql_identifier(table_slice.database, field="database", pattern=BIGQUERY_PROJECT_REGEX)
+    check_sql_identifier(table_slice.schema, field="schema", pattern=BIGQUERY_DATASET_REGEX)
+    check_sql_identifier(table_slice.table, field="table", pattern=BIGQUERY_TABLE_REGEX)
+    check_sql_columns(
+        table_slice.columns, pattern=BIGQUERY_COLUMN_REGEX, accepted=BIGQUERY_ACCEPTED_COLUMNS
+    )
+
+
 class BigQueryClient(DbClient):
     def __init__(
         self,
@@ -382,6 +411,7 @@ class BigQueryClient(DbClient):
 
     @staticmethod
     def delete_table_slice(context: OutputContext, table_slice: TableSlice, connection) -> None:
+        check_table_slice_names(table_slice)
         try:
             # If partitioned, keep existing behavior (delete matching partitions)
             if table_slice.partition_dimensions:
@@ -408,6 +438,7 @@ class BigQueryClient(DbClient):
 
     @staticmethod
     def get_select_statement(table_slice: TableSlice) -> str:
+        check_table_slice_names(table_slice)
         col_str = ", ".join(table_slice.columns) if table_slice.columns else "*"
 
         if table_slice.partition_dimensions:
@@ -421,11 +452,13 @@ class BigQueryClient(DbClient):
 
     @staticmethod
     def ensure_schema_exists(context: OutputContext, table_slice: TableSlice, connection) -> None:
+        check_table_slice_names(table_slice)
         connection.query(f"CREATE SCHEMA IF NOT EXISTS {table_slice.schema}").result()
 
     @staticmethod
     @contextmanager
     def connect(context, table_slice):
+        check_table_slice_names(table_slice)
         config = context.resource_config or {}
 
         project_val = config.get("project")
@@ -443,6 +476,7 @@ def _get_cleanup_statement(table_slice: TableSlice) -> str:
     """Returns a SQL statement that deletes data in the given table to make way for the output data
     being written.
     """
+    check_table_slice_names(table_slice)
     if table_slice.partition_dimensions:
         query = (
             f"DELETE FROM `{table_slice.database}.{table_slice.schema}.{table_slice.table}` WHERE\n"

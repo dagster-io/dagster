@@ -30,9 +30,11 @@ if TYPE_CHECKING:
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepInputEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepOutputEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepSkippedEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepStartEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent,
         GetRunEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent,
         GetRunEventsLogsForRunEventConnectionEventsHandledOutputEvent,
@@ -186,6 +188,8 @@ class DgApiRunEventApi:
         | GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent
         | GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent
         | GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent
         | GetRunEventsLogsForRunEventConnectionEventsHealthChangedEvent
         | GetRunEventsLogsForRunEventConnectionEventsLogMessageEvent
         | GetRunEventsLogsForRunEventConnectionEventsResourceInitFailureEvent

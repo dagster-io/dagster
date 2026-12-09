@@ -10,10 +10,17 @@ from dagster_rest_resources.__generated__.input_types import (
     ExecutionParams,
     ExecutionTag,
     JobOrPipelineSelector,
+    LaunchBackfillParams,
+    PartitionRangeSelector,
+    PartitionsByAssetSelector,
+    PartitionSetSelector,
+    PartitionsSelector,
     ReexecutionParams,
+    RepositorySelector,
     RunsFilter,
 )
 from dagster_rest_resources.gql_client import IGraphQLClient
+from dagster_rest_resources.schemas.enums import DgApiBulkActionStatus
 from dagster_rest_resources.schemas.exception import (
     DagsterPlusClientError,
     DagsterPlusServerError,
@@ -21,7 +28,11 @@ from dagster_rest_resources.schemas.exception import (
     error_for_typename,
 )
 from dagster_rest_resources.schemas.run import (
+    DgApiAssetBackfillStatus,
+    DgApiBackfill,
+    DgApiBackfillIdResult,
     DgApiBackfillReexecuteResult,
+    DgApiBackfillRunStatusCount,
     DgApiRun,
     DgApiRunLaunchResult,
     DgApiRunList,
@@ -57,10 +68,10 @@ def _reexecution_params(
     )
 
 
-def _reexecution_error(result: Any) -> str:
-    """Describe a re-execution failure.
+def _launch_error(result: Any) -> str:
+    """Describe a re-execution or backfill launch failure.
 
-    Both mutations can fail as any of a dozen union members, most carrying a message and a
+    These mutations can fail as any of a dozen union members, most carrying a message and a
     few carrying only a step or output name, so this reports whichever is present.
     """
     for attr in ("message", "invalid_step_key", "invalid_output_name", "preset"):
@@ -324,7 +335,7 @@ class DgApiRunApi:
                 )
             case _:
                 raise error_for_typename(result.typename__)(
-                    f"Error re-executing run: {_reexecution_error(result)}"
+                    f"Error re-executing run: {_launch_error(result)}"
                 )
 
     def action_reexecute_backfill(
@@ -355,5 +366,211 @@ class DgApiRunApi:
                 )
             case _:
                 raise error_for_typename(result.typename__)(
-                    f"Error re-executing backfill: {_reexecution_error(result)}"
+                    f"Error re-executing backfill: {_launch_error(result)}"
                 )
+
+    def create_asset_backfill(
+        self,
+        *,
+        asset_keys: list[list[str]],
+        partition_keys: list[str] | None = None,
+        partition_ranges: list[tuple[str, str]] | None = None,
+        all_partitions: bool = False,
+        tags: dict[str, str] | None = None,
+        run_config: dict | None = None,
+    ) -> DgApiBackfillIdResult:
+        """Backfill partitions of a selection of assets.
+
+        Pick the partitions with exactly one of `partition_keys`, `partition_ranges`
+        (inclusive `(start, end)` keys, applied to every asset), or `all_partitions`.
+        """
+        if not asset_keys:
+            raise DagsterPlusClientError("At least one asset key is required.")
+        chosen = [partition_keys is not None, partition_ranges is not None, all_partitions]
+        if sum(chosen) != 1:
+            raise DagsterPlusClientError(
+                "Pass exactly one of partition_keys, partition_ranges, or all_partitions."
+            )
+        if partition_keys is not None and not partition_keys:
+            raise DagsterPlusClientError("partition_keys must not be empty.")
+
+        asset_inputs = [AssetKeyInput(path=key) for key in asset_keys]
+        if partition_ranges is not None:
+            selector = PartitionsSelector(
+                ranges=[PartitionRangeSelector(start=s, end=e) for s, e in partition_ranges]
+            )
+            selection: dict[str, Any] = {
+                "partitionsByAssets": [
+                    PartitionsByAssetSelector(assetKey=key, partitions=selector)
+                    for key in asset_inputs
+                ]
+            }
+        elif all_partitions:
+            selection = {"assetSelection": asset_inputs, "allPartitions": True}
+        else:
+            selection = {"assetSelection": asset_inputs, "partitionNames": partition_keys}
+        return self._launch_backfill(selection, tags, run_config)
+
+    def create_job_backfill(
+        self,
+        *,
+        job_name: str,
+        repository_location_name: str,
+        repository_name: str,
+        partition_keys: list[str] | None = None,
+        all_partitions: bool = False,
+        tags: dict[str, str] | None = None,
+        run_config: dict | None = None,
+    ) -> DgApiBackfillIdResult:
+        """Backfill partitions of a partitioned job, by key or all of them."""
+        if (partition_keys is not None) == all_partitions:
+            raise DagsterPlusClientError("Pass exactly one of partition_keys or all_partitions.")
+        if partition_keys is not None and not partition_keys:
+            raise DagsterPlusClientError("partition_keys must not be empty.")
+
+        repository_selector = RepositorySelector(
+            repositoryLocationName=repository_location_name,
+            repositoryName=repository_name,
+        )
+        result = self._client.list_job_partition_sets(
+            repository_selector=repository_selector, job_name=job_name
+        ).partition_sets_or_error
+        match result.typename__:
+            case "PartitionSets":
+                names = [s.name for s in result.results]  # ty: ignore[unresolved-attribute]
+            case "PipelineNotFoundError":
+                raise DagsterPlusClientError(f"Job not found: {result.message}")  # ty: ignore[unresolved-attribute]
+            case "PythonError":
+                raise DagsterPlusServerError(f"Error finding partitions: {result.message}")  # ty: ignore[unresolved-attribute]
+            case _ as unreachable:
+                assert_never(unreachable)
+        if len(names) != 1:
+            raise DagsterPlusClientError(
+                f"Job {job_name} is not partitioned"
+                if not names
+                else f"Job {job_name} has several partition sets: {', '.join(names)}"
+            )
+
+        selection: dict[str, Any] = {
+            "selector": PartitionSetSelector(
+                partitionSetName=names[0], repositorySelector=repository_selector
+            )
+        }
+        if all_partitions:
+            selection["allPartitions"] = True
+        else:
+            selection["partitionNames"] = partition_keys
+        return self._launch_backfill(selection, tags, run_config)
+
+    def _launch_backfill(
+        self,
+        selection: dict[str, Any],
+        tags: dict[str, str] | None,
+        run_config: dict | None,
+    ) -> DgApiBackfillIdResult:
+        # The server only applies its defaults when a field is missing, and crashes on an
+        # explicit null (e.g. `tags`, `allPartitions`), so set only fields that have values.
+        fields = dict(selection)
+        if tags:
+            fields["tags"] = [ExecutionTag(key=k, value=v) for k, v in tags.items()]
+        if run_config is not None:
+            fields["runConfigData"] = run_config
+        params = LaunchBackfillParams(**fields)
+        result = self._client.launch_backfill(backfill_params=params).launch_partition_backfill
+
+        match result.typename__:
+            case "LaunchBackfillSuccess":
+                return DgApiBackfillIdResult(backfill_id=result.backfill_id)  # ty: ignore[unresolved-attribute]
+            case _:
+                raise error_for_typename(result.typename__)(
+                    f"Error launching backfill: {_launch_error(result)}"
+                )
+
+    def get_backfill(self, backfill_id: str) -> DgApiBackfill:
+        result = self._client.get_backfill(backfill_id=backfill_id).partition_backfill_or_error
+
+        match result.typename__:
+            case "PartitionBackfill":
+                b = result
+                asset_data = b.asset_backfill_data  # ty: ignore[unresolved-attribute]
+                asset_statuses = (
+                    [_build_asset_backfill_status(s) for s in asset_data.asset_backfill_statuses]
+                    if asset_data is not None
+                    else []
+                )
+                return DgApiBackfill(
+                    id=b.id,  # ty: ignore[unresolved-attribute]
+                    status=b.status,  # ty: ignore[unresolved-attribute]
+                    is_asset_backfill=b.is_asset_backfill,  # ty: ignore[unresolved-attribute]
+                    job_name=b.job_name,  # ty: ignore[unresolved-attribute]
+                    creation_time=b.creation_time,  # ty: ignore[unresolved-attribute]
+                    end_timestamp=b.end_timestamp,  # ty: ignore[unresolved-attribute]
+                    num_partitions=b.num_partitions,  # ty: ignore[unresolved-attribute]
+                    num_cancelable=None if b.is_asset_backfill else b.num_cancelable,  # ty: ignore[unresolved-attribute]
+                    error=b.error.message if b.error else None,  # ty: ignore[unresolved-attribute]
+                    asset_statuses=asset_statuses,
+                    run_status_counts=[
+                        DgApiBackfillRunStatusCount(run_status=c.run_status, count=c.count)
+                        for c in b.partition_status_counts  # ty: ignore[unresolved-attribute]
+                    ],
+                )
+            case "BackfillNotFoundError":
+                raise DagsterPlusClientError(f"Backfill not found: {result.message}")  # ty: ignore[unresolved-attribute]
+            case "PythonError":
+                raise DagsterPlusServerError(f"Error fetching backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+            case _ as unreachable:
+                assert_never(unreachable)
+
+    def _get_backfill_status(self, backfill_id: str) -> DgApiBulkActionStatus:
+        result = self._client.get_backfill_status(
+            backfill_id=backfill_id
+        ).partition_backfill_or_error
+        match result.typename__:
+            case "PartitionBackfill":
+                return result.status  # ty: ignore[unresolved-attribute]
+            case "BackfillNotFoundError":
+                raise DagsterPlusClientError(f"Backfill not found: {result.message}")  # ty: ignore[unresolved-attribute]
+            case "PythonError":
+                raise DagsterPlusServerError(f"Error fetching backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+            case _ as unreachable:
+                assert_never(unreachable)
+
+    def action_cancel_backfill(self, backfill_id: str) -> DgApiBackfillIdResult:
+        """Cancel a backfill. Only a backfill in REQUESTED status can be canceled."""
+        status = self._get_backfill_status(backfill_id)
+        if status != DgApiBulkActionStatus.REQUESTED:
+            raise DagsterPlusClientError(
+                f"Only a REQUESTED backfill can be canceled; backfill {backfill_id} is"
+                f" {status.value}."
+            )
+
+        result = self._client.cancel_backfill(backfill_id=backfill_id).cancel_partition_backfill
+
+        match result.typename__:
+            case "CancelBackfillSuccess":
+                return DgApiBackfillIdResult(backfill_id=result.backfill_id)  # ty: ignore[unresolved-attribute]
+            case "UnauthorizedError":
+                raise DagsterPlusUnauthorizedError(f"Error canceling backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+            case "PythonError":
+                raise DagsterPlusServerError(f"Error canceling backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+            case _ as unreachable:
+                assert_never(unreachable)
+
+
+def _build_asset_backfill_status(status: Any) -> DgApiAssetBackfillStatus:
+    asset_key = "/".join(status.asset_key.path)
+    if status.typename__ == "AssetPartitionsStatusCounts":
+        return DgApiAssetBackfillStatus(
+            asset_key=asset_key,
+            num_partitions_targeted=status.num_partitions_targeted,
+            num_partitions_in_progress=status.num_partitions_in_progress,
+            num_partitions_materialized=status.num_partitions_materialized,
+            num_partitions_failed=status.num_partitions_failed,
+        )
+    return DgApiAssetBackfillStatus(
+        asset_key=asset_key,
+        num_partitions_targeted=1,
+        num_partitions_in_progress=int(status.in_progress),
+        num_partitions_materialized=int(status.materialized),
+        num_partitions_failed=int(status.failed),
+    )

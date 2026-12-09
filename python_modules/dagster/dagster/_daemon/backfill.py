@@ -15,6 +15,7 @@ from dagster._core.definitions.instigation_logger import InstigationLogger
 from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster._core.errors import (
     DagsterCodeLocationLoadError,
+    DagsterCodeLocationNotFoundError,
     DagsterRunAlreadyExists,
     DagsterUserCodeUnreachableError,
 )
@@ -155,7 +156,13 @@ def execute_backfill_iteration(
 def _is_retryable_backfill_error(e: Exception):
     # Retry on issues reaching or loading user code, or transient race conditions submitting runs.
     if isinstance(
-        e, (DagsterUserCodeUnreachableError, DagsterCodeLocationLoadError, DagsterRunAlreadyExists)
+        e,
+        (
+            DagsterUserCodeUnreachableError,
+            DagsterCodeLocationLoadError,
+            DagsterCodeLocationNotFoundError,
+            DagsterRunAlreadyExists,
+        ),
     ):
         return True
 
@@ -208,7 +215,14 @@ def execute_backfill_iteration_with_instigation_logger(
                 and backfill.failure_count < _get_max_backfill_retries()
                 and _is_retryable_backfill_error(e)
             ):
-                if isinstance(e, (DagsterUserCodeUnreachableError, DagsterCodeLocationLoadError)):
+                if isinstance(
+                    e,
+                    (
+                        DagsterUserCodeUnreachableError,
+                        DagsterCodeLocationLoadError,
+                        DagsterCodeLocationNotFoundError,
+                    ),
+                ):
                     try:
                         raise DagsterUserCodeUnreachableError(
                             "Unable to reach the code server. Backfill will resume once the code server is available."

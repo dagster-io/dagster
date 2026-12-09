@@ -13,6 +13,7 @@ from _pytest.mark.structures import ParameterSet
 from dagster import (
     AssetExecutionContext,
     AssetKey,
+    AssetMaterialization,
     AssetSelection,
     AssetSpec,
     TableColumn,
@@ -34,6 +35,7 @@ from sqlglot import Dialect
 
 from dagster_dbt_tests.conftest import _create_dbt_invocation
 from dagster_dbt_tests.dbt_projects import (
+    test_dbt_functions_path,
     test_dbt_snapshot_path,
     test_dependencies_path,
     test_jaffle_shop_path,
@@ -415,6 +417,34 @@ def test_exception_column_lineage(
     )
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.11.0"),
+    reason="dbt udf support is only available in `dbt-core>=1.11.0`",
+)
+def test_column_lineage_with_function_dependency(
+    test_dbt_functions_manifest: dict[str, Any],
+) -> None:
+    dbt = DbtCliResource(project_dir=os.fspath(test_dbt_functions_path))
+    events = list(
+        dbt.cli(["build", "--exclude", "is_positive_int"], manifest=test_dbt_functions_manifest)
+        .stream()
+        .fetch_column_metadata()
+    )
+
+    [doubled_orders_materialization] = [
+        event
+        for event in events
+        if isinstance(event, AssetMaterialization)
+        and event.asset_key == AssetKey(["doubled_orders"])
+    ]
+    order_id_dep = TableColumnDep(asset_key=AssetKey(["orders"]), column_name="order_id")
+    assert TableMetadataSet.extract(
+        doubled_orders_materialization.metadata
+    ).column_lineage == TableColumnLineage(
+        deps_by_column={"order_id": [order_id_dep], "doubled_order_id": [order_id_dep]}
+    )
+
+
 @pytest.fixture(name="test_metadata_manifest_snowflake")
 def test_metadata_manifest_snowflake_fixture() -> dict[str, Any]:
     return _create_dbt_invocation(test_metadata_path, target="snowflake").get_artifact(
@@ -518,6 +548,13 @@ EXPECTED_COLUMN_LINEAGE_FOR_METADATA_PROJECT = {
             "order_date": [
                 TableColumnDep(asset_key=AssetKey(["orders"]), column_name="order_date")
             ],
+        }
+    ),
+    # Lineage traces through a chain of two ephemeral models to `orders`.
+    AssetKey(["orders_from_ephemeral"]): TableColumnLineage(
+        deps_by_column={
+            "order_id": [TableColumnDep(asset_key=AssetKey(["orders"]), column_name="order_id")],
+            "amount_2x": [TableColumnDep(asset_key=AssetKey(["orders"]), column_name="amount")],
         }
     ),
     AssetKey(["customers"]): TableColumnLineage(

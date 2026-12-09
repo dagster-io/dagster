@@ -16,6 +16,7 @@ from dagster._core.execution.api import (
     execute_run,
     execute_run_iterator,
 )
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.snowflake_partner import (
     SNOWFLAKE_PARTNER_CONNECTION_IDENTIFIER,
     SNOWFLAKE_PARTNER_ENV_VAR,
@@ -140,14 +141,14 @@ def test_execute_run_iterator():
 
             with pytest.raises(
                 check.CheckError,
-                match=r"in state DagsterRunStatus.CANCELING, expected STARTED or STARTING "
-                r"because it's resuming from a run worker failure",
+                match=r"in state DagsterRunStatus.CANCELING, expected STARTED, STARTING or SUSPENDED "
+                r"because it's resuming from a run worker failure or a suspension",
             ):
                 execute_run_iterator(
                     InMemoryJob(job_def),
                     dagster_run,
                     instance=run_monitoring_instance,
-                    resume_from_failure=True,
+                    resume_mode=ResumeMode.FAILURE,
                 )
 
         dagster_run = instance.create_run_for_job(

@@ -58,9 +58,11 @@ export type DagsterEventType =
   | 'STEP_INPUT'
   | 'STEP_OUTPUT'
   | 'STEP_RESTARTED'
+  | 'STEP_RESUMED'
   | 'STEP_SKIPPED'
   | 'STEP_START'
   | 'STEP_SUCCESS'
+  | 'STEP_SUSPENDED'
   | 'STEP_UP_FOR_RETRY'
   | 'STEP_WORKER_STARTED'
   | 'STEP_WORKER_STARTING';
@@ -1307,6 +1309,17 @@ export type PipelineRunLogsSubscription = {
               eventType: Types.DagsterEventType | null;
             }
           | {
+              __typename: 'ExecutionStepResumedEvent';
+              runId: string;
+              message: string;
+              timestamp: string;
+              level: Types.LogLevel;
+              stepKey: string | null;
+              markerStart: string | null;
+              markerEnd: string | null;
+              eventType: Types.DagsterEventType | null;
+            }
+          | {
               __typename: 'ExecutionStepSkippedEvent';
               runId: string;
               message: string;
@@ -1331,6 +1344,17 @@ export type PipelineRunLogsSubscription = {
               timestamp: string;
               level: Types.LogLevel;
               stepKey: string | null;
+              eventType: Types.DagsterEventType | null;
+            }
+          | {
+              __typename: 'ExecutionStepSuspendedEvent';
+              runId: string;
+              message: string;
+              timestamp: string;
+              level: Types.LogLevel;
+              stepKey: string | null;
+              markerStart: string | null;
+              markerEnd: string | null;
               eventType: Types.DagsterEventType | null;
             }
           | {
@@ -5159,6 +5183,17 @@ export type RunLogsSubscriptionSuccessFragment = {
         eventType: Types.DagsterEventType | null;
       }
     | {
+        __typename: 'ExecutionStepResumedEvent';
+        runId: string;
+        message: string;
+        timestamp: string;
+        level: Types.LogLevel;
+        stepKey: string | null;
+        markerStart: string | null;
+        markerEnd: string | null;
+        eventType: Types.DagsterEventType | null;
+      }
+    | {
         __typename: 'ExecutionStepSkippedEvent';
         runId: string;
         message: string;
@@ -5183,6 +5218,17 @@ export type RunLogsSubscriptionSuccessFragment = {
         timestamp: string;
         level: Types.LogLevel;
         stepKey: string | null;
+        eventType: Types.DagsterEventType | null;
+      }
+    | {
+        __typename: 'ExecutionStepSuspendedEvent';
+        runId: string;
+        message: string;
+        timestamp: string;
+        level: Types.LogLevel;
+        stepKey: string | null;
+        markerStart: string | null;
+        markerEnd: string | null;
         eventType: Types.DagsterEventType | null;
       }
     | {
@@ -8990,6 +9036,17 @@ export type RunLogsQuery = {
               eventType: Types.DagsterEventType | null;
             }
           | {
+              __typename: 'ExecutionStepResumedEvent';
+              runId: string;
+              message: string;
+              timestamp: string;
+              level: Types.LogLevel;
+              stepKey: string | null;
+              markerStart: string | null;
+              markerEnd: string | null;
+              eventType: Types.DagsterEventType | null;
+            }
+          | {
               __typename: 'ExecutionStepSkippedEvent';
               runId: string;
               message: string;
@@ -9014,6 +9071,17 @@ export type RunLogsQuery = {
               timestamp: string;
               level: Types.LogLevel;
               stepKey: string | null;
+              eventType: Types.DagsterEventType | null;
+            }
+          | {
+              __typename: 'ExecutionStepSuspendedEvent';
+              runId: string;
+              message: string;
+              timestamp: string;
+              level: Types.LogLevel;
+              stepKey: string | null;
+              markerStart: string | null;
+              markerEnd: string | null;
               eventType: Types.DagsterEventType | null;
             }
           | {

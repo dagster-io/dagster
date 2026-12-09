@@ -30,7 +30,7 @@ curl --request POST \
         "asset_key": "{ASSET_KEY}",
         "metadata": {
             "rows": 10
-        },
+        }
     }'
 ```
 
@@ -38,11 +38,11 @@ curl --request POST \
 
 The full URL you send requests to will vary depending on how you access your Dagster instance:
 
-| Location               | URL                                             | Example request URL                                   |
-| ---------------------- | ----------------------------------------------- | ----------------------------------------------------- |
-| Local webserver        | Defaults to `localhost:3000`                    | `localhost:3000/report_asset_check`                   |
-| Dagster+               | `{ORGANIZATION}.dagster.plus/{DEPLOYMENT_NAME}` | `https://my-org.dagster.plus/prod/report_asset_check` |
-| Open source deployment | URL of the Dagster webserver                    | `https://dagster.my-org.com/report_asset_check`       |
+| Location               | URL                                              | Example request URL                                    |
+| ---------------------- | ------------------------------------------------ | ------------------------------------------------------ |
+| Local webserver        | Defaults to `localhost:3000`                     | `localhost:3000/report_asset_check`                    |
+| Dagster+               | `{ORGANIZATION}.dagster.cloud/{DEPLOYMENT_NAME}` | `https://my-org.dagster.cloud/prod/report_asset_check` |
+| Open source deployment | URL of the Dagster webserver                     | `https://dagster.my-org.com/report_asset_check`        |
 
 ## Available APIs
 
@@ -53,6 +53,15 @@ The full URL you send requests to will vary depending on how you access your Dag
 | [`POST /report_asset_observation/`](#report-an-asset-observation)         | Records an <PyObject section="assets" module="dagster" object="AssetObservation" /> event for an external asset.       |
 
 ### Report an asset materialization
+
+The following script reports a materialization from the last step of a job that runs outside Dagster. Set `DAGSTER_URL` to your open source webserver or Dagster+ deployment, and for Dagster+, set `DAGSTER_CLOUD_API_TOKEN` to a [user token](/deployment/dagster-plus/management/tokens/user-tokens). If your code runs inside your Dagster deployment, use the [instance API](/api/dagster/external-assets-instance-api#choose-rest-or-the-instance-api) instead.
+
+<CodeExample
+  path="docs_snippets/docs_snippets/guides/build/external_assets_rest/report_materialization.py"
+  language="python"
+  title="report_materialization.py"
+  trimMain={false}
+/>
 
 Records an <PyObject section="ops" module="dagster" object="AssetMaterialization" /> event for an external asset. This event type notifies the Dagster framework that a materialized value has been produced for an asset.
 
@@ -254,7 +263,7 @@ curl --request POST \
         "asset_key": "{ASSET_KEY}",
         "metadata": {
             "rows": 10
-        },
+        }
     }'
 ```
 
@@ -512,7 +521,7 @@ curl --request POST \
         "passed": false,
         "metadata": {
             "null_rows": 3
-        },
+        }
     }'
 ```
 
@@ -718,7 +727,7 @@ curl --request POST \
         "metadata": {
             "rows": 10
         },
-        "data_version": "{VERSION}",
+        "data_version": "{VERSION}"
     }'
 ```
 

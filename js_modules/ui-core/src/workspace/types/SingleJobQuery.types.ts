@@ -102,10 +102,6 @@ export type SingleJobQuery = {
             status: Types.InstigationStatus;
             hasStartPermission: boolean;
             hasStopPermission: boolean;
-            typeSpecificData:
-              | {__typename: 'ScheduleData'}
-              | {__typename: 'SensorData'; lastCursor: string | null}
-              | null;
           };
         }>;
       }
@@ -113,4 +109,4 @@ export type SingleJobQuery = {
     | {__typename: 'PythonError'};
 };
 
-export const SingleJobQueryVersion = 'af9c3d1f8802e41934025b0d79b93fd0f3b5b135fc56434ad077b59ca3ccb583';
+export const SingleJobQueryVersion = 'b8c40a94beb3057d56edfe6d61b28d6385fb5a6a8dfff3b73423131684984582';

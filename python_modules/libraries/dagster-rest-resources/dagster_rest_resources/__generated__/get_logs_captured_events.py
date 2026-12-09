@@ -29,6 +29,8 @@ class GetLogsCapturedEventsLogsForRunEventConnection(BaseModel):
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsHealthChangedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsLogMessageEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsResourceInitFailureEvent",
@@ -118,6 +120,18 @@ class GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepRestartEv
     BaseModel
 ):
     typename__: Literal["ExecutionStepRestartEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent(
+    BaseModel
+):
+    typename__: Literal["ExecutionStepSuspendedEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent(
+    BaseModel
+):
+    typename__: Literal["ExecutionStepResumedEvent"] = Field(alias="__typename")
 
 
 class GetLogsCapturedEventsLogsForRunEventConnectionEventsHealthChangedEvent(BaseModel):

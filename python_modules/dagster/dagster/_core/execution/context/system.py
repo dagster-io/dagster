@@ -51,6 +51,7 @@ from dagster._core.execution.context.output import OutputContext, get_output_con
 from dagster._core.execution.plan.handle import ResolvedFromDynamicStepHandle, StepHandle
 from dagster._core.execution.plan.outputs import StepOutputHandle
 from dagster._core.execution.plan.step import ExecutionStep
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryMode
 from dagster._core.execution.step_dependency_config import StepDependencyConfig
 from dagster._core.executor.base import Executor
@@ -225,17 +226,18 @@ class PlanOrchestrationContext(IPlanContext):
 
     def __init__(
         self,
+        *,
         plan_data: PlanData,
         log_manager: DagsterLogManager,
         executor: Executor,
         output_capture: dict[StepOutputHandle, Any] | None,
-        resume_from_failure: bool = False,
+        resume_mode: ResumeMode | None = None,
     ):
         self._plan_data = plan_data
         self._log_manager = log_manager
         self._executor = executor
         self._output_capture = output_capture
-        self._resume_from_failure = resume_from_failure
+        self._resume_mode = resume_mode
 
     @property
     def plan_data(self) -> PlanData:
@@ -271,8 +273,13 @@ class PlanOrchestrationContext(IPlanContext):
         )
 
     @property
-    def resume_from_failure(self) -> bool:
-        return self._resume_from_failure
+    def resume_mode(self) -> ResumeMode | None:
+        """Why this worker attaches to a run that already has RUN_START; None for a new run."""
+        return self._resume_mode
+
+    @property
+    def resuming(self) -> bool:
+        return self._resume_mode is not None
 
 
 class StepOrchestrationContext(PlanOrchestrationContext, IStepContext):
@@ -290,7 +297,12 @@ class StepOrchestrationContext(PlanOrchestrationContext, IStepContext):
         step: ExecutionStep,
         output_capture: dict[StepOutputHandle, Any] | None,
     ):
-        super().__init__(plan_data, log_manager, executor, output_capture)
+        super().__init__(
+            plan_data=plan_data,
+            log_manager=log_manager,
+            executor=executor,
+            output_capture=output_capture,
+        )
         self._step = step
 
     @property
@@ -483,6 +495,29 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
 
         self._requires_typed_event_stream = False
         self._typed_event_stream_error_message = None
+
+        # set by set_suspend_on_exit(): the attempt ends with STEP_SUSPENDED instead of
+        # STEP_SUCCESS, and outputs it did not produce are expected from a later attempt
+        self._suspend_on_exit = False
+        # set only when this worker resumes a suspended run and this step is one that suspended
+        self._retries_before_suspending: int | None = None
+        self._picks_up_suspended_attempt = False
+        self._previously_produced_output_names: set[str] = set()
+        if known_state and step.key in known_state.retries_before_suspending:
+            # the step's retry count when it suspended
+            self._retries_before_suspending = known_state.retries_before_suspending[step.key]
+            # the attempt on that retry count continues the suspended work; a later retry
+            # restarts the step, so it produces every output again
+            self._picks_up_suspended_attempt = (
+                known_state.get_retry_state().get_attempt_count(step.key)
+                == self._retries_before_suspending
+            )
+            if self._picks_up_suspended_attempt:
+                # outputs an earlier attempt of this step produced before it suspended
+                self._previously_produced_output_names = set(
+                    known_state.outputs_before_suspending.get(step.key, ())
+                )
+        self._is_resuming = self._retries_before_suspending is not None
 
     # In this mode no conversion is done on returned values and missing but expected outputs are not
     # allowed.
@@ -863,6 +898,50 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
     @property
     def previous_attempt_count(self) -> int:
         return self.get_known_state().get_retry_state().get_attempt_count(self._step.key)
+
+    def set_suspend_on_exit(self) -> None:
+        """Mark the step to suspend when its compute function returns.
+
+        The attempt then ends with STEP_SUSPENDED instead of STEP_SUCCESS and does not error on
+        outputs it did not produce. The run suspends once no other step can run. A later worker
+        runs the step again, and Dagster does not require that attempt to produce the outputs this
+        one already produced.
+
+        Steps with dynamic outputs cannot suspend: the resumed attempt would not know which
+        mapping keys an earlier attempt produced.
+        """
+        dynamic = [output.name for output in self.step.step_outputs if output.is_dynamic]
+        if dynamic:
+            raise DagsterInvariantViolationError(
+                f'Step "{self.step.key}" cannot suspend because it has dynamic outputs'
+                f" ({', '.join(dynamic)})."
+            )
+        self._suspend_on_exit = True
+
+    @property
+    def suspend_on_exit(self) -> bool:
+        return self._suspend_on_exit
+
+    @property
+    def is_resuming(self) -> bool:
+        """Whether this attempt continues a step that suspended in an earlier worker."""
+        return self._is_resuming
+
+    @property
+    def picks_up_suspended_attempt(self) -> bool:
+        """Whether this is the attempt that picks up the suspended step, rather than a retry after
+        it: its retry count is still the one the step suspended on. Otherwise a retry here would be
+        logged as a resume and could skip an output it must produce again.
+        """
+        return self._picks_up_suspended_attempt
+
+    def is_output_expected_from_this_attempt(self, output_name: str) -> bool:
+        """False when the step is suspending, so the output comes from a later attempt, or an
+        earlier attempt already produced the output before suspending.
+        """
+        if self._suspend_on_exit:
+            return False
+        return output_name not in self._previously_produced_output_names
 
     @property
     def op_config(self) -> Any:

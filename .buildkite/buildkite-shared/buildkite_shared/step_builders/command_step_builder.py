@@ -12,8 +12,7 @@ DEFAULT_TIMEOUT_IN_MIN = 35
 SM_PLUGIN = "seek-oss/aws-sm#v2.3.1"
 KUBERNETES_EKS_QUEUE = os.getenv("BUILDKITE_KUBERNETES_QUEUE_EKS", "kubernetes-eks")
 BASE_IMAGE_NAME = "buildkite-test"
-BASE_IMAGE_TAG = "2026-05-04T142331"
-BUILDKITE_TEST_IMAGE_PY_SLIM = "buildkite-test-image-py-slim:prod-1793631430"
+BUILDKITE_TEST_IMAGE_PY_SLIM = "buildkite-test-image-py-slim:prod-1795190024"
 
 AWS_ACCOUNT_ID = os.getenv("AWS_ACCOUNT_ID")
 AWS_ECR_REGION = "us-west-2"
@@ -216,7 +215,7 @@ class CommandStepBuilder:
         self,
         ver: str = AvailablePythonVersion.get_cloud().value,
         image_name: str = BASE_IMAGE_NAME,
-        image_version: str = BASE_IMAGE_TAG,
+        image_version: str = BUILDKITE_TEST_IMAGE_VERSION,
     ) -> Self:
         return self.on_python_image(
             image=f"{image_name}:py{ver}-{image_version}",

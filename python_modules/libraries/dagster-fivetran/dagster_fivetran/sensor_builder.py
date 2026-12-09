@@ -21,11 +21,11 @@ from dagster_fivetran.translator import (
     ConnectorSelectorFn,
     DagsterFivetranTranslator,
     FivetranConnector,
-    FivetranConnectorTableProps,
     FivetranMetadataSet,
     FivetranWorkspaceData,
+    build_fivetran_connector_table_props,
 )
-from dagster_fivetran.utils import get_fivetran_connector_table_name, metadata_for_table
+from dagster_fivetran.utils import metadata_for_table
 
 MAIN_LOOP_TIMEOUT_SECONDS = DEFAULT_SENSOR_GRPC_TIMEOUT - 20
 DEFAULT_FIVETRAN_SENSOR_INTERVAL_SECONDS = 30
@@ -68,21 +68,16 @@ def _sync_already_materialized(
         return False
 
     # Pick the first enabled table as a representative probe for this connector
+    destination = workspace_data.destinations_by_id.get(connector.destination_id)
     asset_key = next(
         (
             translator.get_asset_spec(
-                FivetranConnectorTableProps(
-                    table=get_fivetran_connector_table_name(
-                        schema_name=schema.name_in_destination,
-                        table_name=table.name_in_destination,
-                    ),
-                    connector_id=connector.id,
-                    connector_name=connector.name,
-                    connector_url=connector.url,
-                    destination_id=connector.destination_id,
+                build_fivetran_connector_table_props(
+                    connector=connector,
+                    destination=destination,
                     schema_config=schema_config,
-                    database=None,
-                    service=None,
+                    schema=schema,
+                    table=table,
                 )
             ).key
             for schema in schema_config.schemas.values()
@@ -168,7 +163,7 @@ def check_connector_sync(
         f"(succeeded_at={fresh_connector.succeeded_at}). Generating materializations."
     )
 
-    destination = workspace_data.destinations_by_id.get(fresh_connector.destination_id)
+    destination = workspace_data.destinations_by_id.get(connector.destination_id)
     schema_config = workspace_data.schema_configs_by_connector_id.get(connector.id)
 
     if not schema_config:
@@ -190,27 +185,16 @@ def check_connector_sync(
             if not table.enabled:
                 continue
 
-            table_name = get_fivetran_connector_table_name(
-                schema_name=schema.name_in_destination,
-                table_name=table.name_in_destination,
+            # Translate with the cached connector, as at load time, so keys match the specs
+            asset_spec = translator.get_asset_spec(
+                build_fivetran_connector_table_props(
+                    connector=connector,
+                    destination=destination,
+                    schema_config=schema_config,
+                    schema=schema,
+                    table=table,
+                )
             )
-
-            props = FivetranConnectorTableProps(
-                table=table_name,
-                connector_id=connector.id,
-                connector_name=connector.name,
-                connector_url=fresh_connector.url,
-                destination_id=fresh_connector.destination_id,
-                schema_config=schema_config,
-                database=destination.database if destination else None,
-                service=destination.service if destination else None,
-                sync_frequency=fresh_connector.sync_frequency,
-                schedule_type=fresh_connector.schedule_type,
-                daily_sync_time=fresh_connector.daily_sync_time,
-                connector_config=fresh_connector.config,
-            )
-
-            asset_spec = translator.get_asset_spec(props)
 
             metadata = metadata_for_table(
                 as_dict(table),

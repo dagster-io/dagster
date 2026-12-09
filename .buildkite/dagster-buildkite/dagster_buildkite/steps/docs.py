@@ -65,7 +65,7 @@ def build_docstring_validation_step(ctx: BuildkiteContext) -> GroupLeafStepConfi
 
 
 def _get_docstring_validation_skip_reason(ctx: BuildkiteContext) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     if not ctx.is_feature_branch:
         return None
@@ -89,7 +89,7 @@ def build_docs_steps(ctx: BuildkiteContext) -> list[StepConfiguration]:
 
 
 def _get_docs_step_skip_reason(ctx: BuildkiteContext) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
 
     if "BUILDKITE_DOCS" in ctx.message:

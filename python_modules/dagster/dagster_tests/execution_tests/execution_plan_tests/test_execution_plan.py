@@ -101,11 +101,11 @@ def test_active_execution_plan():
         steps = active_execution.get_steps_to_execute()
         assert len(steps) == 0  # cant progress
 
-        assert not active_execution.is_complete
+        assert not active_execution.is_complete()
 
         active_execution.mark_success(step_4.key)
 
-        assert active_execution.is_complete
+        assert active_execution.is_complete()
 
 
 def test_failing_execution_plan():
@@ -148,7 +148,7 @@ def test_failing_execution_plan():
         steps = active_execution.get_steps_to_execute()
         assert len(steps) == 0
 
-        assert not active_execution.is_complete
+        assert not active_execution.is_complete()
 
         steps = active_execution.get_steps_to_abandon()
         assert len(steps) == 1
@@ -157,7 +157,7 @@ def test_failing_execution_plan():
         assert step_4.key == "adder"
         active_execution.mark_abandoned(step_4.key)
 
-        assert active_execution.is_complete
+        assert active_execution.is_complete()
 
 
 def test_retries_active_execution():
@@ -211,7 +211,7 @@ def test_retries_active_execution():
         steps = active_execution.get_steps_to_execute()
         assert len(steps) == 0
 
-        assert not active_execution.is_complete
+        assert not active_execution.is_complete()
 
         steps = active_execution.get_steps_to_abandon()
         assert len(steps) == 1
@@ -220,7 +220,7 @@ def test_retries_active_execution():
         assert step_4.key == "adder"
         active_execution.mark_abandoned(step_4.key)
 
-        assert active_execution.is_complete
+        assert active_execution.is_complete()
 
 
 def test_retries_disabled_active_execution():
@@ -259,21 +259,21 @@ def test_retries_deferred_active_execution():
         steps = active_execution.get_steps_to_execute()
         assert len(steps) == 0  # cant progress, retries are deferred
 
-        assert not active_execution.is_complete
+        assert not active_execution.is_complete()
 
         steps = active_execution.get_steps_to_abandon()
         # skip split of diamond
         assert len(steps) == 2
         _ = [active_execution.mark_abandoned(step.key) for step in steps]
 
-        assert not active_execution.is_complete
+        assert not active_execution.is_complete()
 
         steps = active_execution.get_steps_to_abandon()
         # skip end of diamond
         assert len(steps) == 1
         active_execution.mark_abandoned(steps[0].key)
 
-        assert active_execution.is_complete
+        assert active_execution.is_complete()
 
 
 def test_priorities():
@@ -442,7 +442,7 @@ def test_lost_steps():
                 _ = [active_execution.mark_abandoned(step.key) for step in steps_to_abandon]
                 steps_to_abandon = active_execution.get_steps_to_abandon()
 
-            assert active_execution.is_complete
+            assert active_execution.is_complete()
 
 
 def test_fan_out_should_skip_step():

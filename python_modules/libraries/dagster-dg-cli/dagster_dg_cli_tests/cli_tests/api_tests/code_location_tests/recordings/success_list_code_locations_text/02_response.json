@@ -3,7 +3,23 @@
     "__typename": "WorkspaceLocationStatusEntries",
     "entries": [
       {"name": "loc-a", "loadStatus": "LOADED"},
-      {"name": "loc-b", "loadStatus": "LOADING"}
+      {"name": "loc-b", "loadStatus": "LOADED"}
+    ]
+  },
+  "workspaceOrError": {
+    "__typename": "Workspace",
+    "locationEntries": [
+      {"name": "loc-a", "locationOrLoadError": {"__typename": "RepositoryLocation"}},
+      {
+        "name": "loc-b",
+        "locationOrLoadError": {
+          "__typename": "PythonError",
+          "message": "DagsterUserCodeLoadError: Error occurred during the loading of Dagster definitions",
+          "errorChain": [
+            {"isExplicitLink": true, "error": {"message": "ModuleNotFoundError: No module named 'foo'"}}
+          ]
+        }
+      }
     ]
   }
 }

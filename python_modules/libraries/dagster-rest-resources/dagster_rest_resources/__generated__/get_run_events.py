@@ -30,6 +30,8 @@ class GetRunEventsLogsForRunEventConnection(BaseModel):
                 "GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsHealthChangedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsLogMessageEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsResourceInitFailureEvent",
@@ -186,6 +188,26 @@ class GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent(
 
 class GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent(BaseModel):
     typename__: Literal["ExecutionStepRestartEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent(BaseModel):
+    typename__: Literal["ExecutionStepSuspendedEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent(BaseModel):
+    typename__: Literal["ExecutionStepResumedEvent"] = Field(alias="__typename")
     run_id: str = Field(alias="runId")
     message: str
     timestamp: str

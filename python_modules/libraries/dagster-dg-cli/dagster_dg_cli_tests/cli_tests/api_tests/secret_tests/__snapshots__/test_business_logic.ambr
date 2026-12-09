@@ -114,7 +114,7 @@
   '''
   NAME               LOCATIONS                 SCOPES                             UPDATED
   database_password  data_pipeline, analytics  Full Deployment                    2022-01-01 14:20:00 UTC
-  api_key            All                       All Branch Deployments             
+  api_key            All                       All Branch Deployments
   staging_token      staging_app               Branch: staging, Local Deployment  2022-01-01 14:21:00 UTC
   '''
 # ---

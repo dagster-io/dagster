@@ -50,6 +50,11 @@ class DgApiScheduleApi:
                             s,
                             repo_location_name=repository_location_name,
                             repo_name=repository_name,
+                            next_tick_timestamp=(
+                                s.schedule_state.next_tick.timestamp
+                                if s.schedule_state.next_tick
+                                else None
+                            ),
                         )
                         for s in result.results  # ty: ignore[unresolved-attribute]
                     ]
@@ -73,6 +78,8 @@ class DgApiScheduleApi:
                                     s,
                                     repo_location_name=repo.location.name,
                                     repo_name=repo.name,
+                                    # The list-all query skips next ticks; each costs a lookup.
+                                    next_tick_timestamp=None,
                                 )
                             )
                     return DgApiScheduleList(items=items)
@@ -103,6 +110,11 @@ class DgApiScheduleApi:
                     result,  # ty: ignore[invalid-argument-type]
                     repo_location_name=repository_location_name,
                     repo_name=repository_name,
+                    next_tick_timestamp=(
+                        result.schedule_state.next_tick.timestamp  # ty: ignore[unresolved-attribute]
+                        if result.schedule_state.next_tick  # ty: ignore[unresolved-attribute]
+                        else None
+                    ),
                 )
             case "ScheduleNotFoundError":
                 raise DagsterPlusClientError(f"Error fetching schedule: {result.message}")  # ty: ignore[unresolved-attribute]
@@ -112,30 +124,34 @@ class DgApiScheduleApi:
                 assert_never(unreachable)
 
     def get_schedule_by_name(self, schedule_name: str) -> DgApiSchedule:
+        location, repository = self._find_schedule_origin(schedule_name)
+        return self.get_schedule(schedule_name, location, repository)
+
+    def _find_schedule_origin(self, schedule_name: str) -> tuple[str, str]:
+        """The (code location, repository) holding the schedule with this name.
+
+        Uses the list-all query, which skips next ticks, so the lookup stays cheap.
+        """
         result = self._client.list_repositories_with_schedules().repositories_or_error
 
         match result.typename__:
             case "RepositoryConnection":
-                matches: list[DgApiSchedule] = []
-                for repo in result.nodes:  # ty: ignore[unresolved-attribute]
-                    matches.extend(
-                        self._build_schedule(
-                            s,
-                            repo_location_name=repo.location.name,
-                            repo_name=repo.name,
-                        )
-                        for s in repo.schedules
-                        if s.name == schedule_name
-                    )
-                if not matches:
+                origins = [
+                    (repo.location.name, repo.name)
+                    for repo in result.nodes  # ty: ignore[unresolved-attribute]
+                    for s in repo.schedules
+                    if s.name == schedule_name
+                ]
+                if not origins:
                     raise DagsterPlusClientError(f"Schedule not found: {schedule_name}")
-                if len(matches) > 1:
-                    origins = [s.code_location_origin for s in matches]
-                    raise DagsterPlusClientError(
-                        f"Multiple schedules found with name '{schedule_name}' in code locations: {', '.join(origins)}"
+                if len(origins) > 1:
+                    names = ", ".join(
+                        f"{location}@{repository}" for location, repository in origins
                     )
-
-                return matches[0]
+                    raise DagsterPlusClientError(
+                        f"Multiple schedules found with name '{schedule_name}' in code locations: {names}"
+                    )
+                return origins[0]
             case "RepositoryNotFoundError":
                 raise DagsterPlusClientError(f"Error listing repositories: {result.message}")  # ty: ignore[unresolved-attribute]
             case "PythonError":
@@ -195,6 +211,7 @@ class DgApiScheduleApi:
         *,
         repo_location_name: str,
         repo_name: str,
+        next_tick_timestamp: float | None,
     ) -> DgApiSchedule:
         return DgApiSchedule(
             id=schedule.id,
@@ -205,5 +222,5 @@ class DgApiScheduleApi:
             code_location_origin=f"{repo_location_name}@{repo_name}",
             description=schedule.description,
             execution_timezone=schedule.execution_timezone,
-            next_tick_timestamp=None,
+            next_tick_timestamp=next_tick_timestamp,
         )

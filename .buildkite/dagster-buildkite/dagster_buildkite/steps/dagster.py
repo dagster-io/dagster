@@ -186,7 +186,7 @@ def build_graphql_python_client_backcompat_steps(
 def _get_sql_schema_check_skip_reason(
     ctx: BuildkiteContext, sql_schema_dependencies: list[str]
 ) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     elif not ctx.is_feature_branch:
         return None
@@ -198,7 +198,7 @@ def _get_sql_schema_check_skip_reason(
 def _get_graphql_python_client_backcompat_skip_reason(
     ctx: BuildkiteContext, gql_schema_dependencies: list[str]
 ) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     elif not ctx.is_feature_branch:
         return None
@@ -208,7 +208,7 @@ def _get_graphql_python_client_backcompat_skip_reason(
 
 
 def _get_prettier_step_skip_reason(ctx: BuildkiteContext) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     elif not ctx.is_feature_branch:
         return None

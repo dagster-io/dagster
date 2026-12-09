@@ -12,6 +12,7 @@ from dagster._core.code_pointer import CodePointer
 from dagster._core.definitions.asset_checks.asset_check_spec import AssetCheckKey
 from dagster._core.definitions.events import AssetKey
 from dagster._core.execution.plan.state import KnownExecutionState
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryMode
 from dagster._core.instance.ref import InstanceRef
 from dagster._core.origin import JobPythonOrigin, get_python_environment_entry_point
@@ -96,7 +97,8 @@ class ExecuteRunArgs(IHaveNew):
     storage_field_names={
         "job_origin": "pipeline_origin",
         "run_id": "pipeline_run_id",
-    }
+    },
+    skip_when_none_fields={"resume_mode"},
 )
 @record_custom
 class ResumeRunArgs(IHaveNew):
@@ -105,13 +107,17 @@ class ResumeRunArgs(IHaveNew):
     run_id: str
     instance_ref: InstanceRef | None
     set_exit_code_on_failure: bool | None
+    # None means ResumeMode.FAILURE, what every resume meant before runs could suspend
+    resume_mode: ResumeMode | None
 
     def __new__(
         cls,
+        *,
         job_origin: JobPythonOrigin,
         run_id: str,
         instance_ref: InstanceRef | None,
         set_exit_code_on_failure: bool | None = None,
+        resume_mode: ResumeMode | None = None,
     ):
         return super().__new__(
             cls,
@@ -120,6 +126,7 @@ class ResumeRunArgs(IHaveNew):
             instance_ref=instance_ref,
             # for back-compat: only True or None allowed
             set_exit_code_on_failure=True if set_exit_code_on_failure is True else None,
+            resume_mode=resume_mode,
         )
 
     def get_command_args(self) -> Sequence[str]:
@@ -137,12 +144,14 @@ class ResumeRunArgs(IHaveNew):
         "job_origin": "pipeline_origin",
         "run_id": "pipeline_run_id",
     },
+    skip_when_none_fields={"resume_mode"},
 )
 @record
 class ExecuteExternalJobArgs:
     job_origin: RemoteJobOrigin
     run_id: str
     instance_ref: InstanceRef | None
+    resume_mode: ResumeMode | None = None
 
 
 @whitelist_for_serdes(

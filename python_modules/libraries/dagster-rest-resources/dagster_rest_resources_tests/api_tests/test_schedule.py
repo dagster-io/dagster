@@ -73,6 +73,7 @@ def _make_schedule_result(
         executionTimezone=execution_timezone,
         scheduleState=ListSchedulesSchedulesOrErrorSchedulesResultsScheduleState(
             status=status,
+            nextTick=None,
         ),
     )
 
@@ -248,6 +249,7 @@ class TestGetSchedule:
                 executionTimezone="UTC",
                 scheduleState=GetScheduleScheduleOrErrorScheduleScheduleState(
                     status=InstigationStatus.RUNNING,
+                    nextTick=None,
                 ),
             )
         )
@@ -306,6 +308,31 @@ class TestGetSchedule:
                 repository_name="repo",
             )
 
+    def test_reports_the_next_tick(self):
+        client = Mock(spec=IGraphQLClient)
+        client.get_schedule.return_value = GetSchedule.model_validate(
+            {
+                "scheduleOrError": {
+                    "__typename": "Schedule",
+                    "id": "test-schedule-id",
+                    "name": "test-schedule-name",
+                    "cronSchedule": "0 0 * * *",
+                    "pipelineName": "test_pipeline",
+                    "description": None,
+                    "executionTimezone": "UTC",
+                    "scheduleState": {"status": "RUNNING", "nextTick": {"timestamp": 1700000000.0}},
+                }
+            }
+        )
+
+        result = DgApiScheduleApi(_client=client).get_schedule(
+            schedule_name="test-schedule-name",
+            repository_location_name="loc",
+            repository_name="repo",
+        )
+
+        assert result.next_tick_timestamp == 1700000000.0
+
 
 class TestGetScheduleByName:
     def test_finds_schedule_by_name(self):
@@ -314,9 +341,32 @@ class TestGetScheduleByName:
             schedules=[("target_schedule", "id-target"), ("other_schedule", "id-other")]
         )
 
+        client.get_schedule.return_value = GetSchedule.model_validate(
+            {
+                "scheduleOrError": {
+                    "__typename": "Schedule",
+                    "id": "id-target",
+                    "name": "target_schedule",
+                    "cronSchedule": "0 0 * * *",
+                    "pipelineName": "pipeline",
+                    "description": None,
+                    "executionTimezone": "UTC",
+                    "scheduleState": {"status": "RUNNING", "nextTick": {"timestamp": 1700000000.0}},
+                }
+            }
+        )
+
         result = DgApiScheduleApi(_client=client).get_schedule_by_name("target_schedule")
 
+        client.get_schedule.assert_called_once_with(
+            schedule_selector=ScheduleSelector(
+                repositoryLocationName="test_location",
+                repositoryName="__repository__",
+                scheduleName="target_schedule",
+            )
+        )
         assert result.id == "id-target"
+        assert result.next_tick_timestamp == 1700000000.0
         assert result.code_location_origin == "test_location@__repository__"
 
     def test_schedule_not_found_raises(self):

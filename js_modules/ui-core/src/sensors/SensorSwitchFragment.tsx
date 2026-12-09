@@ -9,11 +9,6 @@ export const SENSOR_SWITCH_FRAGMENT = gql`
       id
       selectorId
       status
-      typeSpecificData {
-        ... on SensorData {
-          lastCursor
-        }
-      }
       hasStartPermission
       hasStopPermission
     }

@@ -13,7 +13,7 @@ import {AssetViewType, useAssetView} from './useAssetView';
 import {gql} from '../apollo-client';
 import {PYTHON_ERROR_FRAGMENT} from '../app/PythonErrorFragment';
 import {PythonErrorInfo} from '../app/PythonErrorInfo';
-import {FIFTEEN_SECONDS, useRefreshAtInterval} from '../app/QueryRefresh';
+import {useManualRefresh} from '../app/QueryRefresh';
 import {useRefineCurrentPage} from '../app/analytics';
 import {tokenForAssetKey} from '../asset-graph/Utils';
 import {useAssetSelectionInput} from '../asset-selection/input/useAssetSelectionInput';
@@ -42,7 +42,7 @@ export const AssetsCatalogTable = ({
 
   const [view, setView] = useAssetView();
 
-  const {assets, loading: assetsLoading, query, error} = useAllAssets({groupSelector});
+  const {assets, loading: assetsLoading, refresh, error} = useAllAssets({groupSelector});
 
   const {favorites, loading: favoritesLoading} = useFavoriteAssets();
   const penultimateAssets = useMemo(() => {
@@ -74,11 +74,7 @@ export const AssetsCatalogTable = ({
     [filtered, prefixPath, view],
   );
 
-  const refreshState = useRefreshAtInterval<any>({
-    refresh: query,
-    intervalMs: 4 * FIFTEEN_SECONDS,
-    leading: true,
-  });
+  const refreshState = useManualRefresh(refresh);
 
   React.useEffect(() => {
     if (view !== 'directory' && prefixPath.length) {

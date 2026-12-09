@@ -34,6 +34,9 @@ from dagster_dbt.asset_utils import (
     default_metadata_from_dbt_resource_props,
     get_asset_check_key_for_test,
     get_checks_on_sources_upstream_of_selected_assets,
+    get_node,
+    get_upstream_unique_ids,
+    is_function_unique_id,
 )
 from dagster_dbt.compat import (
     REFABLE_NODE_TYPES,
@@ -167,12 +170,10 @@ def _build_column_lineage_metadata(
     sqlglot_column_names = set(optimized_node_ast.named_selects)
 
     # 3. For each column, retrieve its dependencies on upstream columns from direct parents.
-    dbt_parent_resource_props_by_relation_name: dict[str, dict[str, Any]] = {}
-    for parent_unique_id in dbt_resource_props["depends_on"]["nodes"]:
-        is_resource_type_source = parent_unique_id.startswith("source")
-        parent_dbt_resource_props = (
-            manifest["sources"] if is_resource_type_source else manifest["nodes"]
-        )[parent_unique_id]
+    # Ephemeral parents are inlined as CTEs, so sqlglot sees through them to their ancestors.
+    dbt_parent_resource_props_by_relation_name: dict[str, Mapping[str, Any]] = {}
+    for parent_unique_id in get_upstream_unique_ids(manifest, dbt_resource_props):
+        parent_dbt_resource_props = get_node(manifest, parent_unique_id)
         parent_relation_name = normalize_table_name(
             to_table(parent_dbt_resource_props["relation_name"], dialect=sql_dialect),
             dialect=sql_dialect,
@@ -201,7 +202,8 @@ def _build_column_lineage_metadata(
 
     # Without a scope, lineage() parses, qualifies, and scopes the whole query again for
     # every column. Build it on the first column that needs it and share it.
-    qualified_node_ast: exp.Expression | None = None
+    # Left unannotated: qualify() returns `Expression` before sqlglot 30 and `Expr` after.
+    qualified_node_ast = None
     node_scope: Scope | None = None
     for column_name in sqlglot_column_names:
         if column_name.lower() not in schema_column_names:
@@ -466,12 +468,15 @@ class DbtCliEventMessage(ABC):
     ##############
 
     def _get_check_execution_metadata(self, manifest: Mapping[str, Any]) -> dict[str, Any]:
-        failure_count = self._raw_data.get("num_failures")
+        failure_count = self._get_failure_count()
         return {
             **self._get_default_metadata(manifest),
             "status": self._get_node_status(),
             **({} if failure_count is None else {"dagster_dbt/failed_row_count": failure_count}),
         }
+
+    @abstractmethod
+    def _get_failure_count(self) -> int | None: ...
 
     @abstractmethod
     def _get_check_passed(self) -> bool: ...
@@ -544,6 +549,8 @@ class DbtCliEventMessage(ABC):
             logger.warning(message)
 
         for upstream_unique_id in resource_props["depends_on"]["nodes"]:
+            if is_function_unique_id(upstream_unique_id):
+                continue
             upstream_resource_props: dict[str, Any] = validated_manifest["nodes"].get(
                 upstream_unique_id
             ) or validated_manifest["sources"].get(upstream_unique_id)
@@ -650,6 +657,9 @@ class DbtCoreCliEventMessage(DbtCliEventMessage):
             ["LogSeedResult", "LogModelResult", "LogSnapshotResult", "LogTestResult"]
         ) and not unique_id.startswith("unit_test")
 
+    def _get_failure_count(self) -> int | None:
+        return self._raw_data.get("num_failures")
+
     def _get_check_passed(self) -> bool:
         return self._get_node_status() == TestStatus.Pass
 
@@ -660,12 +670,29 @@ class DbtCoreCliEventMessage(DbtCliEventMessage):
         )
 
 
+_RESULT_EVENT_RESOURCE_TYPES = frozenset(
+    {NodeType.Seed, NodeType.Model, NodeType.Snapshot, NodeType.Test}
+)
+
+
 class DbtFusionCliEventMessage(DbtCliEventMessage):
     """Represents a dbt CLI event that was produced using the dbt Fusion engine."""
 
     @property
     def is_result_event(self) -> bool:
-        return self.raw_event["info"]["name"] == "NodeFinished"
+        node_info = self.raw_event["data"].get("node_info", {})
+        if node_info.get("unique_id") is None:
+            return False
+
+        # Fusion emits NodeFinished for every node (unit tests, source freshness, functions, ...),
+        # so match dbt Core, which only treats seed, model, snapshot, and test results as results.
+        return (
+            self.raw_event["info"]["name"] == "NodeFinished"
+            and node_info.get("resource_type") in _RESULT_EVENT_RESOURCE_TYPES
+        )
+
+    def _get_failure_count(self) -> int | None:
+        return (self._raw_data.get("run_result") or {}).get("num_failures")
 
     def _get_check_passed(self) -> bool:
         node_status = self._get_node_status()

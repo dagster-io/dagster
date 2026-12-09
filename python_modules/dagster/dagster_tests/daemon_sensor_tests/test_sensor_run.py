@@ -1914,6 +1914,31 @@ def test_custom_interval_sensor_with_offset(
         assert sum(sleeps) == 65
 
 
+def test_retried_tick_of_regular_sensor_stores_cursor(
+    executor, instance, workspace_context, remote_repo
+):
+    freeze_datetime = create_datetime(year=2019, month=2, day=27, hour=23, minute=59, second=59)
+    sensor = remote_repo.get_sensor("only_once_cursor_sensor")
+    instance.start_sensor(sensor)
+
+    # submitting the run fails, so the next tick retries the failed tick and submits it
+    with (
+        freeze_time(freeze_datetime),
+        mock.patch(
+            "dagster._daemon.sensor._submit_run_requests",
+            side_effect=Exception("submission failed"),
+        ),
+    ):
+        evaluate_sensors(workspace_context, executor)
+    with freeze_time(freeze_datetime + datetime.timedelta(seconds=31)):
+        evaluate_sensors(workspace_context, executor)
+
+    # a regular sensor's tick rows all store the cursor, including the failed tick's
+    ticks = instance.get_ticks(sensor.get_remote_origin_id(), sensor.selector_id)
+    assert [tick.status for tick in ticks] == [TickStatus.SUCCESS, TickStatus.FAILURE]
+    assert [tick.cursor for tick in ticks] == ["cursor", "cursor"]
+
+
 @pytest.mark.parametrize("stale_status", [InstigatorStatus.RUNNING, None])
 def test_stale_sensor_states_do_not_evaluate_a_stopped_sensor(
     executor, instance, caplog, stale_status

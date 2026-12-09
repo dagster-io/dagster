@@ -1,11 +1,12 @@
 import json
 import os
+import pathlib
 import re
 import sys
 import tempfile
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import dagster as dg
 import pytest
@@ -16,6 +17,7 @@ from dagster import (
 )
 from dagster._core.errors import DagsterLaunchFailedError
 from dagster._core.execution.plan.objects import StepSuccessData
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.instance import DagsterInstance
 from dagster._core.storage.dagster_run import DagsterRunStatus
 from dagster._core.storage.tags import GRPC_INFO_TAG
@@ -29,8 +31,16 @@ from dagster._core.utils import make_new_run_id
 from dagster._core.workspace.context import WorkspaceProcessContext, WorkspaceRequestContext
 from dagster._core.workspace.load_target import PythonFileTarget
 from dagster._grpc.client import DagsterGrpcClient
-from dagster._grpc.types import CancelExecutionRequest
+from dagster._grpc.types import (
+    CanCancelExecutionRequest,
+    CanCancelExecutionResult,
+    CancelExecutionRequest,
+    ExecuteExternalJobArgs,
+)
 from dagster_shared import seven
+
+if TYPE_CHECKING:
+    from dagster._core.remote_representation.code_location import GrpcServerCodeLocation
 
 
 @dg.op
@@ -154,6 +164,31 @@ def math_diamond():
     add(multiply_by_2(one), multiply_by_3(one))
 
 
+class SuspendConfig(dg.Config):
+    # stands in for the external work: it is done once this file exists
+    signal_file: str
+
+
+@dg.multi_asset(specs=[dg.AssetSpec("external_table")])
+def suspending_asset(context: dg.AssetExecutionContext, config: SuspendConfig):
+    if pathlib.Path(config.signal_file).exists():
+        yield dg.MaterializeResult(asset_key="external_table")
+    else:
+        context.get_step_execution_context().set_suspend_on_exit()
+
+
+@dg.asset(deps=["external_table"])
+def downstream_of_suspension():
+    return 1
+
+
+suspending_job = dg.define_asset_job(
+    "suspending_job",
+    selection=[suspending_asset, downstream_of_suspension],
+    executor_def=dg.in_process_executor,
+)
+
+
 @dg.repository
 def nope():
     return [
@@ -164,6 +199,9 @@ def nope():
         slow_job,
         math_diamond,
         job_that_fails_run_worker,
+        suspending_asset,
+        downstream_of_suspension,
+        suspending_job,
     ]
 
 
@@ -216,6 +254,90 @@ def test_successful_run(
 
     dagster_run = poll_for_finished_run(instance, run_id)
     assert dagster_run.status == DagsterRunStatus.SUCCESS
+
+
+def test_resume_suspended_run(instance: DagsterInstance, workspace: WorkspaceRequestContext):
+    code_location = workspace.get_code_location("test")
+    remote_job = code_location.get_repository("nope").get_full_job("suspending_job")
+    job_def = dg.Definitions(
+        assets=[suspending_asset, downstream_of_suspension], jobs=[suspending_job]
+    ).resolve_job_def("suspending_job")
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        signal_file = str(pathlib.Path(tmpdir) / "external_work_done")
+        dagster_run = instance.create_run_for_job(
+            job_def=job_def,
+            run_config={"ops": {"suspending_asset": {"config": {"signal_file": signal_file}}}},
+            remote_job_origin=remote_job.get_remote_origin(),
+            job_code_origin=remote_job.get_python_origin(),
+        )
+        run_id = dagster_run.run_id
+
+        instance.launch_run(run_id=run_id, workspace=workspace)
+        poll_for_event(instance, run_id, event_type="RUN_SUSPENDED", message="Run suspended")
+        poll_for_event(
+            instance, run_id, event_type="ENGINE_EVENT", message="Process for run exited"
+        )
+        # Wait for the code server's orphaned-run check to clear the exited worker; it must leave
+        # the run suspended rather than fail it.
+        client = cast("GrpcServerCodeLocation", code_location).client
+        deadline = time.time() + 30
+        while dg.deserialize_value(
+            client.can_cancel_execution(CanCancelExecutionRequest(run_id=run_id)),
+            CanCancelExecutionResult,
+        ).can_cancel:
+            assert time.time() < deadline, "the code server never cleared the exited worker"
+            time.sleep(0.1)
+
+        suspended_run = check.not_none(instance.get_run_by_id(run_id))
+        assert suspended_run.status == DagsterRunStatus.SUSPENDED
+
+        # The external work finishes; start a second worker for the same run.
+        pathlib.Path(signal_file).touch()
+        dg.DefaultRunLauncher.launch_run_from_grpc_client(
+            instance, suspended_run, client, resume_mode=ResumeMode.SUSPENSION
+        )
+
+        finished_run = poll_for_finished_run(instance, run_id)
+        assert finished_run.status == DagsterRunStatus.SUCCESS
+
+        event_types = [
+            e.dagster_event.event_type
+            for e in instance.all_logs(run_id)
+            if e.is_dagster_event and e.dagster_event
+        ]
+        assert event_types.count(DagsterEventType.RUN_START) == 1
+        assert event_types.count(DagsterEventType.RUN_SUSPENDED) == 1
+        assert event_types.count(DagsterEventType.RUN_RESUMED) == 1
+        assert event_types.count(DagsterEventType.RUN_SUCCESS) == 1
+        assert event_types.count(DagsterEventType.ASSET_MATERIALIZATION) == 2
+        _check_event_log_contains(
+            instance.all_logs(run_id),
+            [
+                ("ENGINE_EVENT", "Started process for run"),
+                ("RUN_SUSPENDED", "Run suspended"),
+                ("ENGINE_EVENT", "Started process for resuming run"),
+            ],
+        )
+
+
+def test_execute_external_job_args_resume_mode(workspace: WorkspaceRequestContext):
+    remote_job = workspace.get_code_location("test").get_repository("nope").get_full_job("noop_job")
+    args = ExecuteExternalJobArgs(
+        job_origin=remote_job.get_remote_origin(), run_id="run", instance_ref=None
+    )
+    assert args.resume_mode is None
+    # An ordinary launch sends the same payload as before runs could suspend.
+    assert "resume_mode" not in json.loads(dg.serialize_value(args))
+    assert dg.deserialize_value(dg.serialize_value(args), ExecuteExternalJobArgs) == args
+
+    resumed = ExecuteExternalJobArgs(
+        job_origin=remote_job.get_remote_origin(),
+        run_id="run",
+        instance_ref=None,
+        resume_mode=ResumeMode.SUSPENSION,
+    )
+    assert dg.deserialize_value(dg.serialize_value(resumed), ExecuteExternalJobArgs) == resumed
 
 
 def test_successful_run_from_pending(

@@ -39,9 +39,11 @@ export type AssetLiveRunLogsSubscription = {
           | {__typename: 'ExecutionStepInputEvent'}
           | {__typename: 'ExecutionStepOutputEvent'}
           | {__typename: 'ExecutionStepRestartEvent'}
+          | {__typename: 'ExecutionStepResumedEvent'}
           | {__typename: 'ExecutionStepSkippedEvent'}
           | {__typename: 'ExecutionStepStartEvent'; stepKey: string | null}
           | {__typename: 'ExecutionStepSuccessEvent'}
+          | {__typename: 'ExecutionStepSuspendedEvent'}
           | {__typename: 'ExecutionStepUpForRetryEvent'}
           | {
               __typename: 'FailedToMaterializeEvent';

@@ -56,9 +56,11 @@ export type DagsterEventType =
   | 'STEP_INPUT'
   | 'STEP_OUTPUT'
   | 'STEP_RESTARTED'
+  | 'STEP_RESUMED'
   | 'STEP_SKIPPED'
   | 'STEP_START'
   | 'STEP_SUCCESS'
+  | 'STEP_SUSPENDED'
   | 'STEP_UP_FOR_RETRY'
   | 'STEP_WORKER_STARTED'
   | 'STEP_WORKER_STARTING';
@@ -1132,6 +1134,17 @@ export type LogsScrollingTableMessageFragment_ExecutionStepRestartEvent = {
   stepKey: string | null;
 };
 
+export type LogsScrollingTableMessageFragment_ExecutionStepResumedEvent = {
+  __typename: 'ExecutionStepResumedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
+};
+
 export type LogsScrollingTableMessageFragment_ExecutionStepSkippedEvent = {
   __typename: 'ExecutionStepSkippedEvent';
   message: string;
@@ -1157,6 +1170,17 @@ export type LogsScrollingTableMessageFragment_ExecutionStepSuccessEvent = {
   timestamp: string;
   level: Types.LogLevel;
   stepKey: string | null;
+};
+
+export type LogsScrollingTableMessageFragment_ExecutionStepSuspendedEvent = {
+  __typename: 'ExecutionStepSuspendedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
 };
 
 export type LogsScrollingTableMessageFragment_ExecutionStepUpForRetryEvent = {
@@ -3482,9 +3506,11 @@ export type LogsScrollingTableMessageFragment =
   | LogsScrollingTableMessageFragment_ExecutionStepInputEvent
   | LogsScrollingTableMessageFragment_ExecutionStepOutputEvent
   | LogsScrollingTableMessageFragment_ExecutionStepRestartEvent
+  | LogsScrollingTableMessageFragment_ExecutionStepResumedEvent
   | LogsScrollingTableMessageFragment_ExecutionStepSkippedEvent
   | LogsScrollingTableMessageFragment_ExecutionStepStartEvent
   | LogsScrollingTableMessageFragment_ExecutionStepSuccessEvent
+  | LogsScrollingTableMessageFragment_ExecutionStepSuspendedEvent
   | LogsScrollingTableMessageFragment_ExecutionStepUpForRetryEvent
   | LogsScrollingTableMessageFragment_FailedToMaterializeEvent
   | LogsScrollingTableMessageFragment_HandledOutputEvent

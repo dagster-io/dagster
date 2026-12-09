@@ -22,6 +22,10 @@ def using_dagster_dev() -> bool:
     return bool(os.getenv("DAGSTER_IS_DEV_CLI"))
 
 
+# deps and parse share one guard, so allow the 60s each previously had.
+_PREPARE_GUARD_TIMEOUT_SECONDS = 120
+
+
 class DbtProjectPreparer:
     """The abstract class of a preparer for a DbtProject representation.
 
@@ -103,6 +107,14 @@ class DagsterDbtProjectPreparer(DbtProjectPreparer):
             project (DbtProject):
                 The dbt project to be prepared.
         """
+        run_with_concurrent_update_guard(
+            project.manifest_path,
+            self._prepare,
+            guard_timeout_seconds=_PREPARE_GUARD_TIMEOUT_SECONDS,
+            project=project,
+        )
+
+    def _prepare(self, project: "DbtProject") -> None:
         # Always run dbt deps when dependency files exist, not just when
         # packages appear uninstalled. The has_uninstalled_deps check uses a
         # heuristic (dbt_packages dir existence) that can incorrectly skip
@@ -113,17 +125,9 @@ class DagsterDbtProjectPreparer(DbtProjectPreparer):
             or project.project_dir.joinpath("packages.yml").exists()
         )
         if self._install_deps and has_deps_files:
-            run_with_concurrent_update_guard(
-                Path(project.project_dir).joinpath("package-lock.yml"),
-                self._prepare_packages,
-                project=project,
-            )
+            self._prepare_packages(project)
 
-        run_with_concurrent_update_guard(
-            project.manifest_path,
-            self._prepare_manifest,
-            project=project,
-        )
+        self._prepare_manifest(project)
 
     def _prepare_packages(self, project: "DbtProject") -> None:
         from dagster_dbt.core.resource import DbtCliResource
@@ -233,6 +237,10 @@ class DbtProject(IHaveNew):
             ``False`` if you install packages yourself before starting Dagster, e.g. because
             ``dbt deps`` needs network access that is unavailable at preparation time.
             Default: True
+        dbt_executable (Optional[Union[str, Path]]):
+            The dbt executable to run, as a name on ``PATH`` or a path. Applies to
+            preparation and to any ``DbtCliResource`` built from this project.
+            Default: ``dbtf`` if it is on ``PATH``, otherwise ``dbt``.
 
     Examples:
         Creating a DbtProject with by referencing the dbt project directory:
@@ -281,6 +289,7 @@ class DbtProject(IHaveNew):
     state_path: Path | None
     has_uninstalled_deps: bool
     preparer: DbtProjectPreparer
+    dbt_executable: str | Path | None
 
     def __new__(
         cls,
@@ -294,6 +303,7 @@ class DbtProject(IHaveNew):
         state_path: Path | str | None = None,
         prepare_project_cli_args: Sequence[str] | None = None,
         install_deps: bool = True,
+        dbt_executable: str | Path | None = None,
     ) -> "DbtProject":
         project_dir = Path(project_dir)
         if not project_dir.exists():
@@ -356,6 +366,8 @@ class DbtProject(IHaveNew):
             packaged_project_dir=packaged_project_dir,
             has_uninstalled_deps=has_uninstalled_deps,
             preparer=preparer,
+            # kept as given so DbtCliResource resolves a Path the same way as a direct argument
+            dbt_executable=dbt_executable,
         )
 
     @public

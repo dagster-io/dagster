@@ -2,6 +2,8 @@
 # name: TestFormatCodeLocations.test_format_code_location_json[0]
   dict({
     'code_source': None,
+    'error': None,
+    'error_unavailable': None,
     'image': 'my-image:latest',
     'location_name': 'my-loc',
     'status': None,
@@ -11,7 +13,17 @@
   '''
   Name:   my-loc
   Image:  my-image:latest
+  Status: Unknown
   Module: my_mod
+  '''
+# ---
+# name: TestFormatCodeLocations.test_format_code_location_text_shows_the_full_load_error[0]
+  '''
+  Name:   my-loc
+  Image:  None
+  Status: LOADED
+  Error:  DagsterUserCodeLoadError: failed
+          The above exception was caused by...
   '''
 # ---
 # name: TestFormatCodeLocations.test_format_code_locations_json[0]
@@ -19,6 +31,8 @@
     'items': list([
       dict({
         'code_source': None,
+        'error': None,
+        'error_unavailable': None,
         'image': 'img-a:latest',
         'location_name': 'loc-a',
         'status': 'LOADED',
@@ -29,9 +43,16 @@
 # ---
 # name: TestFormatCodeLocations.test_format_code_locations_text[0]
   '''
-  NAME   IMAGE         STATUS
+  NAME   IMAGE         STATUS   ERROR
   loc-a  img-a:latest  LOADED
   loc-b  img-b:v2      LOADING
+  '''
+# ---
+# name: TestFormatCodeLocations.test_format_code_locations_text_shows_the_first_line_of_load_errors[0]
+  '''
+  NAME   IMAGE  STATUS  ERROR
+  loc-a         LOADED  DagsterUserCodeLoadError: failed
+  loc-b         LOADED  Could not fetch load errors: boom
   '''
 # ---
 # name: TestFormatDeleteCodeLocationResult.test_format_delete_code_location_result_json[0]

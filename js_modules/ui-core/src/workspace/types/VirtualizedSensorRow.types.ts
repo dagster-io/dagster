@@ -98,14 +98,10 @@ export type SingleSensorQuery = {
             updateTime: number | null;
           }>;
           nextTick: {__typename: 'DryRunInstigationTick'; timestamp: number | null} | null;
-          typeSpecificData:
-            | {__typename: 'ScheduleData'}
-            | {__typename: 'SensorData'; lastCursor: string | null}
-            | null;
         };
       }
     | {__typename: 'SensorNotFoundError'}
     | {__typename: 'UnauthorizedError'};
 };
 
-export const SingleSensorQueryVersion = '91c21e9bd5951950efdf888d1fdfc7a18eda81463ff4f0bcb1468e3e12851baf';
+export const SingleSensorQueryVersion = 'ceebed1dce8e45124eed78552b61150689d6cae9014e48cfe05f55f924f23eb5';

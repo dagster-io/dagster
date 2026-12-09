@@ -29,6 +29,13 @@ class GetSensorSensorOrErrorSensor(BaseModel):
 
 class GetSensorSensorOrErrorSensorSensorState(BaseModel):
     status: InstigationStatus
+    next_tick: Optional["GetSensorSensorOrErrorSensorSensorStateNextTick"] = Field(
+        alias="nextTick"
+    )
+
+
+class GetSensorSensorOrErrorSensorSensorStateNextTick(BaseModel):
+    timestamp: Optional[float]
 
 
 class GetSensorSensorOrErrorSensorNotFoundError(BaseModel):
@@ -48,3 +55,4 @@ class GetSensorSensorOrErrorPythonError(BaseModel):
 
 GetSensor.model_rebuild()
 GetSensorSensorOrErrorSensor.model_rebuild()
+GetSensorSensorOrErrorSensorSensorState.model_rebuild()

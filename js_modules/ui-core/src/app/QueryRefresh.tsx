@@ -220,6 +220,12 @@ export function useRefreshAtInterval<T = any>({
   );
 }
 
+// For data that refreshes only when the user asks: the countdown shows just the refresh button.
+export function useManualRefresh<T = any>(refresh: () => T | Promise<T>): RefreshState<T> {
+  const refreshState = useRefreshAtInterval({refresh, intervalMs: 0, enabled: false});
+  return useMemo(() => ({...refreshState, nextFireMs: null}), [refreshState]);
+}
+
 /**
  * This hook allows you to hook a single QueryRefreshCountdown component to more than
  * one useQueryRefreshAtInterval. The QueryRefreshCountdown will reflect the countdown
@@ -263,11 +269,12 @@ export const QueryRefreshCountdown = ({
     ? 'counting'
     : 'idle';
   const timeRemaining = useCountdown({duration: refreshState.nextFireDelay, status});
+  const isManual = refreshState.nextFireMs === null;
 
   return (
     <RefreshableCountdown
-      refreshing={status === 'idle' || timeRemaining === 0}
-      seconds={Math.floor(timeRemaining / 1000)}
+      refreshing={status === 'idle' || (!isManual && timeRemaining === 0)}
+      seconds={isManual ? undefined : Math.floor(timeRemaining / 1000)}
       onRefresh={() => refreshState.refetch().catch(handleRefreshError)}
       dataDescription={dataDescription}
     />

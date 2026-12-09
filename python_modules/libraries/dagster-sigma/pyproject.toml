@@ -21,6 +21,9 @@ Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/lib
 [project.scripts]
 dagster-sigma = "dagster_sigma.cli:app"
 
+[project.entry-points."dagster_dg_cli.registry_modules"]
+dagster_sigma = "dagster_sigma"
+
 [project.optional-dependencies]
 
 [dependency-groups]

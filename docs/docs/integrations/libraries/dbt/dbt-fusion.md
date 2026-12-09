@@ -5,9 +5,9 @@ description: Run your dbt project on the dbt Fusion engine with Dagster, includi
 sidebar_position: 300
 ---
 
-import Preview from '@site/docs/partials/\_Preview.md';
+import Beta from '@site/docs/partials/\_Beta.md';
 
-<Preview />
+<Beta />
 
 <p>{frontMatter.description}</p>
 
@@ -19,17 +19,20 @@ Dagster invokes dbt through the dbt executable, so moving a project to Fusion on
 
 ## Requirements
 
-Fusion support landed in the `dagster` 1.11.5 release. Use `dagster-dbt` 0.29.12 or later, which ships alongside `dagster` 1.13.12, to pick up the Fusion fixes released since then.
+Use `dagster-dbt` 0.29.32 or later, which ships alongside `dagster` 1.13.32 and includes the fixes that moved Fusion support from preview to beta.
 
-To install Fusion from PyPI with the `dagster-dbt[dbt]` extra, use a `dagster-dbt` release later than 0.29.26. Earlier releases have no such extra, and fail to import in an environment without dbt Core with `ModuleNotFoundError: No module named 'dateutil'`.
+Use Fusion 2.0.0 or later. Pre-release Fusion builds (`2.0.0-preview.*`) are not supported. For example, they leave models that have no `ref()` or `source()` out of the graph that selections run against.
+
+To install Fusion from PyPI with the `dagster-dbt[dbt]` extra, use `dagster-dbt` 0.29.28 or later. Earlier releases have no such extra. Releases before 0.29.26 also install `dbt-core`, which conflicts with Fusion's `dbt` package, and 0.29.26 and 0.29.27 fail to import without dbt Core with `ModuleNotFoundError: No module named 'dateutil'`.
 
 ## How Dagster selects a dbt executable
 
 `DbtCliResource` chooses an executable in this order:
 
 1. The `dbt_executable` argument, if you set one.
-2. An executable named `dbtf` on `PATH`.
-3. An executable named `dbt` on `PATH`.
+2. The `dbt_executable` of the `DbtProject` it was built from, if set. `DbtProjectComponent` sets this from its own `dbt_executable` attribute.
+3. An executable named `dbtf` on `PATH`.
+4. An executable named `dbt` on `PATH`.
 
 Dagster resolves this through `PATH` in the process that runs your code location.
 
@@ -57,34 +60,56 @@ Do not install Fusion's `dbt` PyPI package into an environment that also has `db
 
 :::
 
-If you installed Fusion from PyPI, `dbt` already resolves to Fusion and you can skip to [Prepare warehouse drivers](#prepare-warehouse-drivers). Otherwise, set up your Dagster project to use the dbt Fusion executable by doing one of the following:
+:::note Air-gapped, mirrored, and hash-pinned installs
 
-- [Add a dbtf executable to PATH](#add-a-dbtf-executable-to-path)
+The `dbt` package on PyPI is a small source distribution. When it is installed, its build backend downloads the platform-specific Fusion wheel, over 100 MB, from dbt Labs' content delivery network (CDN) at `https://public.cdn.getdbt.com/fs/wheels`. As a result:
+
+- The install fails with a connection error while building the `dbt` wheel if the machine running it cannot reach `public.cdn.getdbt.com`.
+- A private PyPI mirror, or `pip download`, captures only the source distribution, not the engine.
+- Lockfile hashes, such as those in `uv.lock` or a `--require-hashes` requirements file, cover only the source distribution, not the wheel it downloads.
+
+If your build environment cannot reach the CDN, run `pip wheel --no-deps dbt==<version>` on a machine that can. `pip wheel` builds only for the machine it runs on, so run it on the operating system and processor architecture you deploy to, for example in a container built from your deployment's base image. Publish the resulting wheel to your private index and regenerate your lockfile against that index, so the recorded hashes cover the wheel. Alternatively, install Fusion as a standalone binary.
+
+Either way, Fusion also downloads warehouse drivers from the same CDN the first time it connects. See [Prepare warehouse drivers](#prepare-warehouse-drivers).
+
+:::
+
+If you installed Fusion from PyPI, `dbt` already resolves to Fusion and you can skip to [Prepare warehouse drivers](#prepare-warehouse-drivers). Otherwise, point Dagster at the Fusion binary:
+
 - [Set the executable explicitly](#set-the-executable-explicitly)
-
-### Add a dbtf executable to PATH
-
-`DbtProjectComponent` constructs its own `DbtCliResource` and exposes no executable setting, so when `dbt` on `PATH` is not Fusion, adding a `dbtf` executable is the way to use Fusion with it.
-
-`dbtf` is a name Dagster looks for, not one any dbt installer provides, so you create it yourself. The dbt installer does define `dbtf`, but as a shell alias, and Dagster cannot see a shell alias. Add a real executable or symlink to `PATH` instead:
-
-```bash
-ln -s /path/to/fusion/dbt ~/.local/bin/dbtf
-```
-
-Dagster prefers `dbtf` over `dbt`, so this selects Fusion regardless of what `dbt` resolves to. Do this in your image build so it holds for the process that runs your code location.
+- [Add a dbtf executable to PATH](#add-a-dbtf-executable-to-path)
 
 ### Set the executable explicitly
 
-If you construct `DbtCliResource` yourself, you can instead point it at the Fusion binary by absolute path:
+If you use `DbtProjectComponent`, set `dbt_executable` in its `defs.yaml`. The component uses it both to prepare the project and to run your models. The value is a name on `PATH` or a path; a relative path is resolved from the folder containing the `defs.yaml`:
+
+```yaml
+type: dagster_dbt.DbtProjectComponent
+attributes:
+  project: '{{ project_root }}/path/to/dbt_project'
+  dbt_executable: /path/to/fusion/dbt
+```
+
+If you construct `DbtCliResource` yourself, pass the same setting to it, or to the `DbtProject` it is built from so preparation picks it up too:
 
 ```python
-from dagster_dbt import DbtCliResource
+from dagster_dbt import DbtCliResource, DbtProject
 
-dbt = DbtCliResource(
+project = DbtProject(
     project_dir="/path/to/dbt/project",
     dbt_executable="/path/to/fusion/dbt",
 )
+dbt = DbtCliResource(project_dir=project)
+```
+
+### Add a dbtf executable to PATH
+
+Alternatively, add an executable named `dbtf` to `PATH`. Dagster prefers `dbtf` over `dbt` when no executable is set, so this selects Fusion regardless of what `dbt` resolves to.
+
+`dbtf` is a name Dagster looks for, not one any dbt installer provides, so you create it yourself. The dbt installer does define `dbtf`, but as a shell alias, and Dagster cannot see a shell alias. Add a real executable or symlink to `PATH` instead, in your image build so it holds for the process that runs your code location:
+
+```bash
+ln -s /path/to/fusion/dbt ~/.local/bin/dbtf
 ```
 
 ### Prepare warehouse drivers
@@ -95,7 +120,7 @@ In a container image, warm the cache at build time so runs don't download the dr
 
 ## Limitations
 
-Dagster's Fusion support is in preview and has known gaps. Confirm that none of the following block your project before you migrate.
+Dagster's Fusion support is in beta and has the following known gaps. Confirm that none of them block your project before you migrate.
 
 ### Column metadata needs a dbt-side macro, and row counts are unavailable
 
@@ -130,39 +155,17 @@ With the hook in place, a plain `.stream()` attaches `dagster/column_schema` and
 
 Row counts have no equivalent on Fusion. Track [#34227](https://github.com/dagster-io/dagster/issues/34227).
 
-### Isolated models are dropped from non-default selections
+### Non-default selections run `dbt list`
 
-Fusion adds a model to the manifest's `child_map` only when it has at least one parent, so a model with no `ref()` or `source()` calls is absent from the graph Fusion selects against. Dagster works around this in the two cases it can:
+With `dbt-core` installed, Dagster evaluates `select`, `exclude`, and `selector` against the manifest in Python. Without it, Dagster reads the default selection straight from the manifest, but evaluates any other selection by running `dbt list` against your project. For that, `@dbt_assets` needs the project: pass a `DbtProject` as `project`, or the definitions fail to load with `DagsterDbtCoreNotInstalledError`. `DbtProjectComponent` passes its project for you. Selections built from those assets, such as `build_dbt_asset_selection` and `build_schedule_from_dbt_selection`, reuse that project.
 
-| Your environment     | Default selection | Non-default `select`, `exclude`, or `selector` |
-| -------------------- | ----------------- | ---------------------------------------------- |
-| `dbt-core` installed | Works             | Works                                          |
-| Fusion only          | Works             | **Isolated models dropped**                    |
+Dagster runs `dbt list` every time it evaluates such a selection: when definitions load in each code server, run worker, and step process, and whenever a selection built with `build_dbt_asset_selection` resolves. Each evaluation adds the time of one or more `dbt list` invocations. Tracked in [#34356](https://github.com/dagster-io/dagster/issues/34356). Wherever this happens, the following must be present, not just the manifest:
 
-With `dbt-core` installed, Dagster evaluates the selection itself and adds the missing nodes back to the graph. Without it, Dagster reads the default selection straight from the manifest, but any other selection is evaluated by `dbt list`, which never sees the isolated models.
+- The dbt project directory.
+- A `profiles.yml` that resolves your target.
+- Every environment variable the profile reads with `env_var()`. `dbt list` doesn't connect to the warehouse, so the values don't have to be valid credentials.
 
-If you pass a non-default selection on a Fusion-only environment, check your manifest rather than waiting to notice missing assets. Every node in `nodes`, including seeds and snapshots, should appear in `child_map`, either as a key or inside one of its lists:
-
-```python
-import json
-
-with open("target/manifest.json") as f:
-    manifest = json.load(f)
-
-child_map = manifest["child_map"]
-in_graph = set(child_map) | {child for children in child_map.values() for child in children}
-isolated = [unique_id for unique_id in manifest["nodes"] if unique_id not in in_graph]
-print(isolated)
-```
-
-Anything this prints is missing from your asset graph. As a workaround, give the model a `ref()` or `source()` that is filtered out at runtime, for example with `where 1=0`. Tracked in [#33801](https://github.com/dagster-io/dagster/issues/33801).
-
-### Open issues
-
-| Issue                                                        | Description                                                                          |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| [#33753](https://github.com/dagster-io/dagster/issues/33753) | Fusion applies a hardcoded row limit to `dbt seed`.                                  |
-| [#34227](https://github.com/dagster-io/dagster/issues/34227) | Row counts are unavailable on Fusion, and column metadata requires a dbt-side macro. |
+Also run `dbt deps` when you build your image. If the project's packages aren't installed, Fusion installs them during `dbt list`, which needs network access to the package sources and a writable project directory.
 
 ### Fusion's own compatibility surface
 
@@ -177,4 +180,4 @@ which dbtf || which dbt
 dbtf --version || dbt --version
 ```
 
-Dagster uses `dbtf` if it is on `PATH`, and otherwise falls back to `dbt`, so your models run on whichever engine that resolves to.
+Unless you set `dbt_executable`, Dagster uses `dbtf` if it is on `PATH` and otherwise falls back to `dbt`, so your models run on whichever engine that resolves to. If you did set it, run that executable with `--version` instead.

@@ -46,8 +46,12 @@ def main(
     # `install_targets` below should use `sys.version_info` checks to reflect this.
 
     # Supported on all Python versions.
+    #
+    # Airflow 2 pins sqlalchemy below 2, which would downgrade sqlalchemy for everything else
+    # installed here. dagster-airlift's `test` extra pulls in Airflow, so it is left out; the
+    # package's own tox environments install Airflow.
     editable_target_paths = [
-        "python_modules/libraries/dagster-airlift[core,in-airflow,mwaa,test]",
+        "python_modules/libraries/dagster-airlift[core,mwaa]",
         "integration_tests/python_modules/dagster-k8s-test-infra",
         "helm/dagster/schema[test]",
         "python_modules/automation",

@@ -241,8 +241,14 @@ class SensorLaunchContext(AbstractContextManager):
         return True
 
     def _write(self) -> None:
-        # do not write the cursor into the ticks table for custom user-code AutomationConditionSensorDefinitions
-        if self._remote_sensor.sensor_type == SensorType.AUTOMATION:
+        # For user code AutomationConditionSensorDefinitions, write the cursor to the tick's row only
+        # while the daemon may still resume or retry the tick, which reads the cursor from that row.
+        # Cursors are large, so the row of a finished tick is written without one.
+        may_resume = (
+            self._tick.status in (TickStatus.STARTED, TickStatus.FAILURE)
+            and len(self._tick.unsubmitted_run_ids_with_requests) > 0
+        )
+        if self._remote_sensor.sensor_type == SensorType.AUTOMATION and not may_resume:
             self._instance.update_tick(self._tick.with_cursor(None))
         else:
             self._instance.update_tick(self._tick)
@@ -268,7 +274,11 @@ class SensorLaunchContext(AbstractContextManager):
             last_run_key = self._tick.run_keys[-1]
 
         cursor = state.instigator_data.cursor if state.instigator_data else None  # type: ignore  # (possible none)
-        if should_update_cursor_and_last_run_key:
+        if self._remote_sensor.sensor_type == SensorType.AUTOMATION and self._tick.cursor is None:
+            # A resumed AUTOMATION tick has no cursor if an older version wrote its row. Write the
+            # sensor's existing cursor back unchanged instead of overwriting it with None.
+            pass
+        elif should_update_cursor_and_last_run_key:
             cursor = self._tick.cursor
 
         marked_timestamp = max(
@@ -591,7 +601,7 @@ def _get_evaluation_tick(
             and has_unrequested_runs
         ):
             logger.info(f"Retrying failed tick {most_recent_tick.tick_id}")
-            return instance.create_tick(
+            retry_tick = instance.create_tick(
                 most_recent_tick.tick_data.with_status(
                     TickStatus.STARTED,
                     error=None,
@@ -599,9 +609,11 @@ def _get_evaluation_tick(
                     end_timestamp=None,
                 ),
             )
+            _clear_replaced_tick_cursor(instance, sensor, most_recent_tick)
+            return retry_tick
 
     # typical case, create a fresh tick
-    return instance.create_tick(
+    new_tick = instance.create_tick(
         TickData(
             instigator_origin_id=origin_id,
             instigator_name=sensor.name,
@@ -612,6 +624,26 @@ def _get_evaluation_tick(
             consecutive_failure_count=consecutive_failure_count,
         )
     )
+    if most_recent_tick is not None:
+        _clear_replaced_tick_cursor(instance, sensor, most_recent_tick)
+    return new_tick
+
+
+def _clear_replaced_tick_cursor(
+    instance: DagsterInstance, sensor: RemoteSensor, tick: InstigatorTick
+) -> None:
+    """Removes the cursor from `tick`'s row in the ticks table, for user code
+    AutomationConditionSensorDefinitions.
+
+    SensorLaunchContext._write writes the cursor to the row of a tick that the daemon may still
+    resume or retry. Once the daemon has created a new tick, either to retry `tick` or to run
+    instead of it, the daemon no longer reads `tick`'s cursor, so this removes it.
+
+    Call this after creating the new tick. A retry copies its cursor from `tick`, so removing the
+    cursor first would let a crash in between leave no row with that cursor.
+    """
+    if sensor.sensor_type == SensorType.AUTOMATION and tick.cursor is not None:
+        instance.update_tick(tick.with_cursor(None))
 
 
 def _process_tick_generator(

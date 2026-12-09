@@ -128,6 +128,7 @@ describe('useSelectionHealthData', () => {
       assets: [],
       loading: false,
       query: jest.fn(),
+      refresh: jest.fn(),
       assetsByAssetKey: new Map(),
       error: null,
     });
@@ -143,7 +144,6 @@ describe('useSelectionHealthData', () => {
     mockedUseAssetsHealthData.mockReturnValue({
       liveDataByNode: {},
       refresh: jest.fn(),
-      refreshing: false,
     });
   });
 
@@ -274,7 +274,6 @@ describe('useSelectionHealthData', () => {
       mockedUseAssetsHealthData.mockReturnValue({
         liveDataByNode: mockHealthData,
         refresh: jest.fn(),
-        refreshing: false,
       });
 
       const onHealthData = jest.fn();
@@ -309,6 +308,7 @@ describe('useSelectionHealthData', () => {
         assets,
         loading: true,
         query: jest.fn(),
+        refresh: jest.fn(),
         assetsByAssetKey: new Map(),
         error: null,
       });
@@ -351,7 +351,6 @@ describe('useSelectionHealthData', () => {
       mockedUseAssetsHealthData.mockReturnValue({
         liveDataByNode: partialHealthData,
         refresh: jest.fn(),
-        refreshing: false,
       });
 
       const onHealthData = jest.fn();
@@ -592,6 +591,7 @@ describe('useSelectionHealthData', () => {
         assets: mockAssets,
         loading: false,
         query: jest.fn(),
+        refresh: jest.fn(),
         assetsByAssetKey: new Map(),
         error: null,
       });
@@ -619,6 +619,7 @@ describe('useSelectionHealthData', () => {
         assets: mockAssets,
         loading: true,
         query: jest.fn(),
+        refresh: jest.fn(),
         assetsByAssetKey: new Map(),
         error: null,
       });

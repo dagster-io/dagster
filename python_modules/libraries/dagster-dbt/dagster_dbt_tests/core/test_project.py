@@ -89,6 +89,55 @@ def test_concurrent_processes(project_dir):
 
         assert my_project.manifest_path.exists()
 
+    # With a packages file, each process runs both deps and parse under the shared guard.
+    with copy_directory(test_jaffle_shop_path) as deps_project_dir:
+        (Path(deps_project_dir) / "packages.yml").write_text("packages: []\n", encoding="utf-8")
+        deps_project = DbtProject(deps_project_dir)
+        with environ({"DAGSTER_IS_DEV_CLI": "1"}):
+            procs = [
+                multiprocessing.Process(target=_init, args=(deps_project_dir,)) for _ in range(4)
+            ]
+            for proc in procs:
+                proc.start()
+            for proc in procs:
+                proc.join(timeout=60)
+                assert proc.exitcode == 0
+        assert deps_project.manifest_path.exists()
+
+
+def test_prepare_guards_deps_and_parse_with_the_same_lock(monkeypatch) -> None:
+    """Ensure deps cannot mutate dbt_packages while another process is parsing."""
+    # Keep the dependency marker out of the session-scoped project fixture so this
+    # test cannot cause later tests to invoke a real `dbt deps` command.
+    with copy_directory(test_jaffle_shop_path) as project_dir:
+        (Path(project_dir) / "packages.yml").write_text("packages: []\n", encoding="utf-8")
+        my_project = DbtProject(project_dir)
+        preparer = DagsterDbtProjectPreparer()
+        guarded_paths = []
+        guard_timeouts = []
+        prepared_steps = []
+
+        def record_guard(target_file_path, update_fn, *, guard_timeout_seconds, **kwargs) -> None:
+            guarded_paths.append(target_file_path)
+            guard_timeouts.append(guard_timeout_seconds)
+            update_fn(**kwargs)
+
+        monkeypatch.setattr(
+            "dagster_dbt.dbt_project.run_with_concurrent_update_guard", record_guard
+        )
+        monkeypatch.setattr(
+            preparer, "_prepare_packages", lambda project: prepared_steps.append("deps")
+        )
+        monkeypatch.setattr(
+            preparer, "_prepare_manifest", lambda project: prepared_steps.append("parse")
+        )
+
+        preparer.prepare(my_project)
+
+        assert guarded_paths == [my_project.manifest_path]
+        assert guard_timeouts == [120]
+        assert prepared_steps == ["deps", "parse"]
+
 
 def test_invalidate_seeds_in_partial_parse(project_dir) -> None:
     """Test that seed file checksums are invalidated in partial_parse.msgpack after preparation.

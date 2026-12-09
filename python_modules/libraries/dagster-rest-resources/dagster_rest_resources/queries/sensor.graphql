@@ -7,6 +7,9 @@ query ListSensors($repositorySelector: RepositorySelector!) {
         name
         sensorState {
           status
+          nextTick {
+            timestamp
+          }
         }
         sensorType
         description
@@ -58,6 +61,9 @@ query GetSensor($sensorSelector: SensorSelector!) {
       name
       sensorState {
         status
+        nextTick {
+          timestamp
+        }
       }
       sensorType
       description

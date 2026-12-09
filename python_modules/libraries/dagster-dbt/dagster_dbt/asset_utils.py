@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import os
 import shutil
@@ -23,6 +24,7 @@ from dagster import (
     DagsterInvariantViolationError,
     DefaultScheduleStatus,
     OpExecutionContext,
+    PartitionsDefinition,
     RunConfig,
     ScheduleDefinition,
     TableColumn,
@@ -36,9 +38,10 @@ from dagster._core.definitions.metadata import TableMetadataSet
 from dagster._core.errors import DagsterInvalidPropertyError
 from dagster._core.types.dagster_type import Nothing
 from dagster._record import ImportFrom, record
-from dagster_shared.record import replace
+from dagster_shared.utils.fs import rmtree
 
 from dagster_dbt.dbt_project import DbtProject
+from dagster_dbt.dbt_project_manager import _snapshot_ignore
 from dagster_dbt.metadata_set import DbtMetadataSet
 from dagster_dbt.utils import ASSET_RESOURCE_TYPES, dagster_name_fn, select_unique_ids
 
@@ -67,6 +70,10 @@ DBT_EMPTY_INDIRECT_SELECTION: Final[str] = "empty"
 # Threshold for switching to selector file to avoid CLI argument length limits
 # https://github.com/dagster-io/dagster/issues/16997
 _SELECTION_ARGS_THRESHOLD: Final[int] = 200
+
+# dbt only needs the project sources to resolve a selector; the target dir (artifacts from every
+# prior invocation) and logs can be large, so they stay out of the temporary project copy.
+_TEMP_PROJECT_EXCLUDED_NAMES: Final[frozenset[str]] = frozenset({"target", "logs"})
 
 
 def extract_runtime_selection_from_args(
@@ -134,6 +141,14 @@ DUPLICATE_ASSET_KEY_ERROR_MESSAGE = (
     " Please ensure that each dbt resource generates a unique Dagster asset key."
     " See the reference for configuring Dagster asset keys for your dbt project:"
     " https://docs.dagster.io/integrations/libraries/dbt/reference#customizing-asset-keys."
+)
+
+DUPLICATE_ASSET_CHECK_IDENTIFIER_ERROR_MESSAGE = (
+    "The following dbt tests generate conflicting Dagster asset check identifiers."
+    " This typically happens when two tests generate the same asset check key, or when distinct"
+    " asset check keys normalize to the same Python identifier."
+    " To fix this, add a unique `name` to each test in your dbt schema YAML, or customize the"
+    " asset keys so that their Python identifiers are unique."
 )
 
 logger = get_dagster_logger()
@@ -453,8 +468,14 @@ def get_manifest_and_translator_from_dbt_assets(
     check.invariant(len(dbt_assets) == 1, "Exactly one dbt AssetsDefinition is required")
     dbt_assets_def = dbt_assets[0]
     metadata_by_key = dbt_assets_def.metadata_by_key or {}
-    first_asset_key = next(iter(dbt_assets_def.metadata_by_key.keys()))
-    first_metadata = metadata_by_key.get(first_asset_key, {})
+    if not metadata_by_key:
+        name = f" '{dbt_assets_def.node_def.name}'" if dbt_assets_def.is_executable else ""
+        raise DagsterInvariantViolationError(
+            f"The assets definition{name} contains no assets. If it was built with @dbt_assets,"
+            " its dbt selection matched no nodes in the manifest: check the select, exclude, and"
+            " selector arguments passed to @dbt_assets, and that the manifest is complete."
+        )
+    first_asset_key, first_metadata = next(iter(metadata_by_key.items()))
     manifest_wrapper: DbtManifestWrapper | None = first_metadata.get(
         DAGSTER_DBT_MANIFEST_METADATA_KEY
     )
@@ -495,6 +516,59 @@ class DbtCliInvocationPartialParams:
     selection_args: Sequence[str]
     indirect_selection: str | None
     dbt_project: DbtProject | None
+    # Set when dbt must run from a temporary copy of the project that carries a generated
+    # selectors.yml; the copy is owned and removed by the resulting DbtCliInvocation.
+    temp_project_dir: Path | None
+
+
+def _copy_project_for_selector(project_dir: Path, target_path: Path) -> Path:
+    """Copy the dbt project sources into a fresh temp dir, linking the target and log dirs
+    back to the real project instead of copying them.
+    """
+    resolved_project_dir = project_dir.resolve()
+    output_dirs = [resolved_project_dir / name for name in _TEMP_PROJECT_EXCLUDED_NAMES]
+    output_dirs.append(resolved_project_dir / target_path)
+    excluded_paths = {path.resolve() for path in output_dirs}
+    temp_project_dir = Path(tempfile.mkdtemp())
+    snapshot_ignore = _snapshot_ignore(temp_project_dir)
+
+    def _ignore(src_dir: str, names: list[str]) -> set[str]:
+        src = Path(src_dir)
+        return {
+            name for name in names if (src / name).resolve() in excluded_paths
+        } | snapshot_ignore(src_dir, names)
+
+    try:
+        shutil.copytree(project_dir, temp_project_dir, dirs_exist_ok=True, ignore=_ignore)
+        for output_dir in output_dirs:
+            _link_into_project_copy(output_dir, resolved_project_dir, temp_project_dir)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            rmtree(temp_project_dir)
+        raise
+
+    return temp_project_dir
+
+
+def _link_into_project_copy(path: Path, project_dir: Path, temp_project_dir: Path) -> None:
+    """Symlink a dir left out of the copy, so relative paths into it (a DuckDB file, a `--state`
+    dir) still resolve while dbt runs from the copy. Removing the copy removes only the link.
+    """
+    path = Path(os.path.normpath(path))
+    if path == project_dir or not path.is_relative_to(project_dir) or not path.is_dir():
+        return
+    link = temp_project_dir / path.relative_to(project_dir)
+    if link.exists():
+        return
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(path, link, target_is_directory=True)
+    except OSError:
+        logger.warning(
+            f"Could not link `{path}` into the temporary dbt project copy; relative paths into it"
+            " will not resolve for this invocation.",
+            exc_info=True,
+        )
 
 
 def get_updated_cli_invocation_params_for_context(
@@ -526,6 +600,7 @@ def get_updated_cli_invocation_params_for_context(
     selection_args: list[str] = []
     indirect_selection = os.getenv(DBT_INDIRECT_SELECTION_ENV, None)
     dbt_project = None
+    temp_project_dir: Path | None = None
     used_generated_selector = False
     if context and assets_def is not None:
         manifest, dagster_dbt_translator, dbt_project = get_manifest_and_translator_from_dbt_assets(
@@ -534,7 +609,6 @@ def get_updated_cli_invocation_params_for_context(
 
         # Get project_dir from dbt_project if available
         project_dir = Path(dbt_project.project_dir) if dbt_project else None
-        target_project = dbt_project
 
         selection_args, indirect_selection_override = get_subset_selection_for_context(
             context=context,
@@ -549,10 +623,14 @@ def get_updated_cli_invocation_params_for_context(
         select_resources, exclude_resources = _parse_selection_args(selection_args)
         total_resources = len(select_resources or []) + len(exclude_resources or [])
 
-        if select_resources and project_dir and total_resources > _SELECTION_ARGS_THRESHOLD:
-            temp_project_dir = tempfile.mkdtemp()
-            shutil.copytree(project_dir, temp_project_dir, dirs_exist_ok=True)
-            selectors_path = Path(temp_project_dir) / "selectors.yml"
+        if (
+            select_resources
+            and dbt_project
+            and project_dir
+            and total_resources > _SELECTION_ARGS_THRESHOLD
+        ):
+            temp_project_dir = _copy_project_for_selector(project_dir, dbt_project.target_path)
+            selectors_path = temp_project_dir / "selectors.yml"
 
             # Delete any existing selectors, we need to create our own
             if selectors_path.exists():
@@ -599,14 +677,11 @@ def get_updated_cli_invocation_params_for_context(
                     f"{selector_name!r} and stripped these flags from the dbt CLI args."
                 )
             selection_args = ["--selector", selector_name]
-            target_project = replace(dbt_project, project_dir=Path(temp_project_dir))
             used_generated_selector = True
 
         indirect_selection = (
             indirect_selection_override if indirect_selection_override else indirect_selection
         )
-    else:
-        target_project = dbt_project
 
     # extract_runtime_selection_from_args (in core/resource.py) stripped these flags
     # from the user's argv; re-attach them onto selection_args so dbt still sees them.
@@ -625,7 +700,8 @@ def get_updated_cli_invocation_params_for_context(
         dagster_dbt_translator=dagster_dbt_translator,
         selection_args=selection_args,
         indirect_selection=indirect_selection,
-        dbt_project=target_project,
+        dbt_project=dbt_project,
+        temp_project_dir=temp_project_dir,
     )
 
 
@@ -667,6 +743,19 @@ def default_asset_key_fn(dbt_resource_props: Mapping[str, Any]) -> AssetKey:
     return AssetKey(components)
 
 
+def get_materialization_type(dbt_resource_props: Mapping[str, Any]) -> str | None:
+    """Return the node's ``config.materialized``.
+
+    dbt Fusion omits it for seeds, so seeds and snapshots fall back to their resource type,
+    which is what dbt Core records there.
+    """
+    materialized = dbt_resource_props.get("config", {}).get("materialized")
+    if materialized:
+        return materialized
+    resource_type = dbt_resource_props.get("resource_type")
+    return resource_type if resource_type in ("seed", "snapshot") else None
+
+
 def default_metadata_from_dbt_resource_props(
     dbt_resource_props: Mapping[str, Any],
 ) -> Mapping[str, Any]:
@@ -699,7 +788,7 @@ def default_metadata_from_dbt_resource_props(
     ]
     relation_name = ".".join(relation_parts) if relation_parts else None
 
-    materialization_type = dbt_resource_props.get("config", {}).get("materialized")
+    materialization_type = get_materialization_type(dbt_resource_props)
     return {
         **DbtMetadataSet(materialization_type=materialization_type),
         **TableMetadataSet(
@@ -808,7 +897,11 @@ def default_asset_check_fn(
         return None
 
     test_resource_props = get_node(manifest, test_unique_id)
-    parent_unique_ids: set[str] = set(manifest["parent_map"].get(test_unique_id, []))
+    parent_unique_ids: set[str] = {
+        unique_id
+        for unique_id in manifest["parent_map"].get(test_unique_id, [])
+        if not is_function_unique_id(unique_id)
+    }
 
     asset_check_key = get_asset_check_key_for_test(
         manifest=manifest,
@@ -850,6 +943,11 @@ def default_code_version_fn(dbt_resource_props: Mapping[str, Any]) -> str | None
 ###################
 # DEPENDENCIES
 ###################
+
+
+def is_function_unique_id(unique_id: str) -> bool:
+    """Functions (UDFs) appear in dbt ``depends_on.nodes`` but aren't assets."""
+    return unique_id.startswith("function.")
 
 
 def is_non_asset_node(dbt_resource_props: Mapping[str, Any]):
@@ -918,6 +1016,41 @@ def _build_child_map(manifest: Mapping[str, Any]) -> Mapping[str, AbstractSet[st
     return child_map
 
 
+def _validate_no_mixed_partitions_defs(specs: Sequence[AssetSpec]) -> None:
+    """Raise DagsterInvalidDefinitionError if specs contain two or more distinct non-None partitions_defs.
+
+    dbt's execution model uses a single op with a single execution context and a single
+    partition_key. It cannot simultaneously satisfy two incompatible partition key formats within
+    the same op run, so mixed partitions definitions are not supported within a single
+    @dbt_assets decorator or DbtProjectComponent.
+    """
+    partitions_defs_by_key: dict[AssetKey, PartitionsDefinition] = {
+        spec.key: spec.partitions_def for spec in specs if spec.partitions_def is not None
+    }
+    unique_partitions_defs = set(partitions_defs_by_key.values())
+    if len(unique_partitions_defs) <= 1:
+        return
+
+    assets_by_partitions_def: dict[PartitionsDefinition, list[str]] = defaultdict(list)
+    for key, partitions_def in partitions_defs_by_key.items():
+        assets_by_partitions_def[partitions_def].append(key.to_user_string())
+
+    details = "\n".join(
+        f"  {partitions_def!r}: {asset_keys}"
+        for partitions_def, asset_keys in assets_by_partitions_def.items()
+    )
+    raise DagsterInvalidDefinitionError(
+        "dbt assets cannot include assets with more than one distinct partitions definition."
+        " dbt's execution model uses a single op context with a single partition key, which"
+        " cannot simultaneously satisfy incompatible partition key formats.\n\n"
+        f"Detected {len(unique_partitions_defs)} distinct partitions definitions:\n{details}\n\n"
+        "To resolve this, split the assets into separate @dbt_assets decorators or"
+        " DbtProjectComponent instances — one per partitions definition. When using"
+        " DbtProjectComponent, set a unique `op.name` on each component to avoid op-name"
+        " collisions."
+    )
+
+
 def build_dbt_specs(
     *,
     translator: "DagsterDbtTranslator",
@@ -935,6 +1068,7 @@ def build_dbt_specs(
     specs: list[AssetSpec] = []
     check_specs: dict[str, AssetCheckSpec] = {}
     key_by_unique_id: dict[str, AssetKey] = {}
+    test_check_keys_by_identifier: dict[str, dict[str, AssetCheckKey]] = defaultdict(dict)
 
     child_map = _build_child_map(manifest)
     for unique_id in selected_unique_ids:
@@ -972,7 +1106,9 @@ def build_dbt_specs(
             )
 
             if check_spec:
-                check_specs[check_spec.get_python_identifier()] = check_spec
+                check_identifier = check_spec.get_python_identifier()
+                check_specs[check_identifier] = check_spec
+                test_check_keys_by_identifier[check_identifier][child_unique_id] = check_spec.key
 
         # update the keys_by_unqiue_id dictionary to include keys created for upstream
         # assets. note that this step may need to change once the translator is updated
@@ -994,9 +1130,14 @@ def build_dbt_specs(
                         project=project,
                     )
                     if check_spec:
-                        check_specs[check_spec.get_python_identifier()] = check_spec
+                        check_identifier = check_spec.get_python_identifier()
+                        check_specs[check_identifier] = check_spec
+                        test_check_keys_by_identifier[check_identifier][child_unique_id] = (
+                            check_spec.key
+                        )
 
     _validate_asset_keys(translator, manifest, key_by_unique_id)
+    _validate_check_identifiers(manifest, test_check_keys_by_identifier)
     return specs, list(check_specs.values())
 
 
@@ -1038,6 +1179,34 @@ def _validate_asset_keys(
         )
 
 
+def _validate_check_identifiers(
+    manifest: Mapping[str, Any],
+    test_check_keys_by_identifier: Mapping[str, Mapping[str, AssetCheckKey]],
+) -> None:
+    error_messages = []
+    for check_identifier, check_keys_by_unique_id in test_check_keys_by_identifier.items():
+        if len(check_keys_by_unique_id) <= 1:
+            continue
+        formatted_ids = [
+            f"  - `{unique_id}` ({get_node(manifest, unique_id)['original_file_path']}; "
+            f"asset check key `{check_key.to_user_string()}`)"
+            for unique_id, check_key in sorted(check_keys_by_unique_id.items())
+        ]
+        error_messages.append(
+            "\n".join(
+                [
+                    f"The following dbt tests have the Python identifier `{check_identifier}`:",
+                    *formatted_ids,
+                ]
+            )
+        )
+
+    if error_messages:
+        raise DagsterInvalidDefinitionError(
+            "\n\n".join([DUPLICATE_ASSET_CHECK_IDENTIFIER_ERROR_MESSAGE, *error_messages])
+        )
+
+
 def has_self_dependency(dbt_resource_props: Mapping[str, Any]) -> bool:
     dagster_metadata = dbt_resource_props.get("meta", {}).get("dagster", {})
     has_self_dependency = dagster_metadata.get("has_self_dependency", False)
@@ -1055,7 +1224,11 @@ def get_asset_check_key_for_test(
         return None
 
     test_resource_props = get_node(manifest, test_unique_id)
-    upstream_unique_ids: AbstractSet[str] = set(test_resource_props["depends_on"]["nodes"])
+    upstream_unique_ids: AbstractSet[str] = {
+        unique_id
+        for unique_id in test_resource_props["depends_on"]["nodes"]
+        if not is_function_unique_id(unique_id)
+    }
 
     # If the test is generic, it will have an attached node that we can use.
     attached_node_unique_id = test_resource_props.get("attached_node")
@@ -1252,16 +1425,23 @@ def get_subset_selection_for_context(
         selected_dbt_resources = selected_asset_resources
         indirect_selection_override = None
 
-    logger.info(
-        "A dbt subsetted execution is being performed. Overriding default dbt selection"
-        f" arguments `{default_dbt_selection}` with arguments: `{selected_dbt_resources}`."
-    )
-
     # Take the union of all the selected resources.
     # https://docs.getdbt.com/reference/node-selection/set-operators#unions
-    union_selected_dbt_resources = ["--select"] + [" ".join(selected_dbt_resources)]
+    subset_dbt_selection = ["--select", " ".join(selected_dbt_resources)]
 
-    return union_selected_dbt_resources, indirect_selection_override
+    # Keep the definition's exclusion. Every selected asset and check already passed it when the
+    # definition was built, so it cannot drop anything selected above. What it still drops is what
+    # dbt adds around the selected models on its own, such as unit tests and singular tests: without
+    # it, `exclude="resource_type:unit_test"` holds for a full run but not for a subsetted one.
+    if exclude:
+        subset_dbt_selection += ["--exclude", exclude]
+
+    logger.info(
+        "A dbt subsetted execution is being performed. Overriding default dbt selection"
+        f" arguments `{default_dbt_selection}` with arguments: `{subset_dbt_selection}`."
+    )
+
+    return subset_dbt_selection, indirect_selection_override
 
 
 def get_dbt_resource_names_for_asset_keys(
