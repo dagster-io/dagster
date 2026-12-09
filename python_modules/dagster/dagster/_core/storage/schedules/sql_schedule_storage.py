@@ -493,6 +493,7 @@ class SqlScheduleStorage(ScheduleStorage):
             "type": tick.instigator_type.value,
             "timestamp": datetime_from_timestamp(tick.timestamp),
             "tick_body": serialize_value(tick.tick_data),
+            "update_timestamp": get_current_datetime(),
         }
         if self.has_instigators_table() and tick.selector_id:
             values["selector_id"] = tick.selector_id
