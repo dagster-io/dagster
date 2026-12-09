@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pyarrow as pa
 import pytest
@@ -261,9 +261,12 @@ def test_load_partitioned_asset(tmp_path, io_manager):
     assert table.shape[0] == 3
 
 
-@pytest.mark.parametrize("tz, delta_type", [(None, "timestamp_ntz"), (timezone.utc, "timestamp")])
-def test_time_window_partitioned_asset_with_timestamp_column(tmp_path, io_manager, tz, delta_type):
-    hourly = HourlyPartitionsDefinition(start_date="2022-01-01-00:00")
+@pytest.mark.parametrize("partitions_tz", ["UTC", "America/New_York"])
+@pytest.mark.parametrize("delta_type", ["timestamp_ntz", "timestamp"])
+def test_time_window_partitioned_asset_with_timestamp_column(
+    tmp_path, io_manager, partitions_tz, delta_type
+):
+    hourly = HourlyPartitionsDefinition(start_date="2022-01-01-00:00", timezone=partitions_tz)
 
     @asset(
         partitions_def=hourly,
@@ -272,7 +275,10 @@ def test_time_window_partitioned_asset_with_timestamp_column(tmp_path, io_manage
         config_schema={"value": str},
     )
     def hourly_partitioned(context: AssetExecutionContext) -> pa.Table:
-        start = context.partition_time_window.start.replace(tzinfo=tz)
+        start = context.partition_time_window.start
+        if delta_type == "timestamp_ntz":
+            # a naive datetime is stored as timestamp_ntz and holds the wall-clock time
+            start = start.replace(tzinfo=None)
         value = context.op_execution_context.op_config["value"]
         return pa.Table.from_pydict({"time": [start] * 3, "a": [value] * 3})
 
