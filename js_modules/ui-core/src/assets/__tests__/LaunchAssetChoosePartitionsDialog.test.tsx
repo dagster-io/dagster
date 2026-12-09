@@ -243,9 +243,13 @@ describe('launchAssetChoosePartitionsDialog', () => {
         </MockedProvider>
       </MemoryRouter>,
     );
+    const toggle = await screen.findByTestId('include-upstream-checkbox');
+    await userEvent.click(toggle);
+    expect(await screen.findByRole('button', {name: 'Preview'})).toBeDisabled();
     await userEvent.click(await screen.findByTestId('all-partition-button'));
+    expect(screen.getByRole('button', {name: 'Preview'})).toBeEnabled();
+    await userEvent.click(toggle);
     expect(await screen.findByText('remove these partitions')).toBeVisible();
-    const toggle = screen.getByTestId('include-upstream-checkbox');
     await userEvent.click(toggle);
     expect(
       await screen.findByText(/Preview the backfill to see which upstream partitions/),

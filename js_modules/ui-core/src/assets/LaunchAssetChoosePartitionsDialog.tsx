@@ -445,6 +445,8 @@ const LaunchAssetChoosePartitionsDialogBody = ({
     }
   };
 
+  const hasPartitionSelection = target.type === 'pureAll' || keysFiltered.length > 0;
+
   const launchButton = () => {
     if (!canLaunch) {
       return (
@@ -454,15 +456,13 @@ const LaunchAssetChoosePartitionsDialogBody = ({
       );
     }
 
-    const disabled = target.type === 'pureAll' ? false : keysFiltered.length === 0;
-
     return (
-      <Tooltip canShow={disabled} content="Choose one or more partitions to backfill">
+      <Tooltip canShow={!hasPartitionSelection} content="Choose one or more partitions to backfill">
         <Button
           data-testid={testId('launch-button')}
           intent="primary"
           onClick={onLaunch}
-          disabled={disabled}
+          disabled={!hasPartitionSelection}
           loading={launching}
         >
           {launching ? 'Launching...' : launchAsBackfill ? 'Launch backfill' : `Launch 1 run`}
@@ -745,7 +745,10 @@ const LaunchAssetChoosePartitionsDialogBody = ({
       />
 
       {previewNotice && (
-        <PartitionSelectionNotice onShowPreview={() => setPreviewOpen(true)} text={previewNotice} />
+        <PartitionSelectionNotice
+          onShowPreview={hasPartitionSelection ? () => setPreviewOpen(true) : undefined}
+          text={previewNotice}
+        />
       )}
 
       <DialogFooter
@@ -1001,6 +1004,7 @@ const PartitionSelectionNotice = ({
         <Button
           data-testid={testId('backfill-preview-button')}
           intent="none"
+          disabled={!onShowPreview}
           onClick={onShowPreview}
         >
           Preview
