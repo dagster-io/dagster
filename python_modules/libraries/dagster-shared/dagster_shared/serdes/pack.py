@@ -155,6 +155,10 @@ def _make_hashable(val: Any) -> Any:
         return tuple(sorted((k, _make_hashable(v)) for k, v in val.items()))
     if isinstance(val, list):
         return tuple(_make_hashable(v) for v in val)
+    if isinstance(val, (bool, float)):
+        # ``True == 1 == 1.0`` and they hash alike, so tag bools and floats with their type to keep
+        # them from sharing a dedup row with an equal int.
+        return (type(val), val)
     return val
 
 
