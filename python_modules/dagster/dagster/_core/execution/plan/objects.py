@@ -176,3 +176,11 @@ class StepRetryData(
 class StepSuccessData(NamedTuple("_StepSuccessData", [("duration_ms", float)])):
     def __new__(cls, duration_ms):
         return super().__new__(cls, duration_ms=check.float_param(duration_ms, "duration_ms"))
+
+
+@whitelist_for_serdes
+class StepSuspendedData(NamedTuple("_StepSuspendedData", [("duration_ms", float)])):
+    """The attempt ended with the step suspended; a later worker resumes it."""
+
+    def __new__(cls, duration_ms: float):
+        return super().__new__(cls, duration_ms=check.float_param(duration_ms, "duration_ms"))

@@ -10,7 +10,7 @@ from dagster._core.definitions.events import (
 from dagster._core.events import AssetLineageInfo, DagsterEventType
 from dagster._core.events.log import EventLogEntry
 from dagster._core.execution.plan.objects import ErrorSource
-from dagster._core.execution.stats import RunStepKeyStatsSnapshot
+from dagster._core.execution.stats import SUSPENDED_MARKER, RunStepKeyStatsSnapshot
 
 from dagster_graphql.implementation.events import construct_basic_params
 from dagster_graphql.implementation.fetch_runs import gen_run_by_id, get_step_stats
@@ -180,6 +180,35 @@ class GrapheneExecutionStepRestartEvent(graphene.ObjectType):
     class Meta:
         interfaces = (GrapheneMessageEvent, GrapheneStepEvent)
         name = "ExecutionStepRestartEvent"
+
+
+class GrapheneExecutionStepSuspendedEvent(graphene.ObjectType):
+    """The attempt ended with the step suspended, waiting on work outside the run; the step is
+    not done. Opens the "suspended" marker so the wait shows as a segment of one step, not a
+    second attempt.
+    """
+
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneStepEvent, GrapheneMarkerEvent)
+        name = "ExecutionStepSuspendedEvent"
+
+    def __init__(self, event: EventLogEntry):
+        super().__init__(
+            markerStart=SUSPENDED_MARKER, markerEnd=None, **construct_basic_params(event)
+        )
+
+
+class GrapheneExecutionStepResumedEvent(graphene.ObjectType):
+    """A later worker picked a suspended step up again; closes the "suspended" marker."""
+
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneStepEvent, GrapheneMarkerEvent)
+        name = "ExecutionStepResumedEvent"
+
+    def __init__(self, event: EventLogEntry):
+        super().__init__(
+            markerStart=None, markerEnd=SUSPENDED_MARKER, **construct_basic_params(event)
+        )
 
 
 class GrapheneExecutionStepUpForRetryEvent(graphene.ObjectType):
@@ -660,6 +689,8 @@ class GrapheneDagsterRunEvent(graphene.Union):
             GrapheneExecutionStepSuccessEvent,
             GrapheneExecutionStepUpForRetryEvent,
             GrapheneExecutionStepRestartEvent,
+            GrapheneExecutionStepSuspendedEvent,
+            GrapheneExecutionStepResumedEvent,
             GrapheneHealthChangedEvent,
             GrapheneLogMessageEvent,
             GrapheneResourceInitFailureEvent,

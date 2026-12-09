@@ -21,6 +21,7 @@ from dagster._serdes.config_class import ConfigurableClassData
 from dagster._utils.merger import merge_dicts
 
 if TYPE_CHECKING:
+    from dagster._core.execution.resume_mode import ResumeMode
     from dagster._core.instance import DagsterInstance
     from dagster._grpc.client import DagsterGrpcClient
 
@@ -56,7 +57,10 @@ class DefaultRunLauncher(RunLauncher, ConfigurableClass):
 
     @staticmethod
     def launch_run_from_grpc_client(
-        instance: "DagsterInstance", run: DagsterRun, grpc_client: "DagsterGrpcClient"
+        instance: "DagsterInstance",
+        run: DagsterRun,
+        grpc_client: "DagsterGrpcClient",
+        resume_mode: "ResumeMode | None" = None,
     ):
         # defer for perf
         from dagster._grpc.types import ExecuteExternalJobArgs, StartRunResult
@@ -84,6 +88,7 @@ class DefaultRunLauncher(RunLauncher, ConfigurableClass):
                     job_origin=run.remote_job_origin,  # type: ignore  # (possible none)
                     run_id=run.run_id,
                     instance_ref=instance.get_ref(),
+                    resume_mode=resume_mode,
                 )
             ),
             StartRunResult,

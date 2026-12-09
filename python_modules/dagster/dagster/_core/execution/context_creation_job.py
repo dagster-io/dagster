@@ -31,6 +31,7 @@ from dagster._core.execution.resources_init import (
     get_required_resource_keys_to_init,
     resource_initialization_manager,
 )
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryMode
 from dagster._core.execution.step_dependency_config import StepDependencyConfig
 from dagster._core.executor.init import InitExecutorContext
@@ -269,6 +270,7 @@ def execution_context_event_generator(
 class PlanOrchestrationContextManager(ExecutionContextManager[PlanOrchestrationContext]):
     def __init__(
         self,
+        *,
         context_event_generator: Callable[
             ...,
             Iterator[DagsterEvent | PlanOrchestrationContext],
@@ -281,7 +283,7 @@ class PlanOrchestrationContextManager(ExecutionContextManager[PlanOrchestrationC
         raise_on_error: bool | None = False,
         output_capture: dict["StepOutputHandle", Any] | None = None,
         executor_defs: Sequence[ExecutorDefinition] | None = None,
-        resume_from_failure=False,
+        resume_mode: ResumeMode | None = None,
     ):
         event_generator = context_event_generator(
             job,
@@ -289,10 +291,10 @@ class PlanOrchestrationContextManager(ExecutionContextManager[PlanOrchestrationC
             run_config,
             dagster_run,
             instance,
-            raise_on_error,
-            executor_defs,
-            output_capture,
-            resume_from_failure=resume_from_failure,
+            raise_on_error=raise_on_error,
+            executor_defs=executor_defs,
+            output_capture=output_capture,
+            resume_mode=resume_mode,
         )
         super().__init__(event_generator)
 
@@ -307,10 +309,11 @@ def orchestration_context_event_generator(
     run_config: Mapping[str, object],
     dagster_run: DagsterRun,
     instance: DagsterInstance,
+    *,
     raise_on_error: bool,
     executor_defs: Sequence[ExecutorDefinition] | None,
     output_capture: dict["StepOutputHandle", Any] | None,
-    resume_from_failure: bool = False,
+    resume_mode: ResumeMode | None = None,
 ) -> Iterator[DagsterEvent | PlanOrchestrationContext]:
     check.invariant(executor_defs is None)
     context_creation_data = create_context_creation_data(
@@ -336,7 +339,7 @@ def orchestration_context_event_generator(
             log_manager=log_manager,
             executor=executor,
             output_capture=output_capture,
-            resume_from_failure=resume_from_failure,
+            resume_mode=resume_mode,
         )
 
         _validate_plan_with_context(execution_context, execution_plan)

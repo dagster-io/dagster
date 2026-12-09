@@ -63,7 +63,7 @@ def core_celery_execution_loop(job_context, execution_plan, step_execution_fn):
         ) as active_execution:
             stopping = False
 
-            while (not active_execution.is_complete and not stopping) or step_results:
+            while (not active_execution.is_complete() and not stopping) or step_results:
                 if active_execution.check_for_interrupts():
                     yield DagsterEvent.engine_event(
                         job_context,

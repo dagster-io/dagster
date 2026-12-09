@@ -257,6 +257,16 @@ def _check_output_object_name(
         )
 
 
+def _is_suspending(context: ExecutionContextTypes) -> bool:
+    # imported here: invocation.py imports build_resources, which imports this module's callers
+    from dagster._core.execution.context.invocation import BaseDirectExecutionContext
+
+    op_context = context.op_execution_context
+    if isinstance(op_context, BaseDirectExecutionContext):
+        return False
+    return op_context.get_step_execution_context().suspend_on_exit
+
+
 def validate_and_coerce_op_result_to_iterator(
     result: Any,
     context: ExecutionContextTypes,
@@ -300,6 +310,14 @@ def validate_and_coerce_op_result_to_iterator(
             result_tuple = result
         yield from result_tuple
     elif output_defs:
+        if _is_suspending(context):
+            if result is not None:
+                raise DagsterInvariantViolationError(
+                    f"{context.describe_op()} asked to suspend but returned a value. A suspending"
+                    " step produces its outputs in a later attempt; return None when suspending."
+                )
+            # no implicit outputs: the step produces its outputs in a later attempt
+            return
         for position, output_def, element in _zip_and_iterate_op_result(
             result, context, output_defs
         ):

@@ -34,6 +34,7 @@ from dagster._core.errors import (
 )
 from dagster._core.events import DagsterEvent, EngineEventData
 from dagster._core.execution.api import create_execution_plan, execute_run_iterator
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.instance import DagsterInstance
 from dagster._core.instance.ref import InstanceRef
 from dagster._core.remote_origin import CodeLocationOrigin
@@ -98,8 +99,9 @@ def core_execute_run(
     recon_job: ReconstructableJob,
     dagster_run: DagsterRun,
     instance: DagsterInstance,
+    *,
     inject_env_vars: bool,
-    resume_from_failure: bool = False,
+    resume_mode: ResumeMode | None = None,
 ) -> Generator[DagsterEvent, None, None]:
     check.inst_param(recon_job, "recon_job", ReconstructableJob)
     check.inst_param(dagster_run, "dagster_run", DagsterRun)
@@ -153,7 +155,10 @@ def core_execute_run(
 
     try:
         yield from execute_run_iterator(
-            recon_job, dagster_run, instance, resume_from_failure=resume_from_failure
+            recon_job,
+            dagster_run,
+            instance,
+            resume_mode=resume_mode,
         )
     except (KeyboardInterrupt, DagsterExecutionInterruptedError):
         yield from _report_run_failed_if_not_finished(instance, dagster_run.run_id)
@@ -233,7 +238,8 @@ def _run_in_subprocess(
 
     run_event_handler(
         instance.report_engine_event(
-            f"Started process for run (pid: {pid}).",
+            f"Started process for {'resuming ' if execute_run_args.resume_mode else ''}run"
+            f" (pid: {pid}).",
             dagster_run,
             EngineEventData.in_process(pid),
         )
@@ -243,7 +249,13 @@ def _run_in_subprocess(
     # https://amir.rachum.com/blog/2017/03/03/generator-cleanup/
     closed = False
     try:
-        for event in core_execute_run(recon_pipeline, dagster_run, instance, inject_env_vars=False):
+        for event in core_execute_run(
+            recon_pipeline,
+            dagster_run,
+            instance,
+            inject_env_vars=False,
+            resume_mode=execute_run_args.resume_mode,
+        ):
             run_event_handler(event)
     except GeneratorExit:
         closed = True

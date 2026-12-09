@@ -43,6 +43,8 @@ enum DagsterEventType {
   RESOURCE_INIT_FAILURE
   STEP_UP_FOR_RETRY
   STEP_RESTARTED
+  STEP_SUSPENDED
+  STEP_RESUMED
   ASSET_MATERIALIZATION
   ASSET_MATERIALIZATION_PLANNED
   ASSET_FAILED_TO_MATERIALIZE
@@ -132,6 +134,30 @@ type ExecutionStepOutputEvent implements MessageEvent & StepEvent & DisplayableE
   metadataEntries: [MetadataEntry!]!
   outputName: String!
   typeCheck: TypeCheck!
+}
+
+type ExecutionStepSuspendedEvent implements MessageEvent & StepEvent & MarkerEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  markerStart: String
+  markerEnd: String
+}
+
+type ExecutionStepResumedEvent implements MessageEvent & StepEvent & MarkerEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  markerStart: String
+  markerEnd: String
 }
 
 type ExecutionStepRestartEvent implements MessageEvent & StepEvent {
@@ -1515,6 +1541,8 @@ union DagsterRunEvent =
   | ExecutionStepSuccessEvent
   | ExecutionStepUpForRetryEvent
   | ExecutionStepRestartEvent
+  | ExecutionStepSuspendedEvent
+  | ExecutionStepResumedEvent
   | HealthChangedEvent
   | LogMessageEvent
   | ResourceInitFailureEvent

@@ -56,9 +56,11 @@ export type DagsterEventType =
   | 'STEP_INPUT'
   | 'STEP_OUTPUT'
   | 'STEP_RESTARTED'
+  | 'STEP_RESUMED'
   | 'STEP_SKIPPED'
   | 'STEP_START'
   | 'STEP_SUCCESS'
+  | 'STEP_SUSPENDED'
   | 'STEP_UP_FOR_RETRY'
   | 'STEP_WORKER_STARTED'
   | 'STEP_WORKER_STARTING';
@@ -1198,6 +1200,17 @@ export type RunDagsterRunEventFragment_ExecutionStepRestartEvent = {
   eventType: Types.DagsterEventType | null;
 };
 
+export type RunDagsterRunEventFragment_ExecutionStepResumedEvent = {
+  __typename: 'ExecutionStepResumedEvent';
+  message: string;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
+  eventType: Types.DagsterEventType | null;
+};
+
 export type RunDagsterRunEventFragment_ExecutionStepSkippedEvent = {
   __typename: 'ExecutionStepSkippedEvent';
   message: string;
@@ -1222,6 +1235,17 @@ export type RunDagsterRunEventFragment_ExecutionStepSuccessEvent = {
   timestamp: string;
   level: Types.LogLevel;
   stepKey: string | null;
+  eventType: Types.DagsterEventType | null;
+};
+
+export type RunDagsterRunEventFragment_ExecutionStepSuspendedEvent = {
+  __typename: 'ExecutionStepSuspendedEvent';
+  message: string;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
   eventType: Types.DagsterEventType | null;
 };
 
@@ -3549,9 +3573,11 @@ export type RunDagsterRunEventFragment =
   | RunDagsterRunEventFragment_ExecutionStepInputEvent
   | RunDagsterRunEventFragment_ExecutionStepOutputEvent
   | RunDagsterRunEventFragment_ExecutionStepRestartEvent
+  | RunDagsterRunEventFragment_ExecutionStepResumedEvent
   | RunDagsterRunEventFragment_ExecutionStepSkippedEvent
   | RunDagsterRunEventFragment_ExecutionStepStartEvent
   | RunDagsterRunEventFragment_ExecutionStepSuccessEvent
+  | RunDagsterRunEventFragment_ExecutionStepSuspendedEvent
   | RunDagsterRunEventFragment_ExecutionStepUpForRetryEvent
   | RunDagsterRunEventFragment_FailedToMaterializeEvent
   | RunDagsterRunEventFragment_HandledOutputEvent

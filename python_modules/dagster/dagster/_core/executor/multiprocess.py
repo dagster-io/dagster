@@ -223,7 +223,7 @@ class MultiprocessExecutor(Executor):
             stopping: bool = False
 
             try:
-                while (not stopping and not active_execution.is_complete) or active_iters:
+                while (not stopping and not active_execution.is_complete()) or active_iters:
                     if active_execution.check_for_interrupts():
                         yield DagsterEvent.engine_event(
                             plan_context,

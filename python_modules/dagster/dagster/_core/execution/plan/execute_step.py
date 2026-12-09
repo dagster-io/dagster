@@ -57,7 +57,7 @@ from dagster._core.execution.context.system import StepExecutionContext, TypeChe
 from dagster._core.execution.plan.compute import OpOutputUnion, execute_core_compute
 from dagster._core.execution.plan.compute_generator import create_op_compute_wrapper
 from dagster._core.execution.plan.inputs import StepInputData
-from dagster._core.execution.plan.objects import StepSuccessData, TypeCheckData
+from dagster._core.execution.plan.objects import StepSuccessData, StepSuspendedData, TypeCheckData
 from dagster._core.execution.plan.outputs import StepOutputData, StepOutputHandle
 from dagster._core.execution.plan.utils import op_execution_error_boundary
 from dagster._core.storage.dagster_run import assets_are_externally_managed
@@ -284,6 +284,8 @@ def _step_output_error_checked_user_event_sequence(
     for step_output in step.step_outputs:
         step_output_def = step_context.op_def.output_def_named(step_output.name)
         if not step_context.has_seen_output(step_output_def.name) and not step_output_def.optional:
+            if not step_context.is_output_expected_from_this_attempt(step_output_def.name):
+                continue
             asset_layer = step_context.job_def.asset_layer
             asset_key = asset_layer.get_asset_key_for_node_output(
                 step_context.node_handle, step_output_def.name
@@ -445,7 +447,9 @@ def core_dagster_event_sequence_for_step(
     """
     check.inst_param(step_context, "step_context", StepExecutionContext)
 
-    if step_context.previous_attempt_count > 0:
+    if step_context.picks_up_suspended_attempt:
+        yield DagsterEvent.step_resumed_event(step_context)
+    elif step_context.previous_attempt_count > 0:
         yield DagsterEvent.step_restarted_event(step_context, step_context.previous_attempt_count)
     else:
         yield DagsterEvent.step_start_event(step_context)
@@ -544,9 +548,15 @@ def core_dagster_event_sequence_for_step(
             f"{len(failed_blocking_asset_check_evaluations)} blocking asset check{'s' if len(failed_blocking_asset_check_evaluations) > 1 else ''} failed with ERROR severity:\n{grouped_by_asset_key_str}"
         )
 
-    yield DagsterEvent.step_success_event(
-        step_context, StepSuccessData(duration_ms=timer_result.millis)
-    )
+    if step_context.suspend_on_exit:
+        # The function returned but asked for the step to suspend: a later worker resumes it.
+        yield DagsterEvent.step_suspended_event(
+            step_context, StepSuspendedData(duration_ms=timer_result.millis)
+        )
+    else:
+        yield DagsterEvent.step_success_event(
+            step_context, StepSuccessData(duration_ms=timer_result.millis)
+        )
 
 
 def _type_check_and_store_output(

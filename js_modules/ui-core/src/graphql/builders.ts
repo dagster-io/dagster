@@ -1276,9 +1276,11 @@ type DagsterRunEvent =
   | ExecutionStepInputEvent
   | ExecutionStepOutputEvent
   | ExecutionStepRestartEvent
+  | ExecutionStepResumedEvent
   | ExecutionStepSkippedEvent
   | ExecutionStepStartEvent
   | ExecutionStepSuccessEvent
+  | ExecutionStepSuspendedEvent
   | ExecutionStepUpForRetryEvent
   | FailedToMaterializeEvent
   | HandledOutputEvent
@@ -1816,6 +1818,21 @@ type ExecutionStepRestartEvent = MessageEvent &
     timestamp: Scalars['String']['output'];
   };
 
+type ExecutionStepResumedEvent = MarkerEvent &
+  MessageEvent &
+  StepEvent & {
+    __typename: 'ExecutionStepResumedEvent';
+    eventType: Maybe<DagsterEventType>;
+    level: LogLevel;
+    markerEnd: Maybe<Scalars['String']['output']>;
+    markerStart: Maybe<Scalars['String']['output']>;
+    message: Scalars['String']['output'];
+    runId: Scalars['String']['output'];
+    solidHandleID: Maybe<Scalars['String']['output']>;
+    stepKey: Maybe<Scalars['String']['output']>;
+    timestamp: Scalars['String']['output'];
+  };
+
 type ExecutionStepSkippedEvent = MessageEvent &
   StepEvent & {
     __typename: 'ExecutionStepSkippedEvent';
@@ -1845,6 +1862,21 @@ type ExecutionStepSuccessEvent = MessageEvent &
     __typename: 'ExecutionStepSuccessEvent';
     eventType: Maybe<DagsterEventType>;
     level: LogLevel;
+    message: Scalars['String']['output'];
+    runId: Scalars['String']['output'];
+    solidHandleID: Maybe<Scalars['String']['output']>;
+    stepKey: Maybe<Scalars['String']['output']>;
+    timestamp: Scalars['String']['output'];
+  };
+
+type ExecutionStepSuspendedEvent = MarkerEvent &
+  MessageEvent &
+  StepEvent & {
+    __typename: 'ExecutionStepSuspendedEvent';
+    eventType: Maybe<DagsterEventType>;
+    level: LogLevel;
+    markerEnd: Maybe<Scalars['String']['output']>;
+    markerStart: Maybe<Scalars['String']['output']>;
     message: Scalars['String']['output'];
     runId: Scalars['String']['output'];
     solidHandleID: Maybe<Scalars['String']['output']>;
@@ -9730,6 +9762,31 @@ export const buildExecutionStepRestartEvent = (
   };
 };
 
+export const buildExecutionStepResumedEvent = (
+  overrides?: Partial<ExecutionStepResumedEvent>,
+  _relationshipsToOmit: Set<string> = new Set(),
+): {__typename: 'ExecutionStepResumedEvent'} & ExecutionStepResumedEvent => {
+  const relationshipsToOmit: Set<string> = new Set(_relationshipsToOmit);
+  relationshipsToOmit.add('ExecutionStepResumedEvent');
+  return {
+    __typename: 'ExecutionStepResumedEvent',
+    eventType:
+      overrides && overrides.hasOwnProperty('eventType')
+        ? overrides.eventType!
+        : DagsterEventType.ALERT_FAILURE,
+    level: overrides && overrides.hasOwnProperty('level') ? overrides.level! : LogLevel.CRITICAL,
+    markerEnd: overrides && overrides.hasOwnProperty('markerEnd') ? overrides.markerEnd! : 'usitas',
+    markerStart:
+      overrides && overrides.hasOwnProperty('markerStart') ? overrides.markerStart! : 'comitatus',
+    message: overrides && overrides.hasOwnProperty('message') ? overrides.message! : 'adhaero',
+    runId: overrides && overrides.hasOwnProperty('runId') ? overrides.runId! : 'rerum',
+    solidHandleID:
+      overrides && overrides.hasOwnProperty('solidHandleID') ? overrides.solidHandleID! : 'calco',
+    stepKey: overrides && overrides.hasOwnProperty('stepKey') ? overrides.stepKey! : 'crinis',
+    timestamp: overrides && overrides.hasOwnProperty('timestamp') ? overrides.timestamp! : 'decens',
+  };
+};
+
 export const buildExecutionStepSkippedEvent = (
   overrides?: Partial<ExecutionStepSkippedEvent>,
   _relationshipsToOmit: Set<string> = new Set(),
@@ -9796,6 +9853,32 @@ export const buildExecutionStepSuccessEvent = (
     stepKey: overrides && overrides.hasOwnProperty('stepKey') ? overrides.stepKey! : 'quia',
     timestamp:
       overrides && overrides.hasOwnProperty('timestamp') ? overrides.timestamp! : 'condico',
+  };
+};
+
+export const buildExecutionStepSuspendedEvent = (
+  overrides?: Partial<ExecutionStepSuspendedEvent>,
+  _relationshipsToOmit: Set<string> = new Set(),
+): {__typename: 'ExecutionStepSuspendedEvent'} & ExecutionStepSuspendedEvent => {
+  const relationshipsToOmit: Set<string> = new Set(_relationshipsToOmit);
+  relationshipsToOmit.add('ExecutionStepSuspendedEvent');
+  return {
+    __typename: 'ExecutionStepSuspendedEvent',
+    eventType:
+      overrides && overrides.hasOwnProperty('eventType')
+        ? overrides.eventType!
+        : DagsterEventType.ALERT_FAILURE,
+    level: overrides && overrides.hasOwnProperty('level') ? overrides.level! : LogLevel.CRITICAL,
+    markerEnd:
+      overrides && overrides.hasOwnProperty('markerEnd') ? overrides.markerEnd! : 'coerceo',
+    markerStart:
+      overrides && overrides.hasOwnProperty('markerStart') ? overrides.markerStart! : 'sufficio',
+    message: overrides && overrides.hasOwnProperty('message') ? overrides.message! : 'id',
+    runId: overrides && overrides.hasOwnProperty('runId') ? overrides.runId! : 'sub',
+    solidHandleID:
+      overrides && overrides.hasOwnProperty('solidHandleID') ? overrides.solidHandleID! : 'tactus',
+    stepKey: overrides && overrides.hasOwnProperty('stepKey') ? overrides.stepKey! : 'circumvenio',
+    timestamp: overrides && overrides.hasOwnProperty('timestamp') ? overrides.timestamp! : 'turpis',
   };
 };
 

@@ -25,6 +25,7 @@ from dagster._core.errors import DagsterExecutionInterruptedError
 from dagster._core.events import DagsterEvent, DagsterEventType, EngineEventData
 from dagster._core.execution.api import create_execution_plan, execute_plan_iterator
 from dagster._core.execution.context_creation_job import create_context_free_log_manager
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryState
 from dagster._core.execution.run_cancellation_thread import start_run_cancellation_thread
 from dagster._core.execution.run_metrics_thread import (
@@ -32,7 +33,7 @@ from dagster._core.execution.run_metrics_thread import (
     start_run_metrics_thread,
     stop_run_metrics_thread,
 )
-from dagster._core.execution.stats import RunStepKeyStatsSnapshot
+from dagster._core.execution.stats import SUSPENDED_MARKER, RunStepKeyStatsSnapshot
 from dagster._core.instance import DagsterInstance, InstanceRef
 from dagster._core.origin import (
     DEFAULT_DAGSTER_ENTRY_POINT,
@@ -264,6 +265,7 @@ def resume_run_command(input_json: str) -> None:
                 instance,
                 send_to_buffer,
                 set_exit_code_on_failure=args.set_exit_code_on_failure or False,
+                resume_mode=args.resume_mode or ResumeMode.FAILURE,
             )
 
             if return_code != 0:
@@ -274,7 +276,9 @@ def _resume_run_command_body(
     run_id: str | None,
     instance: DagsterInstance,
     write_stream_fn: Callable[[DagsterEvent], Any],
+    *,
     set_exit_code_on_failure: bool,
+    resume_mode: ResumeMode = ResumeMode.FAILURE,
 ) -> int:
     if instance.should_start_background_run_thread:
         cancellation_thread, cancellation_thread_shutdown_event = start_run_cancellation_thread(
@@ -320,7 +324,7 @@ def _resume_run_command_body(
             recon_job,
             dagster_run,
             instance,
-            resume_from_failure=True,
+            resume_mode=resume_mode,
             inject_env_vars=True,
         ):
             write_stream_fn(event)
@@ -352,17 +356,39 @@ def get_step_stats_by_key(
     return step_stats_by_key
 
 
+def _is_suspended(step_stat: RunStepKeyStatsSnapshot | None) -> bool:
+    """Whether the step's last STEP_SUSPENDED has no STEP_RESUMED after it."""
+    return step_stat is not None and any(
+        marker.key == SUSPENDED_MARKER and marker.start_time is not None and marker.end_time is None
+        for marker in step_stat.markers
+    )
+
+
 def verify_step(
     instance: DagsterInstance,
     dagster_run: DagsterRun,
     retry_state: RetryState,
     step_keys_to_execute: Sequence[str],
+    retries_before_suspending: Mapping[str, int] | None = None,
 ) -> bool:
     step_stats_by_key = get_step_stats_by_key(instance, dagster_run, step_keys_to_execute)
 
     for step_key in step_keys_to_execute:
         step_stat_for_key = step_stats_by_key.get(step_key)
         current_attempt = retry_state.get_attempt_count(step_key) + 1
+
+        if (retries_before_suspending or {}).get(step_key) == current_attempt - 1:
+            # This attempt picks up a suspended step, so the step already has stats. If the
+            # step is no longer suspended, this attempt already started once.
+            if not _is_suspended(step_stat_for_key):
+                instance.report_engine_event(
+                    f"Attempted to resume {step_key} again even though it was already resumed. "
+                    "Exiting to prevent re-running the step.",
+                    dagster_run,
+                    step_key=step_key,
+                )
+                return False
+            continue
 
         # When using the k8s executor, it is possible to get into an edge case when deleting
         # a step pod. K8s will restart the pod immediately even though we don't want it to.
@@ -499,11 +525,13 @@ def _execute_step_command_body(
             return
 
         if args.should_verify_step:
+            known_state = check.not_none(args.known_state)
             success = verify_step(
                 instance,
                 dagster_run,
-                check.not_none(args.known_state).get_retry_state(),
+                known_state.get_retry_state(),
                 check.not_none(args.step_keys_to_execute),
+                retries_before_suspending=known_state.retries_before_suspending,
             )
             if not success:
                 return
