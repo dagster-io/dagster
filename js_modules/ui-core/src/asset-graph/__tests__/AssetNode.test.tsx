@@ -9,7 +9,15 @@ import {AssetHealthData} from '../../asset-data/AssetHealthDataProvider';
 import {AssetLiveDataProvider} from '../../asset-data/AssetLiveDataProvider';
 import {AssetStaleStatusData} from '../../asset-data/AssetStaleStatusDataProvider';
 import {AssetHealthFragment} from '../../asset-data/types/AssetHealthDataProvider.types';
-import {buildAssetKey, buildAssetNode, buildStaleCause} from '../../graphql/builders';
+import {
+  buildAsset,
+  buildAssetHealth,
+  buildAssetHealthFreshnessMeta,
+  buildAssetKey,
+  buildAssetNode,
+  buildFreshnessStatusInfo,
+  buildStaleCause,
+} from '../../graphql/builders';
 import {AssetHealthStatus} from '../../graphql/types';
 import {AssetNode, AssetNodeWithLiveData} from '../AssetNode';
 import {AllAssetNodeFacets} from '../AssetNodeFacets';
@@ -127,14 +135,19 @@ describe('AssetNode', function () {
     }),
   );
 
-  it('renders live freshness status when asset health is disabled', async () => {
-    const definition = buildAssetNode({assetKey: buildAssetKey({path: ['freshnessStatusFacet']})});
+  it('renders live freshness status without subscribing to health when health is disabled', async () => {
+    const healthSubscription = jest.spyOn(AssetHealthData, 'useLiveDataSingle');
+    const assetKey = buildAssetKey({path: ['freshnessStatusFacet']});
+    mockAllAssetKeys.add(tokenForAssetKey(assetKey));
+    const definition = buildAssetNode({assetKey});
     const liveData = {
       ...MISSING_LIVE_DATA,
-      freshnessStatusInfo: {
+      freshnessStatusInfo: buildFreshnessStatusInfo({
         freshnessStatus: AssetHealthStatus.DEGRADED,
-        freshnessStatusMetadata: {lastMaterializedTimestamp: null},
-      },
+        freshnessStatusMetadata: buildAssetHealthFreshnessMeta({
+          lastMaterializedTimestamp: Date.now() / 1000 - 2 * 60 * 60,
+        }),
+      }),
     };
 
     render(
@@ -150,32 +163,51 @@ describe('AssetNode', function () {
     );
 
     expect(await screen.findByText('Failed')).toBeVisible();
+    expect(screen.getByText('2 hours ago')).toBeVisible();
+    expect(healthSubscription).not.toHaveBeenCalled();
+    healthSubscription.mockRestore();
   });
 
-  it('keeps legacy freshness warnings when status info is not applicable', async () => {
-    const definition = buildAssetNode({assetKey: buildAssetKey({path: ['legacyFreshnessFacet']})});
+  it('keeps legacy freshness warnings when health reports freshness as not applicable', async () => {
+    const assetKey = buildAssetKey({path: ['legacyFreshnessFacet']});
+    const key = tokenForAssetKey(assetKey);
+    mockAllAssetKeys.add(key);
+    const definition = buildAssetNode({assetKey});
     const liveData = {
       ...MISSING_LIVE_DATA,
       freshnessInfo: {__typename: 'AssetFreshnessInfo' as const, currentMinutesLate: 30},
-      freshnessStatusInfo: {
-        freshnessStatus: AssetHealthStatus.NOT_APPLICABLE,
-        freshnessStatusMetadata: null,
-      },
+      freshnessStatusInfo: null,
     };
+
+    function SetHealthCacheEntry() {
+      AssetHealthData.manager._updateCache({
+        [key]: buildAsset({
+          key: assetKey,
+          assetHealth: buildAssetHealth({freshnessStatus: AssetHealthStatus.NOT_APPLICABLE}),
+        }),
+      });
+      return null;
+    }
 
     render(
       <MemoryRouter>
-        <AssetNodeWithLiveData
-          facets={new Set([AssetNodeFacet.Freshness])}
-          definition={definition}
-          liveData={liveData}
-          selected={false}
-          assetHealthEnabled={false}
-        />
+        <MockedProvider>
+          <AssetLiveDataProvider>
+            <SetHealthCacheEntry />
+            <AssetNodeWithLiveData
+              facets={new Set([AssetNodeFacet.Freshness])}
+              definition={definition}
+              liveData={liveData}
+              selected={false}
+              assetHealthEnabled
+            />
+          </AssetLiveDataProvider>
+        </MockedProvider>
       </MemoryRouter>,
     );
 
     expect(await screen.findByText('30 minutes')).toBeVisible();
+    expect(screen.queryByText('None set')).toBeNull();
   });
 });
 

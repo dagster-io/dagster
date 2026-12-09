@@ -13,11 +13,12 @@ import {
   AssetNodeLiveFreshnessInfoFragment,
   AssetNodeLiveMaterializationFragment,
   AssetNodeLiveObservationFragment,
+  AssetsFreshnessInfoQuery,
 } from '../asset-data/types/AssetBaseDataProvider.types';
 import {AssetStaleDataFragment} from '../asset-data/types/AssetStaleStatusDataProvider.types';
 import type {WorkspaceAssetNode} from '../assets/WorkspaceAssetNode';
 import {ILayoutOp} from '../graph/layout';
-import {AssetHealthStatus, RunStatus} from '../graphql/types';
+import {RunStatus} from '../graphql/types';
 
 export enum AssetGraphViewType {
   GLOBAL = 'global',
@@ -38,10 +39,7 @@ type AssetNode = WorkspaceAssetNode;
 type AssetKey = AssetNodeKeyFragment;
 type AssetLiveNode = AssetNodeLiveFragment & {
   freshnessInfo: AssetNodeLiveFreshnessInfoFragment | null | undefined;
-  freshnessStatusInfo?: {
-    freshnessStatus: AssetHealthStatus;
-    freshnessStatusMetadata: {lastMaterializedTimestamp: number | null} | null;
-  } | null;
+  freshnessStatusInfo: AssetsFreshnessInfoQuery['assetNodes'][number]['freshnessStatusInfo'];
 };
 type AssetLatestInfo = AssetLatestInfoFragment;
 

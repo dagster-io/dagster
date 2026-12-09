@@ -67,6 +67,7 @@ function init() {
                       ...node,
                       ...(freshnessInfo ?? {
                         freshnessInfo: null,
+                        freshnessStatusInfo: null,
                       }),
                     },
                     assetLatestInfo,
