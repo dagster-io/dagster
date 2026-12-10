@@ -211,6 +211,8 @@ def get_sample_connection_details(
     failed_at: str,
     paused: bool = False,
     rescheduled_for: str | None = None,
+    schedule_type: str | None = "auto",
+    sync_state: str = "scheduled",
 ) -> Mapping[str, Any]:
     return {
         "code": "Success",
@@ -238,7 +240,7 @@ def get_sample_connection_details(
                 "schema_status": "ready",
                 "update_state": "delayed",
                 "setup_state": "connected",
-                "sync_state": "scheduled",
+                "sync_state": sync_state,
                 "is_historical_sync": False,
                 **({"rescheduled_for": rescheduled_for} if rescheduled_for else {}),
             },
@@ -269,7 +271,7 @@ def get_sample_connection_details(
             "pause_after_trial": False,
             "data_delay_threshold": 0,
             "data_delay_sensitivity": "NORMAL",
-            "schedule_type": "auto",
+            "schedule_type": schedule_type,
             "local_processing_agent_id": "local_processing_agent_id",
             "connect_card_config": {
                 "redirect_uri": "https://your.site/path",

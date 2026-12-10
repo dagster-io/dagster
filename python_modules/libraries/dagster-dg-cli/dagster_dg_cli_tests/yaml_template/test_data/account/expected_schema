@@ -10,7 +10,7 @@ attributes:  # Optional: Attributes details
     request_retry_delay: <number>  # Optional: Time (in seconds) to wait between each request retry.
     request_backoff_factor: <number>  # Optional: Multiplier applied to the delay between retries. Set to >1 for exponential backoff.
     disable_schedule_on_trigger: <boolean>  # Optional: Whether to set a connector's Fivetran schedule to manual each time this resource triggers a sync. True removes the connector's Fivetran schedule and, with it, Fivetran's automatic retry of failed syncs. False lets Fivetran keep its schedule and retries while Dagster can still trigger extra syncs. Defaults to True; the default will change to False in a future release.
-    retry_on_reschedule: <boolean>  # Optional: Whether to raise RetryRequested when Fivetran reschedules a sync due to quota limits. When False, polling continues until the rescheduled time passes. Defaults to True.
+    retry_on_reschedule: <boolean>  # Optional: Whether to raise RetryRequested when Fivetran reschedules a sync due to quota limits. When False, polling continues until Fivetran runs the rescheduled sync, or raises Failure if the connector's schedule type is manual, since Fivetran never runs rescheduled syncs for manual connectors. Defaults to True.
   connector_selector:  # Optional: 
     # Choose one of the following types:
     # Option 1 - FivetranConnectorSelectorByName:

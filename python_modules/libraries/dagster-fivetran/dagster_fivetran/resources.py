@@ -921,6 +921,7 @@ class FivetranClient:
             Dict[str, Any]: Parsed json data representing the API response.
         """
         poll_start = datetime.now()
+        prev_poll_manual_reschedule = False
         while True:
             connector_details = self.get_connector_details(connector_id)
             connector = FivetranConnector.from_connector_details(
@@ -931,6 +932,7 @@ class FivetranClient:
             if connector.last_sync_completed_at > previous_sync_completed_at:
                 break
 
+            curr_poll_manual_reschedule = False
             if connector.is_rescheduled:
                 rescheduled_at = parser.parse(connector.rescheduled_for)
                 seconds_to_wait = max(
@@ -949,12 +951,31 @@ class FivetranClient:
                         max_retries=FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES,
                         seconds_to_wait=seconds_to_wait,
                     )
+                elif (
+                    connector.sync_state.lower() == "rescheduled"
+                    and (connector.schedule_type or "").lower()
+                    == FivetranConnectorScheduleType.MANUAL
+                ):
+                    # sync_state skips a stale rescheduled_for; two polls in a row skip a first
+                    # poll that still shows the state from before the sync request.
+                    if prev_poll_manual_reschedule:
+                        raise Failure(
+                            f"Connector '{connector_id}' was rescheduled by Fivetran to "
+                            f"{connector.rescheduled_for} (likely due to quota limits). The "
+                            "connector's schedule type is manual, so Fivetran will not run the "
+                            "rescheduled sync. Set retry_on_reschedule=True to retry the sync "
+                            "after the rescheduled time, or set the connector's schedule back to "
+                            "auto (with disable_schedule_on_trigger=False so Dagster doesn't "
+                            f"switch it to manual). Logs: {connector.url}"
+                        )
+                    curr_poll_manual_reschedule = True
                 else:
                     self._log.info(
                         f"Connector '{connector_id}' was rescheduled by Fivetran to "
                         f"{connector.rescheduled_for} (likely due to quota limits). "
                         f"retry_on_reschedule=False, continuing to poll."
                     )
+            prev_poll_manual_reschedule = curr_poll_manual_reschedule
 
             if poll_timeout and datetime.now() > poll_start + timedelta(seconds=poll_timeout):
                 raise Failure(
@@ -1120,8 +1141,10 @@ class FivetranWorkspace(ConfigurableResource):
         default=True,
         description=(
             "Whether to raise RetryRequested when Fivetran reschedules a sync "
-            "due to quota limits. When False, polling continues until the "
-            "rescheduled time passes. Defaults to True."
+            "due to quota limits. When False, polling continues until Fivetran runs "
+            "the rescheduled sync, or raises Failure if the connector's schedule type "
+            "is manual, since Fivetran never runs rescheduled syncs for manual "
+            "connectors. Defaults to True."
         ),
     )
 
