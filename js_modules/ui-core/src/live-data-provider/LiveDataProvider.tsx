@@ -16,7 +16,7 @@ export function useLiveDataSingle<T>(
   thread: LiveDataThreadID = 'default',
   skip?: boolean,
 ) {
-  const {liveDataByNode, refresh, refreshing} = useLiveData(
+  const {liveDataByNode, refresh} = useLiveData(
     React.useMemo(() => [key], [key]),
     manager,
     thread,
@@ -25,7 +25,6 @@ export function useLiveDataSingle<T>(
   return {
     liveData: liveDataByNode[key],
     refresh,
-    refreshing,
   };
 }
 
@@ -40,8 +39,6 @@ export function useLiveData<T>(
   batchUpdatesInterval: number = 1000,
 ) {
   const [data, setData] = React.useState<Record<string, T>>(emptyObject);
-
-  const [isRefreshing, setIsRefreshing] = React.useState(false);
 
   // Hash the keys and use that as a dependency to avoid unsubscribing/re-subscribing to the same keys in case the reference changes but the keys are the same
   const keys = useStableReferenceByHash(_keys);
@@ -61,16 +58,19 @@ export function useLiveData<T>(
       if (!updates.length || shouldSkip) {
         return;
       }
+      // Drain the queue outside of the updater, which React may call more than once. Unchanged data
+      // isn't sent again, so an update lost here would stay lost.
+      const pending = updates;
+      updates = [];
       setData((current) => {
         const copy = {...current};
-        updates.forEach(({stringKey, data}) => {
+        pending.forEach(({stringKey, data}) => {
           if (data) {
             copy[stringKey] = data;
           } else {
             delete copy[stringKey];
           }
         });
-        updates = [];
         return copy;
       });
     }
@@ -120,6 +120,10 @@ export function useLiveData<T>(
     // reset data to empty object
     setData(emptyObject);
 
+    if (skip) {
+      return;
+    }
+
     const unsubscribeCallbacks = keys.map((key) =>
       manager.subscribe(
         key,
@@ -134,31 +138,18 @@ export function useLiveData<T>(
         cb();
       });
     };
-  }, [keys, manager, thread, updateManager]);
+  }, [keys, manager, thread, updateManager, skip]);
 
   const refresh = React.useCallback(() => {
     manager.invalidateCache(keys);
-    setIsRefreshing(true);
   }, [keys, manager]);
-
-  const refreshing = React.useMemo(() => {
-    if (isRefreshing && !manager.areKeysRefreshing(keys)) {
-      setTimeout(() => {
-        setIsRefreshing(false);
-      });
-      return false;
-    }
-    return true;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, data, isRefreshing]);
 
   return useMemo(
     () => ({
       liveDataByNode: data,
       refresh,
-      refreshing,
     }),
-    [data, refresh, refreshing],
+    [data, refresh],
   );
 }
 

@@ -41,6 +41,7 @@ from dagster._core.errors import (
     DagsterUserCodeUnreachableError,
     user_code_error_boundary,
 )
+from dagster._core.events import DagsterEventType
 from dagster._core.instance import DagsterInstance, InstanceRef
 from dagster._core.origin import DEFAULT_DAGSTER_ENTRY_POINT, get_python_environment_entry_point
 from dagster._core.remote_origin import RemoteRepositoryOrigin
@@ -79,6 +80,7 @@ from dagster._grpc.impl import (
     get_partition_names,
     get_partition_set_execution_param_data,
     get_partition_tags,
+    poll_external_runs,
     start_run_in_subprocess,
 )
 from dagster._grpc.types import (
@@ -97,6 +99,8 @@ from dagster._grpc.types import (
     PartitionArgs,
     PartitionNamesArgs,
     PartitionSetExecutionParamArgs,
+    PollExternalRunsArgs,
+    PollExternalRunsResult,
     SensorExecutionArgs,
     ShutdownServerResult,
     StartRunResult,
@@ -591,6 +595,16 @@ class DagsterApiServer(DagsterApiServicer):
 
                         run = instance.get_run_by_id(run_id)
                         if not run or run.is_finished:
+                            continue
+
+                        # A suspended run's worker exits on purpose and a later worker resumes it.
+                        # The run may already be resumed, so this reads the log, not the status.
+                        if (
+                            process.exitcode == 0
+                            and instance.get_records_for_run(
+                                run_id, of_type=DagsterEventType.RUN_SUSPENDED, limit=1
+                            ).records
+                        ):
                             continue
 
                         message = get_run_crash_explanation(
@@ -1261,6 +1275,31 @@ class DagsterApiServer(DagsterApiServicer):
     ) -> Iterable[dagster_api_pb2.StreamingChunkEvent]:
         yield from self._split_serialized_data_into_chunk_events(
             self._external_sensor_execution(request)
+        )
+
+    @retrieve_metrics()
+    def PollExternalRuns(
+        self,
+        request: dagster_api_pb2.PollExternalRunsRequest,
+        _context: grpc.ServicerContext,
+    ) -> dagster_api_pb2.PollExternalRunsReply:
+        try:
+            args = deserialize_value(
+                request.serialized_poll_external_runs_args, PollExternalRunsArgs
+            )
+            result = poll_external_runs(
+                self._get_repo_for_origin(args.repository_origin),
+                check.not_none(args.instance_ref, "PollExternalRuns requires an instance_ref"),
+                args.items,
+                args.timeout,
+            )
+        except Exception:
+            _maybe_log_exception(self._logger, "PollExternalRuns")
+            result = PollExternalRunsResult(
+                results=[], error=serializable_error_info_from_exc_info(sys.exc_info())
+            )
+        return dagster_api_pb2.PollExternalRunsReply(
+            serialized_poll_external_runs_result=serialize_value(result)
         )
 
     def ShutdownServer(  # ty: ignore[invalid-method-override]

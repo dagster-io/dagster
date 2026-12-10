@@ -56,7 +56,7 @@ def inner_plan_execution_iterator(
             # It would be good to implement a reference tracking algorithm here to
             # garbage collect results that are no longer needed by any steps
             # https://github.com/dagster-io/dagster/issues/811
-            while not active_execution.is_complete:
+            while not active_execution.is_complete():
                 step = active_execution.get_next_step()
 
                 yield from active_execution.concurrency_event_iterator(job_context)

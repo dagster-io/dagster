@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from dagster_rest_resources.schemas.enums import DgApiRunStatus
+from dagster_rest_resources.schemas.enums import DgApiBulkActionStatus, DgApiRunStatus
 from dagster_rest_resources.schemas.util import DgApiTruncatedList
 
 
@@ -55,3 +55,43 @@ class DgApiRunReexecuteResult(BaseModel):
 class DgApiBackfillReexecuteResult(BaseModel):
     backfill_id: str
     launched_run_ids: list[str] = []
+
+
+class DgApiBackfillIdResult(BaseModel):
+    backfill_id: str
+
+
+class DgApiAssetBackfillStatus(BaseModel):
+    """Progress of one asset in an asset backfill. An unpartitioned asset counts as one partition."""
+
+    asset_key: str
+    num_partitions_targeted: int
+    num_partitions_in_progress: int
+    num_partitions_materialized: int
+    num_partitions_failed: int
+
+
+class DgApiBackfillRunStatusCount(BaseModel):
+    run_status: DgApiRunStatus
+    count: int
+
+
+class DgApiBackfill(BaseModel):
+    """A backfill's status and progress.
+
+    Asset backfills report progress per asset in `asset_statuses`; job backfills report
+    partitions per run status in `run_status_counts`.
+    """
+
+    id: str
+    status: DgApiBulkActionStatus
+    is_asset_backfill: bool
+    job_name: str | None = None
+    creation_time: float
+    end_timestamp: float | None = None
+    num_partitions: int | None = None
+    # Asset backfills always report 0, so only job backfills set this.
+    num_cancelable: int | None = None
+    error: str | None = None
+    asset_statuses: list[DgApiAssetBackfillStatus] = []
+    run_status_counts: list[DgApiBackfillRunStatusCount] = []

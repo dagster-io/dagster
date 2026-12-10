@@ -1,6 +1,6 @@
 import warnings
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
@@ -10,7 +10,12 @@ import dagster._check as check
 from dagster._config.field import Field
 from dagster._config.field_utils import Selector
 from dagster._core.errors import DagsterRunNotFoundError
-from dagster._core.storage.tags import MAX_RETRIES_TAG, RETRY_ON_ASSET_OR_OP_FAILURE_TAG
+from dagster._core.storage.tags import (
+    ASSET_RESUME_RETRY_TAG,
+    MAX_RETRIES_TAG,
+    RESUME_RETRY_TAG,
+    RETRY_ON_ASSET_OR_OP_FAILURE_TAG,
+)
 from dagster._utils.tags import get_boolean_tag_value
 
 if TYPE_CHECKING:
@@ -150,3 +155,31 @@ def auto_reexecution_should_retry_run(
             if len(list(run_group_iter)) <= max_retries:
                 return True
     return False
+
+
+# How far up a chain of re-executions from failure to look.
+_MAX_REEXECUTION_DEPTH = 64
+
+
+def runs_continued_from_failure(
+    instance: "DagsterInstance", run: "DagsterRun"
+) -> Iterator["DagsterRun"]:
+    """``run``, then each parent it re-executes from failure, nearest first.
+
+    Stops after a run that is not a re-execution from failure, since any other re-execution starts
+    over, and at a missing parent, a cycle, or ``_MAX_REEXECUTION_DEPTH`` runs.
+    """
+    current: DagsterRun | None = run
+    seen: set[str] = set()
+    while current is not None and current.run_id not in seen and len(seen) < _MAX_REEXECUTION_DEPTH:
+        seen.add(current.run_id)
+        yield current
+        if not is_reexecution_from_failure(current) or current.parent_run_id is None:
+            return
+        current = instance.get_run_by_id(current.parent_run_id)
+
+
+def is_reexecution_from_failure(run: "DagsterRun") -> bool:
+    return (
+        run.tags.get(RESUME_RETRY_TAG) == "true" or run.tags.get(ASSET_RESUME_RETRY_TAG) == "true"
+    )

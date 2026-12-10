@@ -86,7 +86,9 @@ class DbtCliResource(ConfigurableResource):
         target (Optional[str]): The target from your dbt `profiles.yml` to use for execution. See
             https://docs.getdbt.com/docs/core/connect-data-platform/connection-profiles for more
             information.
-        dbt_executable (str): The path to the dbt executable. By default, this is `dbt`.
+        dbt_executable (str): The path to the dbt executable. Defaults to the ``dbt_executable``
+            of the ``DbtProject`` passed as ``project_dir``, if any, then to `dbtf` if available,
+            otherwise `dbt`.
         state_path (Optional[str]): The path, relative to the project directory, to a directory of
             dbt artifacts to be used with `--state` / `--defer-state`.
 
@@ -187,7 +189,10 @@ class DbtCliResource(ConfigurableResource):
     )
     dbt_executable: str = Field(
         default=DBT_EXECUTABLE,
-        description="The path to the dbt executable. Defaults to `dbtf` if available, otherwise `dbt`.",
+        description=(
+            "The path to the dbt executable. Defaults to the `dbt_executable` of the `DbtProject`"
+            " passed as `project_dir`, if any, then to `dbtf` if available, otherwise `dbt`."
+        ),
     )
     state_path: str | None = Field(
         default=None,
@@ -206,13 +211,16 @@ class DbtCliResource(ConfigurableResource):
         profiles_dir: str | Path | None = None,
         profile: str | None = None,
         target: str | None = None,
-        dbt_executable: str | Path = DBT_EXECUTABLE,
+        dbt_executable: str | Path | None = None,
         state_path: str | Path | None = None,
         **kwargs,  # allow custom subclasses to add fields
     ):
         if isinstance(project_dir, DbtProject):
             if not state_path and project_dir.state_path:
                 state_path = project_dir.state_path
+
+            if dbt_executable is None and project_dir.dbt_executable is not None:
+                dbt_executable = project_dir.dbt_executable
 
             if not profiles_dir and project_dir.profiles_dir:
                 profiles_dir = project_dir.profiles_dir
@@ -239,7 +247,7 @@ class DbtCliResource(ConfigurableResource):
             profiles_dir=profiles_dir,
             profile=profile,
             target=target,
-            dbt_executable=dbt_executable,
+            dbt_executable=DBT_EXECUTABLE if dbt_executable is None else dbt_executable,
             state_path=state_path,
             **kwargs,
         )
@@ -312,8 +320,11 @@ class DbtCliResource(ConfigurableResource):
         resolved_dbt_executable = shutil.which(dbt_executable)
         if not resolved_dbt_executable:
             raise ValueError(
-                f"The dbt executable '{dbt_executable}' does not exist. Please specify a valid"
-                " path to a dbt executable."
+                f"The dbt executable '{dbt_executable}' was not found on PATH. dagster-dbt does"
+                " not install dbt itself: install dbt Fusion, or install dbt-core with"
+                " `pip install 'dagster-dbt[dbt-core]'` along with an adapter package such as"
+                " `dbt-snowflake`. If dbt is installed elsewhere, set `dbt_executable` to its"
+                " path."
             )
 
         return dbt_executable
@@ -387,7 +398,11 @@ class DbtCliResource(ConfigurableResource):
         set_from_args(Namespace(profiles_dir=profiles_dir), None)
         flags = get_flags()
 
-        profile = load_profile(self.project_dir, cli_vars, self.profile, self.target)
+        # dbt reads DBT_PROFILE/DBT_TARGET only in its CLI layer, which load_profile bypasses.
+        # Fall back to them so this adapter matches the profile/target of the dbt subprocess.
+        profile_override = self.profile or os.getenv("DBT_PROFILE")
+        target_override = self.target or os.getenv("DBT_TARGET")
+        profile = load_profile(self.project_dir, cli_vars, profile_override, target_override)
         project = load_project(self.project_dir, False, profile, cli_vars)
         config = RuntimeConfig.from_parts(project, profile, flags)
 
@@ -652,6 +667,11 @@ class DbtCliResource(ConfigurableResource):
             if updated_params.dbt_project
             else self.project_dir
         )
+        # Anchor the target path to the real project so artifacts and logs land there even when
+        # dbt runs from a temporary project copy, which is deleted as soon as the process exits.
+        if not target_path.is_absolute():
+            target_path = project_dir.joinpath(target_path)
+        temp_project_dir = updated_params.temp_project_dir
         env = {
             # Allow IO streaming when running in Windows.
             # Also, allow it to be overriden by the current environment.
@@ -682,7 +702,7 @@ class DbtCliResource(ConfigurableResource):
             **({"DBT_PROFILES_DIR": self.profiles_dir} if self.profiles_dir else {}),
             # The DBT_PROJECT_DIR environment variable is set to the path containing the dbt project
             # See https://docs.getdbt.com/reference/dbt_project.yml for more information.
-            "DBT_PROJECT_DIR": str(project_dir),
+            "DBT_PROJECT_DIR": str(temp_project_dir or project_dir),
         }
 
         # set dbt indirect selection if needed to execute specific dbt tests due to asset check
@@ -706,9 +726,6 @@ class DbtCliResource(ConfigurableResource):
             *profile_args,
             *selection_args,
         ]
-
-        if not target_path.is_absolute():
-            target_path = project_dir.joinpath(target_path)
 
         # run dbt --version to get the dbt core version
         adapter: BaseAdapter | None = None
@@ -735,6 +752,7 @@ class DbtCliResource(ConfigurableResource):
                 adapter=adapter,
                 cli_version=self._cli_version,
                 dbt_project=updated_params.dbt_project,
+                temp_project_dir=temp_project_dir,
             )
 
     def setup_for_execution(self, context: InitResourceContext) -> None:

@@ -10,12 +10,14 @@ from dagster import DagsterEventType
 from dagster._cli import api
 from dagster._cli.api import ExecuteRunArgs, ExecuteStepArgs, verify_step
 from dagster._core.execution.plan.state import KnownExecutionState
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryState
-from dagster._core.execution.stats import RunStepKeyStatsSnapshot
+from dagster._core.execution.stats import SUSPENDED_MARKER, RunStepKeyStatsSnapshot, RunStepMarker
 from dagster._core.remote_representation.handle import JobHandle
 from dagster._core.storage.dagster_run import DagsterRunStatus
 from dagster._core.test_utils import create_run_for_test, ensure_dagster_tests_import, environ
 from dagster._core.utils import make_new_run_id
+from dagster._grpc.types import ResumeRunArgs
 
 ensure_dagster_tests_import()
 from dagster_tests.api_tests.utils import get_bar_repo_handle, get_foo_job_handle
@@ -621,6 +623,41 @@ def test_execute_step_verify_step():
             assert not verify_step(instance, run, retries, step_keys_to_execute=["do_something"])
 
 
+@pytest.mark.parametrize("retries_so_far", [0, 1])
+@pytest.mark.parametrize(
+    "suspended_marker, expected",
+    [
+        (RunStepMarker(key=SUSPENDED_MARKER, start_time=1.0), True),
+        # STEP_RESUMED was already written, so the step worker started once before
+        (RunStepMarker(key=SUSPENDED_MARKER, start_time=1.0, end_time=2.0), False),
+        (None, False),
+    ],
+)
+def test_verify_step_for_a_resumed_step(retries_so_far, suspended_marker, expected):
+    with dg.instance_for_test() as instance:
+        run = create_run_for_test(instance, job_name="foo")
+        retries = RetryState({"do_something": retries_so_far})
+        with mock.patch("dagster._cli.api.get_step_stats_by_key") as step_stats_by_key:
+            step_stats_by_key.return_value = {
+                "do_something": RunStepKeyStatsSnapshot(
+                    run_id=run.run_id,
+                    step_key="do_something",
+                    attempts=retries_so_far + 1,
+                    markers=[suspended_marker] if suspended_marker else [],
+                )
+            }
+            assert (
+                verify_step(
+                    instance,
+                    run,
+                    retries,
+                    step_keys_to_execute=["do_something"],
+                    retries_before_suspending={"do_something": retries_so_far},
+                )
+                is expected
+            )
+
+
 @mock.patch("dagster._cli.api.verify_step")
 def test_execute_step_verify_step_framework_error(mock_verify_step):
     with dg.instance_for_test(
@@ -993,3 +1030,39 @@ def test_execute_step_with_both_inputs_fails():
             assert "Must provide one of input_json or compressed_input_json" in str(
                 result.exception
             )
+
+
+@pytest.mark.parametrize(
+    "resume_mode, expected",
+    [
+        pytest.param(ResumeMode.SUSPENSION, ResumeMode.SUSPENSION, id="suspended"),
+        pytest.param(ResumeMode.FAILURE, ResumeMode.FAILURE, id="crashed"),
+        pytest.param(None, ResumeMode.FAILURE, id="caller_sends_no_mode"),
+    ],
+)
+def test_resume_run_forwards_the_resume_mode(resume_mode, expected):
+    """The resume command hands the worker whichever kind of resume the launcher asked for."""
+    with dg.instance_for_test() as instance:
+        with get_foo_job_handle(instance) as job_handle:
+            run = create_run_for_test(
+                instance,
+                job_name="foo",
+                job_code_origin=job_handle.get_python_origin(),
+                status=DagsterRunStatus.STARTED,
+            )
+            args = ResumeRunArgs(
+                job_origin=job_handle.get_python_origin(),
+                run_id=run.run_id,
+                instance_ref=instance.get_ref(),
+                resume_mode=resume_mode,
+            )
+            input_json = dg.serialize_value(args)
+            # A crash-recovery payload is unchanged from before runs could suspend.
+            assert ("resume_mode" in input_json) == (resume_mode is not None)
+
+            with mock.patch("dagster._cli.api.core_execute_run", return_value=iter([])) as fake:
+                result = CliRunner().invoke(api.resume_run_command, [input_json])
+
+            assert result.exit_code == 0, result.output
+            kwargs = fake.call_args.kwargs
+            assert kwargs["resume_mode"] == expected

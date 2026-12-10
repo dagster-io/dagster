@@ -9,6 +9,7 @@ from automation.dagster_dev.monorepo_sync.git_helpers import (
     extract_label_values,
     get_changed_files,
     get_commit_info,
+    get_tree_entries,
     git_log_hashes,
 )
 
@@ -79,8 +80,11 @@ def audit_inbound_completeness(
     candidates = git_log_hashes(public_repo, since_commit=oldest_synced)
     originated_from_internal = commits_with_label(public_repo, config.originated_label)
 
+    known_unsynced = set(config.known_unsynced)
     missing_hashes = [
-        h for h in candidates if h not in synced and h not in originated_from_internal
+        h
+        for h in candidates
+        if h not in synced and h not in originated_from_internal and h not in known_unsynced
     ]
 
     missing = [_make_commit_info(public_repo, h) for h in missing_hashes]
@@ -121,7 +125,12 @@ def audit_outbound_completeness(
     )
     originated_from_public = commits_with_label(internal_repo, config.originated_label)
 
-    missing_hashes = [h for h in candidates if h not in synced and h not in originated_from_public]
+    known_unsynced = set(config.known_unsynced)
+    missing_hashes = [
+        h
+        for h in candidates
+        if h not in synced and h not in originated_from_public and h not in known_unsynced
+    ]
 
     missing = [_make_commit_info(internal_repo, h) for h in missing_hashes]
 
@@ -170,7 +179,14 @@ def audit_inbound_correctness(
         )
 
         extra_in_internal = internal_normalized - public_files
-        extra_in_public = public_files - internal_normalized
+        extra_in_public = _drop_already_in_dest(
+            public_files - internal_normalized,
+            public_repo=public_repo,
+            public_hash=public_hash,
+            internal_repo=internal_repo,
+            internal_hash=internal_hash,
+            config=config,
+        )
 
         if extra_in_internal or extra_in_public:
             mismatch = CorrectnessMismatch(
@@ -223,7 +239,14 @@ def audit_outbound_correctness(
             internal_files, config.internal_path_prefix, config.file_renames
         )
 
-        extra_in_internal = internal_normalized - public_files
+        extra_in_internal = _drop_already_in_dest(
+            internal_normalized - public_files,
+            public_repo=public_repo,
+            public_hash=public_hash,
+            internal_repo=internal_repo,
+            internal_hash=internal_hash,
+            config=config,
+        )
         extra_in_public = public_files - internal_normalized
 
         if extra_in_internal or extra_in_public:
@@ -305,6 +328,11 @@ def format_completeness_failure(result: CompletenessResult) -> str:
     lines.extend(f"  {format_commit_info_short(c)}" for c in result.missing[:10])
     if len(result.missing) > 10:
         lines.append(f"  ... and {len(result.missing)} total")
+    lines.append(
+        "If a missing commit's changes have been brought over by hand, add its source hash"
+        " to the known_unsynced list in"
+        " dagster-oss/python_modules/automation/automation/dagster_dev/monorepo_sync/config.py."
+    )
     return "\n".join(lines)
 
 
@@ -362,6 +390,35 @@ def normalize_internal_files(
             relative = reverse_renames[relative]
         result.add(relative)
     return result
+
+
+def _drop_already_in_dest(
+    source_extras: set[str],
+    *,
+    public_repo: Path,
+    public_hash: str,
+    internal_repo: Path,
+    internal_hash: str,
+    config: SyncConfig,
+) -> set[str]:
+    """Drop source-side extras the destination already has with the same mode and content.
+
+    - Source side only: a revert leaves the destination matching stale source content.
+    - Renamed files and failed lookups are kept.
+    """
+    renamed = set(config.file_renames) | set(config.file_renames.values())
+    candidates = sorted(f for f in source_extras if f not in renamed)
+    public_entries = get_tree_entries(public_repo, public_hash, candidates)
+    internal_entries = get_tree_entries(
+        internal_repo, internal_hash, [config.internal_path_prefix + f for f in candidates]
+    )
+    already_in_dest = {
+        f
+        for f in candidates
+        if f in public_entries
+        and public_entries[f] == internal_entries.get(config.internal_path_prefix + f)
+    }
+    return source_extras - already_in_dest
 
 
 def denormalize_file_path(normalized_path: str, direction: str, config: SyncConfig) -> str:

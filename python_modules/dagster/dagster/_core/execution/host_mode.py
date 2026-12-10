@@ -20,6 +20,7 @@ from dagster._core.execution.context.logger import InitLoggerContext
 from dagster._core.execution.context.system import PlanData, PlanOrchestrationContext
 from dagster._core.execution.context_creation_job import PlanOrchestrationContextManager
 from dagster._core.execution.plan.plan import ExecutionPlan
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.executor.base import Executor
 from dagster._core.executor.init import InitExecutorContext
 from dagster._core.instance import DagsterInstance
@@ -71,10 +72,11 @@ def host_mode_execution_context_event_generator(
     run_config: Mapping[str, object],
     pipeline_run: DagsterRun,
     instance: DagsterInstance,
+    *,
     raise_on_error: bool,
     executor_defs: Sequence[ExecutorDefinition],
     output_capture: None,
-    resume_from_failure: bool = False,
+    resume_mode: ResumeMode | None = None,
 ) -> Iterator[PlanOrchestrationContext | DagsterEvent]:
     from dagster._core.log_manager import DagsterLogManager
 
@@ -122,7 +124,7 @@ def host_mode_execution_context_event_generator(
             log_manager=log_manager,
             executor=executor,
             output_capture=None,
-            resume_from_failure=resume_from_failure,
+            resume_mode=resume_mode,
         )
 
         yield execution_context

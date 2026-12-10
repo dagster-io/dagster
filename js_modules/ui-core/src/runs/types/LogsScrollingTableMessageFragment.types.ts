@@ -21,6 +21,8 @@ export type DagsterEventType =
   | 'ASSET_WIPED'
   | 'CODE_LOCATION_UPDATED'
   | 'ENGINE_EVENT'
+  | 'EXTERNAL_RUN_LAUNCHED'
+  | 'EXTERNAL_RUN_RESULT_FETCHED'
   | 'FRESHNESS_STATE_CHANGE'
   | 'FRESHNESS_STATE_EVALUATION'
   | 'HANDLED_OUTPUT'
@@ -46,17 +48,21 @@ export type DagsterEventType =
   | 'RUN_DEQUEUED'
   | 'RUN_ENQUEUED'
   | 'RUN_FAILURE'
+  | 'RUN_RESUMED'
   | 'RUN_START'
   | 'RUN_STARTING'
   | 'RUN_SUCCESS'
+  | 'RUN_SUSPENDED'
   | 'STEP_EXPECTATION_RESULT'
   | 'STEP_FAILURE'
   | 'STEP_INPUT'
   | 'STEP_OUTPUT'
   | 'STEP_RESTARTED'
+  | 'STEP_RESUMED'
   | 'STEP_SKIPPED'
   | 'STEP_START'
   | 'STEP_SUCCESS'
+  | 'STEP_SUSPENDED'
   | 'STEP_UP_FOR_RETRY'
   | 'STEP_WORKER_STARTED'
   | 'STEP_WORKER_STARTING';
@@ -1130,6 +1136,17 @@ export type LogsScrollingTableMessageFragment_ExecutionStepRestartEvent = {
   stepKey: string | null;
 };
 
+export type LogsScrollingTableMessageFragment_ExecutionStepResumedEvent = {
+  __typename: 'ExecutionStepResumedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
+};
+
 export type LogsScrollingTableMessageFragment_ExecutionStepSkippedEvent = {
   __typename: 'ExecutionStepSkippedEvent';
   message: string;
@@ -1157,6 +1174,17 @@ export type LogsScrollingTableMessageFragment_ExecutionStepSuccessEvent = {
   stepKey: string | null;
 };
 
+export type LogsScrollingTableMessageFragment_ExecutionStepSuspendedEvent = {
+  __typename: 'ExecutionStepSuspendedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
+};
+
 export type LogsScrollingTableMessageFragment_ExecutionStepUpForRetryEvent = {
   __typename: 'ExecutionStepUpForRetryEvent';
   message: string;
@@ -1174,6 +1202,174 @@ export type LogsScrollingTableMessageFragment_ExecutionStepUpForRetryEvent = {
       error: {__typename: 'PythonError'; message: string; stack: Array<string>};
     }>;
   } | null;
+};
+
+export type LogsScrollingTableMessageFragment_ExternalRunLaunchedEvent = {
+  __typename: 'ExternalRunLaunchedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+  label: string | null;
+  description: string | null;
+  metadataEntries: Array<
+    | {
+        __typename: 'AssetMetadataEntry';
+        label: string;
+        description: string | null;
+        assetKey: {__typename: 'AssetKey'; path: Array<string>};
+      }
+    | {
+        __typename: 'BoolMetadataEntry';
+        boolValue: boolean | null;
+        label: string;
+        description: string | null;
+      }
+    | {
+        __typename: 'CodeReferencesMetadataEntry';
+        label: string;
+        description: string | null;
+        codeReferences: Array<
+          | {
+              __typename: 'LocalFileCodeReference';
+              filePath: string;
+              lineNumber: number | null;
+              label: string | null;
+            }
+          | {__typename: 'UrlCodeReference'; url: string; label: string | null}
+        >;
+      }
+    | {
+        __typename: 'FloatMetadataEntry';
+        floatValue: number | null;
+        label: string;
+        description: string | null;
+      }
+    | {
+        __typename: 'IntMetadataEntry';
+        intValue: number | null;
+        intRepr: string;
+        label: string;
+        description: string | null;
+      }
+    | {
+        __typename: 'JobMetadataEntry';
+        jobName: string;
+        repositoryName: string | null;
+        locationName: string;
+        label: string;
+        description: string | null;
+      }
+    | {
+        __typename: 'JsonMetadataEntry';
+        jsonString: string;
+        label: string;
+        description: string | null;
+      }
+    | {
+        __typename: 'MarkdownMetadataEntry';
+        mdStr: string;
+        label: string;
+        description: string | null;
+      }
+    | {__typename: 'NotebookMetadataEntry'; path: string; label: string; description: string | null}
+    | {__typename: 'NullMetadataEntry'; label: string; description: string | null}
+    | {__typename: 'PathMetadataEntry'; path: string; label: string; description: string | null}
+    | {
+        __typename: 'PipelineRunMetadataEntry';
+        runId: string;
+        label: string;
+        description: string | null;
+      }
+    | {__typename: 'PoolMetadataEntry'; pool: string; label: string; description: string | null}
+    | {
+        __typename: 'PythonArtifactMetadataEntry';
+        module: string;
+        name: string;
+        label: string;
+        description: string | null;
+      }
+    | {
+        __typename: 'TableColumnLineageMetadataEntry';
+        label: string;
+        description: string | null;
+        lineage: Array<{
+          __typename: 'TableColumnLineageEntry';
+          columnName: string;
+          columnDeps: Array<{
+            __typename: 'TableColumnDep';
+            columnName: string;
+            assetKey: {__typename: 'AssetKey'; path: Array<string>};
+          }>;
+        }>;
+      }
+    | {
+        __typename: 'TableMetadataEntry';
+        label: string;
+        description: string | null;
+        table: {
+          __typename: 'Table';
+          records: Array<string>;
+          schema: {
+            __typename: 'TableSchema';
+            columns: Array<{
+              __typename: 'TableColumn';
+              name: string;
+              description: string | null;
+              type: string;
+              tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
+              constraints: {
+                __typename: 'TableColumnConstraints';
+                nullable: boolean;
+                unique: boolean;
+                other: Array<string>;
+              };
+            }>;
+            constraints: {__typename: 'TableConstraints'; other: Array<string>} | null;
+          };
+        };
+      }
+    | {
+        __typename: 'TableSchemaMetadataEntry';
+        label: string;
+        description: string | null;
+        schema: {
+          __typename: 'TableSchema';
+          columns: Array<{
+            __typename: 'TableColumn';
+            name: string;
+            description: string | null;
+            type: string;
+            tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
+            constraints: {
+              __typename: 'TableColumnConstraints';
+              nullable: boolean;
+              unique: boolean;
+              other: Array<string>;
+            };
+          }>;
+          constraints: {__typename: 'TableConstraints'; other: Array<string>} | null;
+        };
+      }
+    | {__typename: 'TextMetadataEntry'; text: string; label: string; description: string | null}
+    | {
+        __typename: 'TimestampMetadataEntry';
+        timestamp: number;
+        label: string;
+        description: string | null;
+      }
+    | {__typename: 'UrlMetadataEntry'; url: string; label: string; description: string | null}
+  >;
+};
+
+export type LogsScrollingTableMessageFragment_ExternalRunResultFetchedEvent = {
+  __typename: 'ExternalRunResultFetchedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
 };
 
 export type LogsScrollingTableMessageFragment_FailedToMaterializeEvent = {
@@ -2933,6 +3129,15 @@ export type LogsScrollingTableMessageFragment_RunFailureEvent = {
   } | null;
 };
 
+export type LogsScrollingTableMessageFragment_RunResumedEvent = {
+  __typename: 'RunResumedEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+};
+
 export type LogsScrollingTableMessageFragment_RunStartEvent = {
   __typename: 'RunStartEvent';
   message: string;
@@ -2953,6 +3158,15 @@ export type LogsScrollingTableMessageFragment_RunStartingEvent = {
 
 export type LogsScrollingTableMessageFragment_RunSuccessEvent = {
   __typename: 'RunSuccessEvent';
+  message: string;
+  eventType: Types.DagsterEventType | null;
+  timestamp: string;
+  level: Types.LogLevel;
+  stepKey: string | null;
+};
+
+export type LogsScrollingTableMessageFragment_RunSuspendedEvent = {
+  __typename: 'RunSuspendedEvent';
   message: string;
   eventType: Types.DagsterEventType | null;
   timestamp: string;
@@ -3462,10 +3676,14 @@ export type LogsScrollingTableMessageFragment =
   | LogsScrollingTableMessageFragment_ExecutionStepInputEvent
   | LogsScrollingTableMessageFragment_ExecutionStepOutputEvent
   | LogsScrollingTableMessageFragment_ExecutionStepRestartEvent
+  | LogsScrollingTableMessageFragment_ExecutionStepResumedEvent
   | LogsScrollingTableMessageFragment_ExecutionStepSkippedEvent
   | LogsScrollingTableMessageFragment_ExecutionStepStartEvent
   | LogsScrollingTableMessageFragment_ExecutionStepSuccessEvent
+  | LogsScrollingTableMessageFragment_ExecutionStepSuspendedEvent
   | LogsScrollingTableMessageFragment_ExecutionStepUpForRetryEvent
+  | LogsScrollingTableMessageFragment_ExternalRunLaunchedEvent
+  | LogsScrollingTableMessageFragment_ExternalRunResultFetchedEvent
   | LogsScrollingTableMessageFragment_FailedToMaterializeEvent
   | LogsScrollingTableMessageFragment_HandledOutputEvent
   | LogsScrollingTableMessageFragment_HealthChangedEvent
@@ -3486,9 +3704,11 @@ export type LogsScrollingTableMessageFragment =
   | LogsScrollingTableMessageFragment_RunDequeuedEvent
   | LogsScrollingTableMessageFragment_RunEnqueuedEvent
   | LogsScrollingTableMessageFragment_RunFailureEvent
+  | LogsScrollingTableMessageFragment_RunResumedEvent
   | LogsScrollingTableMessageFragment_RunStartEvent
   | LogsScrollingTableMessageFragment_RunStartingEvent
   | LogsScrollingTableMessageFragment_RunSuccessEvent
+  | LogsScrollingTableMessageFragment_RunSuspendedEvent
   | LogsScrollingTableMessageFragment_StepExpectationResultEvent
   | LogsScrollingTableMessageFragment_StepWorkerStartedEvent
   | LogsScrollingTableMessageFragment_StepWorkerStartingEvent;

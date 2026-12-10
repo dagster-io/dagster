@@ -1,6 +1,6 @@
 import logging
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, cast
 
@@ -12,7 +12,7 @@ from dagster._core.errors import (
     DagsterInvariantViolationError,
     DagsterUnknownStepStateError,
 )
-from dagster._core.events import DagsterEvent
+from dagster._core.events import DagsterEvent, DagsterEventType
 from dagster._core.execution.context.system import (
     IPlanContext,
     PlanExecutionContext,
@@ -49,8 +49,38 @@ CONCURRENCY_CLAIM_MESSAGE_INTERVAL = 300
 logger = logging.getLogger(__name__)
 
 
+# Events a step's attempt writes only after it has started.
+_EVENTS_OF_A_STARTED_ATTEMPT = {
+    DagsterEventType.STEP_START,
+    DagsterEventType.STEP_RESTARTED,
+    DagsterEventType.STEP_RESUMED,
+    DagsterEventType.STEP_SUCCESS,
+    DagsterEventType.STEP_FAILURE,
+    DagsterEventType.STEP_SUSPENDED,
+    DagsterEventType.STEP_UP_FOR_RETRY,
+}
+
+
 class ActiveExecution:
-    """State machine used to track progress through execution of an ExecutionPlan."""
+    """State machine used to track progress through execution of an ExecutionPlan.
+
+    The executor interacts with the ActiveExecution instance by asking for steps
+    (``get_steps_to_execute``), running them, and reporting events (``handle_event``). Each step
+    moves through these states:
+
+    1. ``_pending``: waiting to start or waiting for its upstream steps to finish.
+    2. A queue: ready to execute, skip, or abandon.
+    3. ``_in_flight``: handed to the executor and running.
+    4. A terminal set: ``_success``, ``_failed``, ``_skipped``, ``_abandoned``, or ``_suspended``.
+
+    Execution is complete when no step is pending, queued, or in flight, except for steps
+    waiting on a suspended step.
+
+    ``_suspended`` is for a step that ended with ``STEP_SUSPENDED`` instead of ``STEP_SUCCESS``.
+    Its downstream steps stay in ``_pending``, so the executor finishes with the run suspended.
+    When the run is resumed, a new worker runs the step again (it begins with ``STEP_RESUMED``).
+    See ``rebuild_from_events`` for how a resumed worker rebuilds this state from the event log.
+    """
 
     def __init__(
         self,
@@ -95,8 +125,8 @@ class ActiveExecution:
         # to _gathering while in flight
         self._gathering_dynamic_outputs: dict[str, Mapping[str, list[str] | None]] = {}
         # then on resolution move to _completed
-        self._completed_dynamic_outputs: dict[str, Mapping[str, Sequence[str] | None]] = (
-            dict(self._plan.known_state.dynamic_mappings) if self._plan.known_state else {}
+        self._completed_dynamic_outputs: dict[str, Mapping[str, Sequence[str] | None]] = dict(
+            self._plan.known_state.dynamic_mappings
         )
         self._new_dynamic_mappings: bool = False
 
@@ -123,6 +153,13 @@ class ActiveExecution:
         # see verify_complete
         self._unknown_state: set[str] = set()
 
+        # terminal bucket alongside _success etc: the step's attempt ended with STEP_SUSPENDED.
+        # Steps downstream of an entry here stay pending until a later worker resumes it.
+        self._suspended: set[str] = set()
+
+        # A suspended run's resume plan leaves out the steps that finished before it suspended.
+        self._resuming_suspended_run = bool(self._plan.known_state.retries_before_suspending)
+
         self._interrupted: bool = False
 
         # Start the show by loading _executable with the set of _pending steps that have no deps
@@ -144,13 +181,13 @@ class ActiveExecution:
         if exc_type or exc_value or traceback:
             return
 
-        if not self.is_complete:
+        if not self.is_complete():
             # generate the state string before exiting the concurrency context
             state_str = self._pending_state_str()
         else:
             state_str = ""
 
-        if not self.is_complete:
+        if not self.is_complete():
             if self._interrupted:
                 raise DagsterExecutionInterruptedError(
                     f"Execution was interrupted before completing the execution plan. {state_str}"
@@ -176,7 +213,7 @@ class ActiveExecution:
                 )
 
     def _pending_state_str(self) -> str:
-        assert not self.is_complete
+        assert not self.is_complete()
         pending_action = (
             self._executable + self._pending_abandon + self._pending_retry + self._pending_skip
         )
@@ -200,8 +237,33 @@ class ActiveExecution:
             ),
         )
 
+    def _steps_waiting_on_suspended_steps(self) -> set[str]:
+        """Pending steps that cannot run in this worker because a step they depend on, directly
+        or through other pending steps, is in ``_suspended``.
+        """
+        waiting: set[str] = set()
+        changed = bool(self._suspended)
+        # Repeat until no new step is added: a pending step is waiting when any dependency is a
+        # suspended step or a step already found to be waiting.
+        while changed:
+            changed = False
+            for step_key, deps in self._pending.items():
+                if step_key not in waiting and deps & (self._suspended | waiting):
+                    waiting.add(step_key)
+                    changed = True
+        return waiting
+
+    def _finished_without_output(self, handle: StepOutputHandle) -> bool:
+        """Whether the step that produces ``handle`` finished without producing it."""
+        if handle.step_key in self._success or handle.step_key in self._skipped:
+            return handle not in self._step_outputs
+        # A step left out of a resume plan finished before the run suspended. In a re-execution,
+        # it may have produced the output in a parent run.
+        if self._resuming_suspended_run and handle.step_key not in self._plan.executable_map:
+            return not self._has_produced_output(handle)
+        return False
+
     def _should_skip_step(self, step_key: str) -> bool:
-        successful_or_skipped_steps = self._success | self._skipped
         step = self.get_step_by_key(step_key)
         for step_input in step.step_inputs:
             # Blocking asset checks gate downstream on check failure (a yielded
@@ -219,14 +281,10 @@ class ActiveExecution:
                     gating_dep_handles.append(source_handle)
 
             missing_gating_handles = [
-                h
-                for h in gating_dep_handles
-                if h.step_key in successful_or_skipped_steps and h not in self._step_outputs
+                h for h in gating_dep_handles if self._finished_without_output(h)
             ]
             missing_check_handles = [
-                h
-                for h in check_dep_handles
-                if h.step_key in successful_or_skipped_steps and h not in self._step_outputs
+                h for h in check_dep_handles if self._finished_without_output(h)
             ]
 
             for source_handle in missing_check_handles:
@@ -372,7 +430,9 @@ class ActiveExecution:
             time.sleep(sleep_amt)
 
     def get_next_step(self) -> ExecutionStep | None:
-        check.invariant(not self.is_complete, "Can not call get_next_step when is_complete is True")
+        check.invariant(
+            not self.is_complete(), "Can not call get_next_step when is_complete is True"
+        )
 
         steps = self.get_steps_to_execute(limit=1)
 
@@ -532,6 +592,10 @@ class ActiveExecution:
         self._mark_complete(step_key)
         self._resolve_any_dynamic_outputs(step_key)
 
+    def mark_suspended(self, step_key: str) -> None:
+        self._suspended.add(step_key)
+        self._mark_complete(step_key)
+
     def mark_skipped(self, step_key: str) -> None:
         self._skipped.add(step_key)
         self._mark_complete(step_key)
@@ -598,6 +662,10 @@ class ActiveExecution:
             self.mark_success(step_key)
             if self._instance_concurrency_context:
                 self._instance_concurrency_context.free_step(step_key)
+        elif dagster_event.is_step_suspended:
+            self.mark_suspended(step_key)
+            if self._instance_concurrency_context:
+                self._instance_concurrency_context.free_step(step_key)
         elif dagster_event.is_step_skipped:
             # Skip events are generated by this class. They should not be sent via handle_event
             raise DagsterInvariantViolationError(
@@ -614,6 +682,12 @@ class ActiveExecution:
             )
             if self._instance_concurrency_context:
                 self._instance_concurrency_context.free_step(step_key)
+        elif dagster_event.is_step_resumed:
+            # Within one worker a suspended step is never handed out again, so this only fires while
+            # replaying a log in which a later worker picked the step up.
+            if step_key in self._suspended:
+                self._suspended.discard(step_key)
+                self._in_flight.add(step_key)
         elif dagster_event.is_successful_output:
             event_specific_data = cast("StepOutputData", dagster_event.event_specific_data)
             self.mark_step_produced_output(event_specific_data.step_output_handle)
@@ -644,11 +718,19 @@ class ActiveExecution:
     def mark_step_produced_output(self, step_output_handle: StepOutputHandle) -> None:
         self._step_outputs.add(step_output_handle)
 
-    @property
     def is_complete(self) -> bool:
-        return (
+        """True when nothing more can run in this process: every step is resolved, or the only
+        steps left are waiting on a suspended step.
+        """
+        return self._no_steps_in_progress and (
             len(self._pending) == 0
-            and len(self._in_flight) == 0
+            or self._pending.keys() <= self._steps_waiting_on_suspended_steps()
+        )
+
+    @property
+    def _no_steps_in_progress(self) -> bool:
+        return (
+            len(self._in_flight) == 0
             and len(self._executable) == 0
             and len(self._pending_skip) == 0
             and len(self._pending_retry) == 0
@@ -675,6 +757,8 @@ class ActiveExecution:
             ready_outputs=self._step_outputs,
             step_output_versions=self._plan.known_state.step_output_versions,
             parent_state=self._plan.known_state.parent_state,
+            retries_before_suspending=self._plan.known_state.retries_before_suspending,
+            outputs_before_suspending=self._plan.known_state.outputs_before_suspending,
         )
 
     def _prep_for_dynamic_outputs(self, step: ExecutionStep):
@@ -704,9 +788,12 @@ class ActiveExecution:
             self._new_dynamic_mappings = True
 
     def rebuild_from_events(
-        self, dagster_events: Sequence[DagsterEvent]
-    ) -> Sequence[ExecutionStep]:
+        self, dagster_events: Iterable[DagsterEvent]
+    ) -> Generator[DagsterEvent, None, Sequence[ExecutionStep]]:
         """Replay events to rebuild the execution state and continue after a failure.
+
+        Yields each event as it is replayed, so the caller can stream a run's whole log through
+        without holding it in memory.
 
         Returns a list of steps that are possibly in flight. Current status of the event log implies
         that the previous run worker might have crashed before launching these steps, or it may have
@@ -715,8 +802,28 @@ class ActiveExecution:
         self.get_steps_to_execute()
 
         for event in dagster_events:
-            self.handle_event(event)
+            yield event
+            if (
+                event.step_key in self._waiting_to_retry
+                and event.event_type in _EVENTS_OF_A_STARTED_ATTEMPT
+            ):
+                # The log shows the retry started, so its wait is over. A wait the log ends in
+                # starts again in full.
+                self._waiting_to_retry[event.step_key] = 0
+                self.get_steps_to_execute()
+            if event.is_step_suspended:
+                # A replayed suspension keeps the step's concurrency slot: the step runs again in
+                # this worker, or is still running in the worker that resumed it.
+                self.mark_suspended(check.not_none(event.step_key))
+            else:
+                self.handle_event(event)
             self.get_steps_to_execute()
+
+        # A suspended step runs again on resume: whoever resumed the run decided the step can
+        # continue, so its next attempt starts from the top as a resumed attempt.
+        for step_key in list(self._suspended):
+            self._pending[step_key] = self._plan.get_executable_step_deps()[step_key]
+            self._suspended.discard(step_key)
 
         return [self.get_step_by_key(step_key) for step_key in self._in_flight]
 

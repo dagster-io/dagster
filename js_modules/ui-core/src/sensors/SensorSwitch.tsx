@@ -14,17 +14,19 @@ import * as React from 'react';
 import {useMemo} from 'react';
 
 import {SET_CURSOR_MUTATION} from './EditCursorDialog';
+import {SENSOR_CURSOR_QUERY} from './SensorCursorQuery';
 import {
   START_SENSOR_MUTATION,
   STOP_SENSOR_MUTATION,
   displaySensorMutationErrors,
 } from './SensorMutations';
 import {SENSOR_STATE_QUERY} from './SensorStateQuery';
-import {useMutation, useQuery} from '../apollo-client';
+import {useApolloClient, useMutation, useQuery} from '../apollo-client';
 import {
   SetSensorCursorMutation,
   SetSensorCursorMutationVariables,
 } from './types/EditCursorDialog.types';
+import {SensorCursorQuery, SensorCursorQueryVariables} from './types/SensorCursorQuery.types';
 import {
   StartSensorMutation,
   StartSensorMutationVariables,
@@ -33,13 +35,16 @@ import {
 } from './types/SensorMutations.types';
 import {SensorStateQuery, SensorStateQueryVariables} from './types/SensorStateQuery.types';
 import {SensorSwitchFragment} from './types/SensorSwitchFragment.types';
-import {usePermissionsForLocation} from '../app/Permissions';
+import {showCustomAlert} from '../app/CustomAlertProvider';
+import {DEFAULT_DISABLED_REASON, usePermissionsForLocation} from '../app/Permissions';
+import {showMutationErrorToast} from '../app/showMutationErrorToast';
 import {InstigationStatus, SensorType} from '../graphql/types';
 import {TimeFromNow} from '../ui/TimeFromNow';
 import {repoAddressToSelector} from '../workspace/repoAddressToSelector';
 import {RepoAddress} from '../workspace/types';
 
 const WARN_RUN_STATUS_SENSOR_LAG_SECONDS = 24 * 60 * 60; // 24 hours
+const CURSOR_READ_FAILED = 'Could not start sensor because its cursor could not be read.';
 
 interface Props {
   repoAddress: RepoAddress;
@@ -47,7 +52,12 @@ interface Props {
   size?: 'small' | 'large';
 }
 
-export const SensorSwitch = (props: Props) => {
+// Keyed so that a pending cursor check or open warning never carries over to another sensor.
+export const SensorSwitch = (props: Props) => (
+  <SensorSwitchInner key={props.sensor.id} {...props} />
+);
+
+const SensorSwitchInner = (props: Props) => {
   const {repoAddress, sensor, size = 'large'} = props;
   const repoAddressSelector = useMemo(() => repoAddressToSelector(repoAddress), [repoAddress]);
 
@@ -71,6 +81,8 @@ export const SensorSwitch = (props: Props) => {
     SENSOR_STATE_QUERY,
     {variables},
   );
+
+  const client = useApolloClient();
 
   const [startSensor, {loading: toggleOnInFlight}] = useMutation<
     StartSensorMutation,
@@ -96,36 +108,107 @@ export const SensorSwitch = (props: Props) => {
   >(SET_CURSOR_MUTATION);
 
   const clearCursor = async () => {
-    await setSensorCursor({
+    const {data} = await setSensorCursor({
       variables: {
         sensorSelector: {
-          ...repoAddressToSelector(repoAddress),
+          ...repoAddressSelector,
           sensorName: name,
         },
         cursor: undefined,
       },
     });
+    return !showMutationErrorToast(
+      data?.setSensorCursor,
+      'Sensor',
+      'Could not clear the sensor cursor.',
+    );
   };
-  const cursor =
-    (sensor.sensorState.typeSpecificData &&
-      sensor.sensorState.typeSpecificData.__typename === 'SensorData' &&
-      sensor.sensorState.typeSpecificData.lastCursor) ||
-    null;
 
+  const [isCheckingCursor, setIsCheckingCursor] = React.useState(false);
+  const [lastProcessedTimestamp, setLastProcessedTimestamp] = React.useState<number | null>(null);
   const [showRunStatusSensorWarningDialog, setShowRunStatusWarningDialog] = React.useState(false);
+
+  const isMountedRef = React.useRef(false);
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const start = () => {
+    startSensor({
+      variables: {
+        sensorSelector: {
+          ...repoAddressSelector,
+          sensorName: name,
+        },
+      },
+    });
+  };
+
+  const fetchSensorState = async () => {
+    try {
+      const {data} = await client.query<SensorCursorQuery, SensorCursorQueryVariables>({
+        query: SENSOR_CURSOR_QUERY,
+        variables,
+        // Caching this would overwrite the fuller typeSpecificData the sensor page queries.
+        fetchPolicy: 'no-cache',
+      });
+      return {state: data.instigationStateOrError};
+    } catch (error) {
+      return {error};
+    }
+  };
+
+  // Run status sensors resume from their cursor, so warn before starting one that is far behind.
+  // If the cursor can't be read, leave the sensor stopped rather than skip the warning.
+  const startUnlessLagging = async () => {
+    setIsCheckingCursor(true);
+    const result = await fetchSensorState();
+    // An unmounted switch can't show the warning, so it doesn't start the sensor either.
+    if (!isMountedRef.current) {
+      return;
+    }
+    setIsCheckingCursor(false);
+
+    if ('error' in result) {
+      showCustomAlert({
+        title: CURSOR_READ_FAILED,
+        body: result.error instanceof Error ? result.error.message : String(result.error),
+      });
+      return;
+    }
+
+    const {state} = result;
+    if (
+      state.__typename !== 'InstigationStateNotFoundError' &&
+      showMutationErrorToast(state, 'InstigationState', CURSOR_READ_FAILED)
+    ) {
+      return;
+    }
+
+    const cursor =
+      state.__typename === 'InstigationState' && state.typeSpecificData?.__typename === 'SensorData'
+        ? state.typeSpecificData.lastCursor
+        : null;
+    const timestamp = parseRunStatusSensorCursor(cursor);
+    if (timestamp && isRunStatusSensorLagging(timestamp)) {
+      setLastProcessedTimestamp(timestamp);
+      setShowRunStatusWarningDialog(true);
+      return;
+    }
+
+    start();
+  };
 
   const onChangeSwitch = () => {
     if (status === InstigationStatus.RUNNING) {
       stopSensor({variables: {id}});
+    } else if (sensor.sensorType === SensorType.RUN_STATUS) {
+      startUnlessLagging();
     } else {
-      startSensor({
-        variables: {
-          sensorSelector: {
-            ...repoAddressToSelector(repoAddress),
-            sensorName: name,
-          },
-        },
-      });
+      start();
     }
   };
 
@@ -159,77 +242,63 @@ export const SensorSwitch = (props: Props) => {
   }
 
   const running = status === InstigationStatus.RUNNING;
-  const lastProcessedTimestamp = parseRunStatusSensorCursor(cursor);
+  const inFlight = toggleOnInFlight || toggleOffInFlight || isCheckingCursor;
+  const dialogActionInFlight = toggleOnInFlight || cursorMutationInFlight;
 
-  if (
-    !running &&
-    sensor.sensorState.hasStartPermission &&
-    sensor.sensorType === SensorType.RUN_STATUS &&
-    lastProcessedTimestamp &&
-    isRunStatusSensorLagging(lastProcessedTimestamp)
-  ) {
-    // We are turning back on a sensor that has a persisted cursor for a position far back in time.
-    // We should warn the user that this is what is happening.
-    return (
-      <>
-        <Checkbox
-          format="switch"
-          disabled={toggleOnInFlight || toggleOffInFlight}
-          checked={running || toggleOnInFlight}
-          onChange={() => !running && setShowRunStatusWarningDialog(true)}
-          size={size}
-        />
-        <Dialog
-          isOpen={showRunStatusSensorWarningDialog}
-          title="Run status sensor"
-          canOutsideClickClose
-          canEscapeKeyClose
-          onClose={() => {
-            setShowRunStatusWarningDialog(false);
-          }}
-          style={{width: '700px'}}
-        >
-          <DialogBody>
-            <Box margin={{bottom: 16}}>
-              This run status sensor will resume processing runs from{' '}
-              <TimeFromNow unixTimestamp={lastProcessedTimestamp / 1000} />.
-            </Box>
-            To resume processing runs starting from now instead, clear the cursor before starting
-            the sensor.
-          </DialogBody>
-          <DialogFooter topBorder>
-            <Button
-              onClick={() => {
-                setShowRunStatusWarningDialog(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={toggleOnInFlight}
-              onClick={() => {
-                onChangeSwitch();
-                setShowRunStatusWarningDialog(false);
-              }}
-            >
-              Start sensor without clearing
-            </Button>
+  const warningDialog =
+    lastProcessedTimestamp !== null ? (
+      <Dialog
+        isOpen={showRunStatusSensorWarningDialog}
+        title="Run status sensor"
+        canOutsideClickClose
+        canEscapeKeyClose
+        onClose={() => {
+          setShowRunStatusWarningDialog(false);
+        }}
+        style={{width: '700px'}}
+      >
+        <DialogBody>
+          <Box margin={{bottom: 16}}>
+            This run status sensor will resume processing runs from{' '}
+            <TimeFromNow unixTimestamp={lastProcessedTimestamp / 1000} />.
+          </Box>
+          To resume processing runs starting from now instead, clear the cursor before starting the
+          sensor.
+        </DialogBody>
+        <DialogFooter topBorder>
+          <Button
+            onClick={() => {
+              setShowRunStatusWarningDialog(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={dialogActionInFlight}
+            onClick={() => {
+              start();
+              setShowRunStatusWarningDialog(false);
+            }}
+          >
+            Start sensor without clearing
+          </Button>
+          <Tooltip content={DEFAULT_DISABLED_REASON} canShow={!sensor.hasCursorUpdatePermissions}>
             <Button
               intent="primary"
-              disabled={cursorMutationInFlight || toggleOnInFlight}
+              disabled={!sensor.hasCursorUpdatePermissions || dialogActionInFlight}
               onClick={async () => {
-                await clearCursor();
-                onChangeSwitch();
+                if (await clearCursor()) {
+                  start();
+                }
                 setShowRunStatusWarningDialog(false);
               }}
             >
               Clear cursor and start sensor
             </Button>
-          </DialogFooter>
-        </Dialog>
-      </>
-    );
-  }
+          </Tooltip>
+        </DialogFooter>
+      </Dialog>
+    ) : null;
 
   if (
     sensor.sensorState &&
@@ -237,32 +306,38 @@ export const SensorSwitch = (props: Props) => {
     sensor.sensorState.hasStopPermission
   ) {
     return (
-      <Checkbox
-        format="switch"
-        disabled={toggleOnInFlight || toggleOffInFlight}
-        checked={running || toggleOnInFlight}
-        onChange={onChangeSwitch}
-        size={size}
-      />
+      <>
+        <Checkbox
+          format="switch"
+          disabled={inFlight}
+          checked={running || toggleOnInFlight || isCheckingCursor}
+          onChange={onChangeSwitch}
+          size={size}
+        />
+        {warningDialog}
+      </>
     );
   }
 
   const lacksPermission =
     (running && !sensor.sensorState?.hasStopPermission) ||
     (!running && !sensor.sensorState?.hasStartPermission);
-  const disabled = toggleOffInFlight || toggleOnInFlight || lacksPermission;
+  const disabled = inFlight || lacksPermission;
   const disabledReason = running ? cannotStopReason : cannotStartReason;
 
   return (
-    <Tooltip content={disabledReason} display="flex" canShow={lacksPermission}>
-      <Checkbox
-        format="switch"
-        disabled={disabled}
-        checked={running || toggleOnInFlight}
-        onChange={onChangeSwitch}
-        size={size}
-      />
-    </Tooltip>
+    <>
+      <Tooltip content={disabledReason} display="flex" canShow={lacksPermission}>
+        <Checkbox
+          format="switch"
+          disabled={disabled}
+          checked={running || toggleOnInFlight || isCheckingCursor}
+          onChange={onChangeSwitch}
+          size={size}
+        />
+      </Tooltip>
+      {warningDialog}
+    </>
   );
 };
 

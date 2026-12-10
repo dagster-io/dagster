@@ -1,5 +1,6 @@
+import re
 from abc import ABC, abstractmethod
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, Generic, NamedTuple, TypeVar, cast
 
@@ -35,28 +36,86 @@ class TableSlice(NamedTuple):
 
 
 def escape_sql_string_literal(value: str) -> str:
-    """Escape a string for safe inclusion in a SQL single-quoted literal.
-
-    Replaces single quotes with doubled single quotes — the standard SQL
-    escaping mechanism across all major databases. Used to prevent SQL
-    injection when partition key values are interpolated into WHERE clauses.
-    """
+    """Escape a literal in dialects that double quotes and treat backslashes literally."""
     return value.replace("'", "''")
 
 
-def static_where_clause(table_partition: TablePartitionDimension) -> str:
-    """Build a SQL WHERE clause fragment for static (non-time-window) partitions.
+_BACKSLASH_LITERAL_ESCAPES = {
+    **{code: f"\\u{code:04x}" for code in range(32)},
+    ord("\\"): r"\\",
+    ord("'"): r"\'",
+}
 
-    Escapes partition key values to prevent SQL injection.
+
+def escape_backslash_sql_string_literal(value: str) -> str:
+    """Escape the contents of a single-quoted BigQuery or Snowflake literal."""
+    return value.translate(_BACKSLASH_LITERAL_ESCAPES)
+
+
+# A double-quoted identifier, with "" as the only way to write a quote inside it.
+DOUBLE_QUOTED_SQL_IDENTIFIER_PATTERN = r'"(?:[^"]|"")+"'
+
+
+def plain_or_double_quoted_identifier_pattern(plain_pattern: str) -> str:
+    """Match an identifier written as ``plain_pattern`` or quoted in double quotes."""
+    return rf"{plain_pattern}|{DOUBLE_QUOTED_SQL_IDENTIFIER_PATTERN}"
+
+
+def dotted_sql_identifier_regex(part_pattern: str) -> re.Pattern[str]:
+    """Match one or more ``part_pattern`` parts joined by '.', with no spaces around the dots."""
+    return re.compile(rf"(?:{part_pattern})(?:\.(?:{part_pattern}))*")
+
+
+def check_sql_identifier(
+    value: object, *, field: str, pattern: re.Pattern[str], accepted: str | None = None
+) -> None:
+    """Raise unless ``value`` is safe to write into SQL as a bare identifier.
+
+    Names can come from run config. They are validated rather than quoted, because quoting
+    would change how warehouses fold the case of names that work today. ``accepted``, when
+    given, describes the forms ``pattern`` allows, in place of the pattern in the error.
     """
+    if not isinstance(value, str):
+        raise DagsterInvariantViolationError(f"Invalid {field} {value!r}: it must be a string")
+    if pattern.fullmatch(value):
+        return
+    if accepted is None:
+        raise DagsterInvariantViolationError(
+            f"Invalid {field} {value!r}: it is written into SQL unquoted, so it must match"
+            f" {pattern.pattern}"
+        )
+    raise DagsterInvariantViolationError(f"Invalid {field} {value!r}: a {field} must be {accepted}")
+
+
+def check_sql_columns(columns: object, *, pattern: re.Pattern[str], accepted: str) -> None:
+    """Raise unless ``columns`` is None or a list of names safe to write into a SELECT list.
+
+    Columns come from untyped ``columns`` definition metadata and are written as given.
+    """
+    if columns is None:
+        return
+    # An exact tuple, because metadata values such as JsonMetadataValue are tuple subclasses
+    # that do not allow iteration.
+    if not (isinstance(columns, list) or type(columns) is tuple):
+        raise DagsterInvariantViolationError(
+            f"Invalid columns {columns!r}: columns must be a list of column names"
+        )
+    for column in columns:
+        check_sql_identifier(column, field="column", pattern=pattern, accepted=accepted)
+
+
+def static_where_clause(
+    table_partition: TablePartitionDimension,
+    *,
+    escape_literal: Callable[[str], str] = escape_sql_string_literal,
+) -> str:
+    """Build a partition filter using the warehouse's string literal escaping rules."""
     check.invariant(
         not isinstance(table_partition.partitions, TimeWindow),
         "static_where_clause should not be called with TimeWindow partitions",
     )
     partition_keys = cast("Sequence[str]", table_partition.partitions)
-    partitions = ", ".join(
-        f"'{escape_sql_string_literal(partition)}'" for partition in partition_keys
-    )
+    partitions = ", ".join(f"'{escape_literal(partition)}'" for partition in partition_keys)
     return f"""{table_partition.partition_expr} in ({partitions})"""
 
 

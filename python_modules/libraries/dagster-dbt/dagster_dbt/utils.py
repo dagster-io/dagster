@@ -1,6 +1,8 @@
+import tempfile
 from argparse import Namespace
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, AbstractSet, Any, Optional, cast  # noqa: UP035
 
 import dagster_shared.check as check
@@ -10,12 +12,26 @@ from dagster._utils.names import clean_name_lower
 from packaging import version
 
 from dagster_dbt.compat import DBT_PYTHON_VERSION
+from dagster_dbt.errors import DagsterDbtCoreNotInstalledError
 
 if TYPE_CHECKING:
     from dagster_dbt.core.resource import DbtProject
 
 # dbt resource types that may be considered assets
 ASSET_RESOURCE_TYPES = ["model", "seed", "snapshot"]
+
+# Manifest collections holding nodes that participate in the selection graph. Mirrors the
+# collections dbt itself walks in `Manifest.build_parent_and_child_maps`; keep in sync with it.
+_GRAPH_MEMBER_COLLECTIONS = (
+    "nodes",
+    "sources",
+    "exposures",
+    "functions",
+    "metrics",
+    "semantic_models",
+    "saved_queries",
+    "unit_tests",
+)
 
 clean_name = clean_name_lower
 
@@ -36,20 +52,40 @@ def select_unique_ids(
     manifest_json: Mapping[str, Any],
 ) -> AbstractSet[str]:
     """Given dbt selection paramters, return the unique ids of all resources that match that selection."""
+    # Must precede every path-specific branch and early return, or a path can skip it.
+    select_specified = select and select != "fqn:*"
+    check.param_invariant(
+        not ((select_specified or exclude) and selector),
+        "selector",
+        "Cannot provide both a selector and a select/exclude param.",
+    )
     manifest_version = version.parse(manifest_json.get("metadata", {}).get("dbt_version", "0.0.0"))
     # dbt-core available, fastest to use the library directly
     if DBT_PYTHON_VERSION is not None:
         return _select_unique_ids_from_manifest(select, exclude, selector, manifest_json, project)
+    # The default selection is every node in the manifest and needs no selection engine. Read it
+    # from the manifest rather than asking dbt Fusion, whose graph omits nodes with neither
+    # parents nor children — those would otherwise vanish from the asset graph with no error.
+    if _is_select_all(select, exclude, selector):
+        return set(manifest_json["nodes"])
     # dbt Fusion available, efficient(ish) to invoke the CLI for selection
     if manifest_version.major >= 2 and project is not None:
         return _select_unique_ids_from_cli(select, exclude, selector, project)
-    else:
-        # in theory, as long as dbt-core is a dependency of dagster-dbt, this can't happen, but adding
-        # this for now to be safe
-        check.failed(
-            "dbt-core is not installed and no `project` was passed to `select_unique_ids`. "
-            "This can happen if you are using the dbt Cloud integration without the dbt-core package installed."
-        )
+    raise DagsterDbtCoreNotInstalledError(
+        f"Cannot evaluate the dbt selection (select={select!r}, exclude={exclude!r},"
+        f" selector={selector!r}): dagster-dbt does not install dbt-core, and there is no"
+        " `project` to evaluate the selection with the dbt CLI instead."
+        "\n\nInstall dbt-core with `pip install 'dagster-dbt[dbt-core]'` — any dbt adapter package,"
+        " such as `dbt-snowflake`, also pulls it in — or pass a `DbtProject`."
+        "\n\nIf the `dbt` package (dbt Fusion) is installed here, install dbt-core into a"
+        " different environment instead: the two share the `dbt` import namespace and"
+        " overwrite each other's files."
+    )
+
+
+def _is_select_all(select: str, exclude: str, selector: str) -> bool:
+    """Whether the selection is the default one, i.e. every node in the manifest."""
+    return select in ("", "fqn:*") and not exclude and not selector
 
 
 def _select_unique_ids_from_cli(
@@ -74,15 +110,22 @@ def _select_unique_ids_from_cli(
         cmd.append("--selector")
         cmd.append(selector)
 
-    raw_events = DbtCliResource(project_dir=project).cli(cmd)._stream_stdout()  # noqa
     unique_ids = set()
-    for event in raw_events:
-        if isinstance(event, dict):
-            try:
-                msg = orjson.loads(event.get("info", {}).get("msg", "{}"))
-            except orjson.JSONDecodeError:
-                continue
-            unique_ids.add(msg.get("unique_id"))
+    # This runs on every definitions load. Without a target path, each `dbt list` would leave a
+    # new <project>/target/<invocation-id>/ directory (manifest, logs) that nothing removes.
+    with tempfile.TemporaryDirectory() as target_dir:
+        invocation = DbtCliResource(project_dir=project).cli(cmd, target_path=Path(target_dir))
+        for event in invocation._stream_stdout():  # noqa
+            if isinstance(event, dict):
+                try:
+                    msg = orjson.loads(event.get("info", {}).get("msg", "{}"))
+                except orjson.JSONDecodeError:
+                    continue
+                unique_ids.add(msg.get("unique_id"))
+
+        # A failed `dbt list` (e.g. a project that no longer parses) streams no unique ids, which
+        # would otherwise load as an empty selection with no error.
+        invocation._raise_on_error()  # noqa
 
     return unique_ids - {None}
 
@@ -103,13 +146,6 @@ def _select_unique_ids_from_manifest(
     from dbt.graph.selector_spec import IndirectSelection, SelectionSpec
     from networkx import DiGraph
 
-    select_specified = select and select != "fqn:*"
-    check.param_invariant(
-        not ((select_specified or exclude) and selector),
-        "selector",
-        "Cannot provide both a selector and a select/exclude param.",
-    )
-
     # NOTE: this was faster than calling `Manifest.from_dict`, so we are keeping this.
     class _DictShim(dict):
         """Shim to enable hydrating a dictionary into a dot-accessible object. We need this because
@@ -120,8 +156,25 @@ def _select_unique_ids_from_manifest(
 
         def __getattr__(self, item):
             ret = super().get(item)
+            if ret is None and item == "config":
+                # dbt-core's own parsed manifest nodes always have a `config`
+                # dataclass that defaults to `NodeConfig(enabled=True)`, even
+                # when the raw manifest.json entry omits `config` entirely --
+                # which it legitimately does for on-run-start/on-run-end hook
+                # ("operation") nodes. Without this default,
+                # `dbt.graph.selector.NodeSelector._is_graph_member`'s
+                # `node.config.enabled` raises `AttributeError` the moment any
+                # select/exclude selector is resolved against a manifest that
+                # contains a hook node.
+                return _DictShim({"enabled": True})
             # allow recursive access e.g. foo.bar.baz
             return _DictShim(ret) if isinstance(ret, dict) else ret
+
+        @property
+        def depends_on_nodes(self):
+            # dbt exposes this as a property derived from `depends_on.nodes`; it is not a key in
+            # manifest.json, and dbt reads it for `cautious` and `buildable` indirect selection.
+            return list((self.get("depends_on") or {}).get("nodes") or [])
 
     unit_tests = {}
     if DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION >= version.parse("1.8.0"):
@@ -203,7 +256,18 @@ def _select_unique_ids_from_manifest(
 
     child_map = manifest_json["child_map"]
 
-    graph = graph_selector.Graph(DiGraph(incoming_graph_data=child_map))
+    digraph = DiGraph(incoming_graph_data=child_map)
+    # dbt-fusion omits nodes with neither parents nor children from `child_map`, and a node
+    # absent from the graph can never be selected. Add every graph member back so isolated
+    # nodes stay selectable; a no-op for dbt-core, which keys `child_map` by every node.
+    # See https://github.com/dagster-io/dagster/issues/33801.
+    digraph.add_nodes_from(
+        unique_id
+        for collection in _GRAPH_MEMBER_COLLECTIONS
+        for unique_id in manifest_json.get(collection, {})
+    )
+
+    graph = graph_selector.Graph(digraph)
 
     # create a parsed selection from the select string
     _set_flag_attrs(
@@ -213,15 +277,16 @@ def _select_unique_ids_from_manifest(
         }
     )
 
+    parsed_selectors: dict[str, Any] | None = None
     if selector:
         # must parse all selectors to handle dependencies, then grab the specific selector
         # that was specified
-        result = graph_cli.parse_from_selectors_definition(
+        parsed_selectors = graph_cli.parse_from_selectors_definition(
             source=SelectorFile.from_dict({"selectors": manifest.selectors.values()})
         )
-        if selector not in result:
+        if selector not in parsed_selectors:
             raise ValueError(f"Selector `{selector}` not found in manifest.")
-        parsed_spec: SelectionSpec = cast("SelectionSpec", result[selector]["definition"])
+        parsed_spec: SelectionSpec = cast("SelectionSpec", parsed_selectors[selector]["definition"])
     else:
         parsed_spec: SelectionSpec = graph_cli.parse_union([select], True)
 
@@ -230,7 +295,16 @@ def _select_unique_ids_from_manifest(
         parsed_spec = graph_cli.SelectionDifference(components=[parsed_spec, parsed_exclude_spec])
 
     # execute this selection against the graph
-    node_selector = graph_selector.NodeSelector(graph, manifest)
+    if DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION >= version.parse("1.12.0"):
+        # dbt-core 1.12 resolves selector references during node selection. The ignore is
+        # needed because type checking runs against an older dbt-core without this parameter.
+        node_selector = graph_selector.NodeSelector(
+            graph,
+            manifest,
+            selectors=parsed_selectors,  # ty: ignore[unknown-argument]
+        )
+    else:
+        node_selector = graph_selector.NodeSelector(graph, manifest)
     with _dbt_selector_project_root(project):
         selected, _ = node_selector.select_nodes(parsed_spec)
     return selected

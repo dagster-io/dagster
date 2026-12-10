@@ -1,7 +1,7 @@
 import {RefreshableCountdown, useCountdown} from '@dagster-io/ui-components';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-import {NetworkStatus, ObservableQuery, QueryResult} from '../apollo-client';
+import {ApolloError, NetworkStatus, ObservableQuery, QueryResult} from '../apollo-client';
 import {useDocumentVisibility} from '../hooks/useDocumentVisibility';
 import {isSearchVisible, useSearchVisibility} from '../search/useSearchVisibility';
 
@@ -23,6 +23,20 @@ export type RefreshState<T = void> =
       loading: boolean;
     }
   | QueryRefreshState;
+
+/** Logs a refresh's error unless the Apollo error link already reported it. */
+export const handleRefreshError = (error: unknown) => {
+  if (
+    error instanceof ApolloError &&
+    (error.graphQLErrors.length > 0 || error.networkError !== null) &&
+    error.protocolErrors.length === 0 &&
+    error.clientErrors.length === 0
+  ) {
+    // Request errors are already reported by the Apollo error link.
+    return;
+  }
+  console.error('Unexpected error refreshing data', error);
+};
 
 /**
  * The default pollInterval feature of Apollo's useQuery is fine, but we want to add two features:
@@ -107,17 +121,17 @@ export function useRefreshAtInterval<T = any>({
   const refreshFn = useCallback(async () => {
     setLoading(true);
     const start = Date.now();
-    const result = await refresh();
-
-    // Prevent flickering and ensure we catch both react state changes around
-    // non-async `refresh` functions by making sure we waited at least 1s.
-    const delay = 1000 - (Date.now() - start);
-    if (delay > 0) {
-      await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      return await refresh();
+    } finally {
+      // Prevent flickering and ensure we catch both react state changes around
+      // non-async `refresh` functions by making sure we waited at least 1s.
+      const delay = 1000 - (Date.now() - start);
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      setLoading(false);
     }
-
-    setLoading(false);
-    return result;
   }, [refresh]);
 
   useEffect(() => {
@@ -138,7 +152,7 @@ export function useRefreshAtInterval<T = any>({
         documentVisiblityDidInterrupt.current ||
         (leading && !didMakeLeadingQuery.current))
     ) {
-      refreshFn();
+      refreshFn().catch(handleRefreshError);
       documentVisiblityDidInterrupt.current = false;
       searchVisibilityDidInterrupt.current = false;
       didMakeLeadingQuery.current = true;
@@ -182,7 +196,7 @@ export function useRefreshAtInterval<T = any>({
         searchVisibilityDidInterrupt.current = true;
         return;
       }
-      refreshFn();
+      refreshFn().catch(handleRefreshError);
     }, adjustedIntervalMs);
 
     return () => {
@@ -205,6 +219,12 @@ export function useRefreshAtInterval<T = any>({
     }),
     [loading, nextFireMs, nextFireDelay, refreshFn],
   );
+}
+
+// For data that refreshes only when the user asks: the countdown shows just the refresh button.
+export function useManualRefresh<T = any>(refresh: () => T | Promise<T>): RefreshState<T> {
+  const refreshState = useRefreshAtInterval({refresh, intervalMs: 0, enabled: false});
+  return useMemo(() => ({...refreshState, nextFireMs: null}), [refreshState]);
 }
 
 /**
@@ -243,18 +263,20 @@ export const QueryRefreshCountdown = ({
 }) => {
   const status = (
     'networkStatus' in refreshState
-      ? refreshState.networkStatus === NetworkStatus.ready
+      ? refreshState.networkStatus === NetworkStatus.ready ||
+        refreshState.networkStatus === NetworkStatus.error
       : !refreshState.loading
   )
     ? 'counting'
     : 'idle';
   const timeRemaining = useCountdown({duration: refreshState.nextFireDelay, status});
+  const isManual = refreshState.nextFireMs === null;
 
   return (
     <RefreshableCountdown
-      refreshing={status === 'idle' || timeRemaining === 0}
-      seconds={Math.floor(timeRemaining / 1000)}
-      onRefresh={() => refreshState.refetch()}
+      refreshing={status === 'idle' || (!isManual && timeRemaining === 0)}
+      seconds={isManual ? undefined : Math.floor(timeRemaining / 1000)}
+      onRefresh={() => refreshState.refetch().catch(handleRefreshError)}
       dataDescription={dataDescription}
     />
   );

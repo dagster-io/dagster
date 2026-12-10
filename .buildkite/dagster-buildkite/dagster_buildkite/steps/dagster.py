@@ -3,7 +3,6 @@ import os
 from buildkite_shared.context import BuildkiteContext
 from buildkite_shared.packages import get_general_python_step_skip_reason
 from buildkite_shared.step_builders.command_step_builder import (
-    BuildkiteQueue,
     CommandStepBuilder,
     CommandStepConfiguration,
     ResourceRequests,
@@ -140,7 +139,6 @@ def build_repo_wide_ty_steps(ctx: BuildkiteContext) -> list[CommandStepConfigura
             f"just -f {oss_path('justfile')} ty",
         )
         .skip(get_general_python_step_skip_reason(ctx, other_paths=["ty"]))
-        .on_queue(BuildkiteQueue.KUBERNETES_EKS)
         .resources(ResourceRequests(cpu="2000m", memory="8Gi", ephemeral_storage="15Gi"))
         .build(),
     ]
@@ -188,7 +186,7 @@ def build_graphql_python_client_backcompat_steps(
 def _get_sql_schema_check_skip_reason(
     ctx: BuildkiteContext, sql_schema_dependencies: list[str]
 ) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     elif not ctx.is_feature_branch:
         return None
@@ -200,7 +198,7 @@ def _get_sql_schema_check_skip_reason(
 def _get_graphql_python_client_backcompat_skip_reason(
     ctx: BuildkiteContext, gql_schema_dependencies: list[str]
 ) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     elif not ctx.is_feature_branch:
         return None
@@ -210,7 +208,7 @@ def _get_graphql_python_client_backcompat_skip_reason(
 
 
 def _get_prettier_step_skip_reason(ctx: BuildkiteContext) -> str | None:
-    if ctx.config.no_skip:
+    if ctx.config.runs_all_tests:
         return None
     elif not ctx.is_feature_branch:
         return None

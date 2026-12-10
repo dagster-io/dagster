@@ -24,6 +24,7 @@ from dagster._grpc.types import (
     CancelExecutionRequest,
     CancelExecutionResult,
     ExecuteExternalJobArgs,
+    PollExternalRunsArgs,
     SensorExecutionArgs,
     ShutdownServerResult,
     StartRunResult,
@@ -360,6 +361,12 @@ class DagsterProxyApiServicer(DagsterApiServicer):
             request,
             context,
             sensor_execution_args.timeout or DEFAULT_SENSOR_GRPC_TIMEOUT,
+        )
+
+    def PollExternalRuns(self, request, context):
+        args = deserialize_value(request.serialized_poll_external_runs_args, PollExternalRunsArgs)
+        return self._query(
+            "PollExternalRuns", request, context, max(DEFAULT_GRPC_TIMEOUT, args.grpc_timeout)
         )
 
     def ShutdownServer(self, request, context):

@@ -219,9 +219,18 @@ def execute_core_compute(
         # checks are required if we're in requires_typed_event_stream mode
         if step_context.requires_typed_event_stream or output.properties.asset_check_key
     }
-    omitted_outputs = expected_op_output_names.intersection(
-        step_context.selected_output_names
-    ).difference(emitted_result_names)
+    # A suspending step's missing outputs come from a later attempt, and an output an earlier
+    # attempt produced before suspending is not expected from this one.
+    not_expected_output_names = {
+        output.name
+        for output in step.step_outputs
+        if not step_context.is_output_expected_from_this_attempt(output.name)
+    }
+    omitted_outputs = (
+        expected_op_output_names.intersection(step_context.selected_output_names)
+        .difference(emitted_result_names)
+        .difference(not_expected_output_names)
+    )
     if omitted_outputs:
         message = (
             f"{step_context.op_def.node_type_str} '{step.node_handle}' did not yield or return "

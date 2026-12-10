@@ -11,9 +11,6 @@ export const ASSET_DAEMON_TICK_FRAGMENT = gql`
     error {
       ...PythonErrorFragment
     }
-    requestedAssetKeys {
-      path
-    }
     requestedAssetMaterializationCount
     requestedJobRunCount
     autoMaterializeAssetEvaluationId

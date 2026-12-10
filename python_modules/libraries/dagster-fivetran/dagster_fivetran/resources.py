@@ -1,9 +1,12 @@
 import json
 import logging
+import math
 import os
 import time
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from functools import cached_property, partial
 from pathlib import Path
 from typing import Any
@@ -12,6 +15,7 @@ from urllib.parse import urljoin
 import requests
 from dagster import (
     AssetExecutionContext,
+    AssetKey,
     AssetMaterialization,
     Config,
     Definitions,
@@ -49,16 +53,15 @@ from dagster_fivetran.translator import (
     DagsterFivetranTranslator,
     FivetranConnector,
     FivetranConnectorScheduleType,
-    FivetranConnectorTableProps,
     FivetranDestination,
     FivetranMetadataSet,
     FivetranSchemaConfig,
     FivetranWorkspaceData,
+    build_fivetran_connector_table_props,
 )
 from dagster_fivetran.types import FivetranOutput
 from dagster_fivetran.utils import (
     DAGSTER_FIVETRAN_TRANSLATOR_METADATA_KEY,
-    get_fivetran_connector_table_name,
     get_fivetran_connector_url,
     get_fivetran_logs_url,
     get_translator_from_fivetran_assets,
@@ -80,6 +83,36 @@ FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES = int(
     os.getenv("DAGSTER_FIVETRAN_QUOTA_RESCHEDULE_MAX_RETRIES", "3")
 )
 
+DISABLE_SCHEDULE_ON_TRIGGER_DESCRIPTION = (
+    "Whether to set a connector's Fivetran schedule to manual each time this resource triggers "
+    "a sync. True removes the connector's Fivetran schedule and, with it, Fivetran's automatic "
+    "retry of failed syncs. False lets Fivetran keep its schedule and retries while Dagster can "
+    "still trigger extra syncs. Defaults to True; the default will change to False in a future "
+    "release."
+)
+
+
+# The fields default to None rather than this value so that an explicit setting equal to it isn't
+# dropped as a default when Dagster rebuilds the resource for a run.
+_DISABLE_SCHEDULE_ON_TRIGGER_DEFAULT = True
+
+
+def _resolve_disable_schedule_on_trigger(value: bool | None) -> bool:
+    return _DISABLE_SCHEDULE_ON_TRIGGER_DEFAULT if value is None else value
+
+
+def _warn_if_disable_schedule_on_trigger_unset(value: bool | None) -> None:
+    if value is not None:
+        return
+    warnings.warn(
+        "`disable_schedule_on_trigger` is unset, so it defaults to True, which removes the "
+        "connector's Fivetran schedule and Fivetran's automatic retry of failed syncs. The "
+        "default will change to False in a future release. Set `disable_schedule_on_trigger` "
+        "explicitly to silence this warning.",
+        FutureWarning,
+        stacklevel=3,
+    )
+
 
 @deprecated(breaking_version="0.30", additional_warn_text="Use `FivetranWorkspace` instead.")
 class FivetranResource(ConfigurableResource):
@@ -87,12 +120,8 @@ class FivetranResource(ConfigurableResource):
 
     api_key: str = Field(description="The Fivetran API key to use for this resource.")
     api_secret: str = Field(description="The Fivetran API secret to use for this resource.")
-    disable_schedule_on_trigger: bool = Field(
-        default=True,
-        description=(
-            "Specifies if you would like any connector that is sync'd using this "
-            "resource to be automatically taken off its Fivetran schedule."
-        ),
+    disable_schedule_on_trigger: bool | None = Field(
+        default=None, description=DISABLE_SCHEDULE_ON_TRIGGER_DESCRIPTION
     )
     request_max_retries: int = Field(
         default=3,
@@ -109,6 +138,9 @@ class FivetranResource(ConfigurableResource):
     @classmethod
     def _is_dagster_maintained(cls) -> bool:
         return True
+
+    def setup_for_execution(self, context: InitResourceContext) -> None:
+        _warn_if_disable_schedule_on_trigger_unset(self.disable_schedule_on_trigger)
 
     @property
     def _auth(self) -> HTTPBasicAuth:
@@ -275,7 +307,7 @@ class FivetranResource(ConfigurableResource):
             Dict[str, Any]: Parsed json data representing the connector details API response after
                 the sync is started.
         """
-        if self.disable_schedule_on_trigger:
+        if _resolve_disable_schedule_on_trigger(self.disable_schedule_on_trigger):
             self._log.info("Disabling Fivetran sync schedule.")
             self.update_schedule_type(connector_id, "manual")
         self._assert_syncable_connector(connector_id)
@@ -302,7 +334,7 @@ class FivetranResource(ConfigurableResource):
             Dict[str, Any]: Parsed json data representing the connector details API response after
                 the resync is started.
         """
-        if self.disable_schedule_on_trigger:
+        if _resolve_disable_schedule_on_trigger(self.disable_schedule_on_trigger):
             self._log.info("Disabling Fivetran sync schedule.")
             self.update_schedule_type(connector_id, "manual")
         self._assert_syncable_connector(connector_id)
@@ -494,6 +526,38 @@ DAGSTER_FIVETRAN_LIST_CONNECTIONS_FOR_GROUP_INDIVIDUAL_REQUEST_LIMIT = int(
     os.getenv("DAGSTER_FIVETRAN_LIST_CONNECTIONS_FOR_GROUP_INDIVIDUAL_REQUEST_LIMIT", "1000")
 )
 
+FIVETRAN_MAX_RETRY_AFTER_SECONDS = 60
+
+
+def _is_retryable_request_error(e: RequestException) -> bool:
+    if isinstance(
+        e, (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)
+    ):
+        return True
+    return e.response is not None and (
+        e.response.status_code == 429 or e.response.status_code >= 500
+    )
+
+
+def _retry_after_seconds(response: requests.Response) -> float | None:
+    """Parse a Retry-After header (seconds or HTTP date), capped at FIVETRAN_MAX_RETRY_AFTER_SECONDS."""
+    value = response.headers.get("Retry-After")
+    if value is None:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
+        seconds = (retry_at - datetime.now(timezone.utc)).total_seconds()
+    if not math.isfinite(seconds):
+        return None
+    return min(max(seconds, 0.0), FIVETRAN_MAX_RETRY_AFTER_SECONDS)
+
 
 class FivetranClient:
     """This class exposes methods on top of the Fivetran REST API."""
@@ -594,6 +658,7 @@ class FivetranClient:
 
         num_retries = 0
         while True:
+            response = None
             try:
                 response = requests.request(
                     method=method,
@@ -607,11 +672,25 @@ class FivetranClient:
                 response.raise_for_status()
                 return response
             except RequestException as e:
-                self._log.error("Request to Fivetran API failed: %s", e)
-                if num_retries == self.request_max_retries:
-                    return response
+                retryable = _is_retryable_request_error(e)
+                if retryable:
+                    self._log.error("Request to Fivetran API failed: %s", e)
+                if not retryable or num_retries == self.request_max_retries:
+                    if response is not None:
+                        return response
+                    if retryable:
+                        raise Failure(
+                            f"Max retries ({self.request_max_retries}) exceeded with url: {url}. Caused by {e}"
+                        ) from e
+                    raise Failure(
+                        f"Request to Fivetran API failed with url: {url}. Caused by {e}"
+                    ) from e
                 num_retries += 1
                 delay = self.request_retry_delay * (self.request_backoff_factor**num_retries)
+                if response is not None and response.status_code == 429:
+                    retry_after = _retry_after_seconds(response)
+                    if retry_after is not None:
+                        delay = retry_after
                 self._log.info(
                     f"Retrying Fivetran API request in {delay:.2f}s "
                     f"(attempt {num_retries}/{self.request_max_retries})."
@@ -1023,12 +1102,8 @@ class FivetranWorkspace(ConfigurableResource):
         default=1.0,
         description="Multiplier applied to the delay between retries. Set to >1 for exponential backoff.",
     )
-    disable_schedule_on_trigger: bool = Field(
-        default=True,
-        description=(
-            "Whether to disable the schedule of a connector when it is synchronized using this resource."
-            "Defaults to True."
-        ),
+    disable_schedule_on_trigger: bool | None = Field(
+        default=None, description=DISABLE_SCHEDULE_ON_TRIGGER_DESCRIPTION
     )
     retry_on_reschedule: bool = Field(
         default=True,
@@ -1054,13 +1129,16 @@ class FivetranWorkspace(ConfigurableResource):
 
     @cached_method
     def get_client(self) -> FivetranClient:
+        _warn_if_disable_schedule_on_trigger_unset(self.disable_schedule_on_trigger)
         return FivetranClient(
             api_key=self.api_key,
             api_secret=self.api_secret,
             request_max_retries=self.request_max_retries,
             request_retry_delay=self.request_retry_delay,
             request_backoff_factor=self.request_backoff_factor,
-            disable_schedule_on_trigger=self.disable_schedule_on_trigger,
+            disable_schedule_on_trigger=_resolve_disable_schedule_on_trigger(
+                self.disable_schedule_on_trigger
+            ),
             retry_on_reschedule=self.retry_on_reschedule,
         )
 
@@ -1215,10 +1293,10 @@ class FivetranWorkspace(ConfigurableResource):
         self,
         fivetran_output: FivetranOutput,
         dagster_fivetran_translator: DagsterFivetranTranslator,
+        connector: FivetranConnector,
+        destination: FivetranDestination | None,
+        asset_keys_by_table: Mapping[tuple[str, str, str], AssetKey],
     ):
-        connector = FivetranConnector.from_connector_details(
-            connector_details=fivetran_output.connector_details
-        )
         sync_completed_at = connector.last_sync_completed_at.timestamp()
         schema_config = FivetranSchemaConfig.from_schema_config_details(
             schema_config_details=fivetran_output.schema_config
@@ -1232,21 +1310,21 @@ class FivetranWorkspace(ConfigurableResource):
                 if not table.enabled:
                     continue
 
-                asset_key = dagster_fivetran_translator.get_asset_spec(
-                    props=FivetranConnectorTableProps(
-                        table=get_fivetran_connector_table_name(
-                            schema_name=schema.name_in_destination,
-                            table_name=table.name_in_destination,
-                        ),
-                        connector_id=connector.id,
-                        connector_name=connector.name,
-                        connector_url=connector.url,
-                        destination_id=connector.destination_id,
-                        schema_config=schema_config,
-                        database=None,
-                        service=None,
-                    )
-                ).key
+                asset_key = asset_keys_by_table.get(
+                    (connector.id, schema.name_in_destination, table.name_in_destination)
+                )
+                # Only tables missing from the assets def (e.g. enabled in Fivetran after the
+                # last state refresh) are re-translated.
+                if asset_key is None:
+                    asset_key = dagster_fivetran_translator.get_asset_spec(
+                        props=build_fivetran_connector_table_props(
+                            connector=connector,
+                            destination=destination,
+                            schema_config=schema_config,
+                            schema=schema,
+                            table=table,
+                        )
+                    ).key
 
                 yield AssetMaterialization(
                     asset_key=asset_key,
@@ -1258,10 +1336,10 @@ class FivetranWorkspace(ConfigurableResource):
                             as_dict(table),
                             get_fivetran_connector_url(fivetran_output.connector_details),
                             include_column_info=True,
-                            database=None,
+                            database=destination.database if destination else None,
                             schema=schema.name_in_destination,
                             table=table.name_in_destination,
-                            service=fivetran_output.connector_details.get("service"),
+                            service=destination.service if destination else None,
                         ),
                         **FivetranMetadataSet(
                             connector_id=connector.id,
@@ -1273,6 +1351,71 @@ class FivetranWorkspace(ConfigurableResource):
                         ),
                     },
                 )
+
+    def _materialize_fivetran_output(
+        self,
+        context: AssetExecutionContext,
+        fivetran_output: FivetranOutput,
+    ):
+        assets_def = context.assets_def
+        asset_keys_by_table = {}
+        for spec in assets_def.specs:
+            fivetran_metadata = FivetranMetadataSet.extract(spec.metadata)
+            if (
+                fivetran_metadata.connector_id
+                and fivetran_metadata.destination_schema_name
+                and fivetran_metadata.destination_table_name
+            ):
+                asset_keys_by_table[
+                    (
+                        fivetran_metadata.connector_id,
+                        fivetran_metadata.destination_schema_name,
+                        fivetran_metadata.destination_table_name,
+                    )
+                ] = spec.key
+
+        connector = FivetranConnector.from_connector_details(
+            connector_details=fivetran_output.connector_details
+        )
+        # The sync has already landed data, so a failed lookup only drops destination metadata.
+        try:
+            destination = FivetranDestination.from_destination_details(
+                destination_details=self.get_client().get_destination_details(
+                    destination_id=connector.destination_id
+                )
+            )
+        except Failure as e:
+            context.log.warning(
+                f"Failed to fetch details for destination '{connector.destination_id}'. "
+                f"Materializing without destination metadata. Error: {e}"
+            )
+            destination = None
+
+        materialized_asset_keys = set()
+        for materialization in self._generate_materialization(
+            fivetran_output=fivetran_output,
+            dagster_fivetran_translator=get_translator_from_fivetran_assets(assets_def),
+            connector=connector,
+            destination=destination,
+            asset_keys_by_table=asset_keys_by_table,
+        ):
+            # Scan through all tables actually created, if it was expected then emit a MaterializeResult.
+            # Otherwise, emit a runtime AssetMaterialization.
+            if materialization.asset_key in context.selected_asset_keys:
+                yield MaterializeResult(
+                    asset_key=materialization.asset_key, metadata=materialization.metadata
+                )
+                materialized_asset_keys.add(materialization.asset_key)
+            else:
+                context.log.warning(
+                    f"An unexpected asset was materialized: {materialization.asset_key}. "
+                    f"Yielding a materialization event."
+                )
+                yield materialization
+
+        unmaterialized_asset_keys = context.selected_asset_keys - materialized_asset_keys
+        if unmaterialized_asset_keys:
+            context.log.warning(f"Assets were not materialized: {unmaterialized_asset_keys}")
 
     @public
     def sync_and_poll(
@@ -1357,7 +1500,6 @@ class FivetranWorkspace(ConfigurableResource):
 
     def _sync_and_poll(self, context: AssetExecutionContext):
         assets_def = context.assets_def
-        dagster_fivetran_translator = get_translator_from_fivetran_assets(assets_def)
         connector_id = next(
             check.not_none(FivetranMetadataSet.extract(spec.metadata).connector_id)
             for spec in assets_def.specs
@@ -1376,27 +1518,9 @@ class FivetranWorkspace(ConfigurableResource):
             )
             return
 
-        materialized_asset_keys = set()
-        for materialization in self._generate_materialization(
-            fivetran_output=fivetran_output, dagster_fivetran_translator=dagster_fivetran_translator
-        ):
-            # Scan through all tables actually created, if it was expected then emit a MaterializeResult.
-            # Otherwise, emit a runtime AssetMaterialization.
-            if materialization.asset_key in context.selected_asset_keys:
-                yield MaterializeResult(
-                    asset_key=materialization.asset_key, metadata=materialization.metadata
-                )
-                materialized_asset_keys.add(materialization.asset_key)
-            else:
-                context.log.warning(
-                    f"An unexpected asset was materialized: {materialization.asset_key}. "
-                    f"Yielding a materialization event."
-                )
-                yield materialization
-
-        unmaterialized_asset_keys = context.selected_asset_keys - materialized_asset_keys
-        if unmaterialized_asset_keys:
-            context.log.warning(f"Assets were not materialized: {unmaterialized_asset_keys}")
+        yield from self._materialize_fivetran_output(
+            context=context, fivetran_output=fivetran_output
+        )
 
     def _resync_and_poll(
         self,
@@ -1404,7 +1528,6 @@ class FivetranWorkspace(ConfigurableResource):
         resync_parameters: Mapping[str, Sequence[str]] | None = None,
     ):
         assets_def = context.assets_def
-        dagster_fivetran_translator = get_translator_from_fivetran_assets(assets_def)
         connector_id = next(
             check.not_none(FivetranMetadataSet.extract(spec.metadata).connector_id)
             for spec in assets_def.specs
@@ -1424,27 +1547,9 @@ class FivetranWorkspace(ConfigurableResource):
             )
             return
 
-        materialized_asset_keys = set()
-        for materialization in self._generate_materialization(
-            fivetran_output=fivetran_output, dagster_fivetran_translator=dagster_fivetran_translator
-        ):
-            # Scan through all tables actually created, if it was expected then emit a MaterializeResult.
-            # Otherwise, emit a runtime AssetMaterialization.
-            if materialization.asset_key in context.selected_asset_keys:
-                yield MaterializeResult(
-                    asset_key=materialization.asset_key, metadata=materialization.metadata
-                )
-                materialized_asset_keys.add(materialization.asset_key)
-            else:
-                context.log.warning(
-                    f"An unexpected asset was materialized: {materialization.asset_key}. "
-                    f"Yielding a materialization event."
-                )
-                yield materialization
-
-        unmaterialized_asset_keys = context.selected_asset_keys - materialized_asset_keys
-        if unmaterialized_asset_keys:
-            context.log.warning(f"Assets were not materialized: {unmaterialized_asset_keys}")
+        yield from self._materialize_fivetran_output(
+            context=context, fivetran_output=fivetran_output
+        )
 
 
 def load_fivetran_asset_specs(

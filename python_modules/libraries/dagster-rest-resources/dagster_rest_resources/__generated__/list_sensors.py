@@ -34,6 +34,13 @@ class ListSensorsSensorsOrErrorSensorsResults(BaseModel):
 
 class ListSensorsSensorsOrErrorSensorsResultsSensorState(BaseModel):
     status: InstigationStatus
+    next_tick: Optional[
+        "ListSensorsSensorsOrErrorSensorsResultsSensorStateNextTick"
+    ] = Field(alias="nextTick")
+
+
+class ListSensorsSensorsOrErrorSensorsResultsSensorStateNextTick(BaseModel):
+    timestamp: Optional[float]
 
 
 class ListSensorsSensorsOrErrorRepositoryNotFoundError(BaseModel):
@@ -49,3 +56,4 @@ class ListSensorsSensorsOrErrorPythonError(BaseModel):
 ListSensors.model_rebuild()
 ListSensorsSensorsOrErrorSensors.model_rebuild()
 ListSensorsSensorsOrErrorSensorsResults.model_rebuild()
+ListSensorsSensorsOrErrorSensorsResultsSensorState.model_rebuild()

@@ -11,7 +11,7 @@ from dagster_rest_resources.__generated__.get_run_events import (
     GetRunEventsLogsForRunEventConnectionEventsExecutionStepFailureEventErrorCauseCause,
 )
 from dagster_rest_resources.gql_client import IGraphQLClient
-from dagster_rest_resources.schemas.exception import DagsterPlusGraphqlError
+from dagster_rest_resources.schemas.exception import DagsterPlusClientError, DagsterPlusServerError
 from dagster_rest_resources.schemas.run_event import (
     DgApiErrorInfo,
     DgApiRunEvent,
@@ -30,10 +30,14 @@ if TYPE_CHECKING:
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepInputEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepOutputEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepSkippedEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepStartEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent,
         GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent,
+        GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent,
         GetRunEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent,
         GetRunEventsLogsForRunEventConnectionEventsHandledOutputEvent,
         GetRunEventsLogsForRunEventConnectionEventsHealthChangedEvent,
@@ -54,9 +58,11 @@ if TYPE_CHECKING:
         GetRunEventsLogsForRunEventConnectionEventsRunDequeuedEvent,
         GetRunEventsLogsForRunEventConnectionEventsRunEnqueuedEvent,
         GetRunEventsLogsForRunEventConnectionEventsRunFailureEvent,
+        GetRunEventsLogsForRunEventConnectionEventsRunResumedEvent,
         GetRunEventsLogsForRunEventConnectionEventsRunStartEvent,
         GetRunEventsLogsForRunEventConnectionEventsRunStartingEvent,
         GetRunEventsLogsForRunEventConnectionEventsRunSuccessEvent,
+        GetRunEventsLogsForRunEventConnectionEventsRunSuspendedEvent,
         GetRunEventsLogsForRunEventConnectionEventsStepExpectationResultEvent,
         GetRunEventsLogsForRunEventConnectionEventsStepWorkerStartedEvent,
         GetRunEventsLogsForRunEventConnectionEventsStepWorkerStartingEvent,
@@ -123,9 +129,9 @@ class DgApiRunEventApi:
                     has_more=result.has_more,  # ty: ignore[unresolved-attribute]
                 )
             case "RunNotFoundError":
-                raise DagsterPlusGraphqlError(f"Error fetching events: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error fetching events: {result.message}")  # ty: ignore[unresolved-attribute]
             case "PythonError":
-                raise DagsterPlusGraphqlError(f"Error fetching events: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching events: {result.message}")  # ty: ignore[unresolved-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -184,6 +190,8 @@ class DgApiRunEventApi:
         | GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent
         | GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent
         | GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent
         | GetRunEventsLogsForRunEventConnectionEventsHealthChangedEvent
         | GetRunEventsLogsForRunEventConnectionEventsLogMessageEvent
         | GetRunEventsLogsForRunEventConnectionEventsResourceInitFailureEvent
@@ -194,6 +202,8 @@ class DgApiRunEventApi:
         | GetRunEventsLogsForRunEventConnectionEventsRunEnqueuedEvent
         | GetRunEventsLogsForRunEventConnectionEventsRunDequeuedEvent
         | GetRunEventsLogsForRunEventConnectionEventsRunStartingEvent
+        | GetRunEventsLogsForRunEventConnectionEventsRunSuspendedEvent
+        | GetRunEventsLogsForRunEventConnectionEventsRunResumedEvent
         | GetRunEventsLogsForRunEventConnectionEventsRunCancelingEvent
         | GetRunEventsLogsForRunEventConnectionEventsRunCanceledEvent
         | GetRunEventsLogsForRunEventConnectionEventsRunSuccessEvent
@@ -206,6 +216,8 @@ class DgApiRunEventApi:
         | GetRunEventsLogsForRunEventConnectionEventsStepExpectationResultEvent
         | GetRunEventsLogsForRunEventConnectionEventsMaterializationEvent
         | GetRunEventsLogsForRunEventConnectionEventsObservationEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent
+        | GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent
         | GetRunEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent
         | GetRunEventsLogsForRunEventConnectionEventsEngineEvent
         | GetRunEventsLogsForRunEventConnectionEventsHookCompletedEvent

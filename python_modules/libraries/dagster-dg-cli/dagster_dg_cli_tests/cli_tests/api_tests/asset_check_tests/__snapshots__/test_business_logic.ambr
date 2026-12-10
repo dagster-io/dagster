@@ -40,8 +40,8 @@
 # name: TestFormatAssetCheckExecutions.test_format_asset_check_executions_text_output[0]
   '''
   STATUS       RUN_ID       TIMESTAMP                PARTITION
-  SUCCEEDED    run-abc-123  2024-02-01 00:00:00 UTC  
-  FAILED       run-def-456  2024-01-31 00:00:00 UTC  
+  SUCCEEDED    run-abc-123  2024-02-01 00:00:00 UTC
+  FAILED       run-def-456  2024-01-31 00:00:00 UTC
   IN_PROGRESS  run-ghi-789  2024-01-30 00:00:00 UTC  2024-01-29
   '''
 # ---
@@ -96,7 +96,7 @@
   NAME             BLOCKING  DESCRIPTION
   freshness_check  Yes       Checks that the asset is materialized within the last 24 ...
   row_count_check  No        Validates minimum row count
-  schema_check     No        
+  schema_check     No
   '''
 # ---
 # name: TestFormatAssetChecks.test_format_empty_asset_checks_json_output[0]

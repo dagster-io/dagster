@@ -1,0 +1,4 @@
+/* Display as equal-width digits so the label doesn't jitter as the age counts up. */
+.button {
+  font-variant-numeric: tabular-nums;
+}

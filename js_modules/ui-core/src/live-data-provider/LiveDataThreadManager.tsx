@@ -1,3 +1,5 @@
+import isEqual from 'lodash/isEqual';
+
 import {LiveDataThread, LiveDataThreadID} from './LiveDataThread';
 import {isDocumentVisible} from '../hooks/useDocumentVisibility';
 
@@ -184,15 +186,6 @@ export class LiveDataThreadManager<T> {
     return keysToFetch;
   }
 
-  public areKeysRefreshing(keys: string[]) {
-    for (const key of keys) {
-      if (!this.lastFetchedOrRequested[key]?.fetched) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   private getAllObservedKeys() {
     const threads = Object.values(this.threads);
     return threads.map((thread) => thread.getObservedKeys());
@@ -270,6 +263,12 @@ export class LiveDataThreadManager<T> {
   public _unmarkKeysRequested(keys: string[]) {
     keys.forEach((key) => {
       delete this.lastFetchedOrRequested[key];
+
+      // `determineKeysToFetch` only picks up keys that are in `unfetchedKeys` or that have a
+      // `fetched` timestamp. A key that was fetched once and then fails a refresh has neither,
+      // so without this it is never fetched again and the stale cached value is shown until the
+      // page is reloaded.
+      this.unfetchedKeys.add(key);
     });
   }
 
@@ -282,6 +281,10 @@ export class LiveDataThreadManager<T> {
       };
       const assetData = data[key];
       if (!assetData) {
+        return;
+      }
+      // Keep the cached object so that its identity stays stable across unchanged polls.
+      if (isEqual(this.cache[key], assetData)) {
         return;
       }
       this.cache[key] = assetData;

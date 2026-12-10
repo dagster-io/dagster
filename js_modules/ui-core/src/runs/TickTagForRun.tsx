@@ -4,6 +4,7 @@ import {useState} from 'react';
 import {DagsterTag} from './RunTag';
 import {InstigationSelector} from '../graphql/types';
 import {TickDetailsDialog} from '../instigation/TickDetailsDialog';
+import {TickOpenedFrom} from '../instigation/groupTickRequests';
 import {TickLogDialog} from '../ticks/TickLogDialog';
 import {TagActionsPopover} from '../ui/TagActions';
 import {buildRepoAddress} from '../workspace/buildRepoAddress';
@@ -13,9 +14,10 @@ interface Props {
   instigationSelector: InstigationSelector;
   instigationType: DagsterTag.SensorName | DagsterTag.ScheduleName;
   tickId: string;
+  run: TickOpenedFrom;
 }
 
-export const TickTagForRun = ({instigationSelector, instigationType, tickId}: Props) => {
+export const TickTagForRun = ({instigationSelector, instigationType, tickId, run}: Props) => {
   const [showDetails, setShowDetails] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const icon = instigationType === DagsterTag.ScheduleName ? 'schedule' : 'sensors';
@@ -57,6 +59,7 @@ export const TickTagForRun = ({instigationSelector, instigationType, tickId}: Pr
         onClose={() => setShowDetails(false)}
         instigationSelector={instigationSelector}
         tickId={tickId}
+        openedFrom={run}
       />
       <TickLogDialog
         isOpen={showLogs}

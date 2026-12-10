@@ -23,7 +23,7 @@ export const AssetCatalogTableSidebar = ({
   const {loading, filtered} = useAssetSelectionFiltering({
     assetSelection: assetSelectionWithoutKeyClause,
     assets: all.assets,
-    loading: all.loading,
+    loading: all.assetsLoading,
   });
 
   const hierarchyData = useMemo(() => {

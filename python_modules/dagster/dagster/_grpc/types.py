@@ -1,6 +1,7 @@
 import base64
 import zlib
 from collections.abc import Mapping, Sequence
+from enum import Enum
 from typing import AbstractSet, Any  # noqa: UP035
 
 from dagster_shared.record import IHaveNew, copy, record, record_custom
@@ -11,7 +12,10 @@ import dagster._check as check
 from dagster._core.code_pointer import CodePointer
 from dagster._core.definitions.asset_checks.asset_check_spec import AssetCheckKey
 from dagster._core.definitions.events import AssetKey
+from dagster._core.definitions.external_run_status import ExternalRunStatus
+from dagster._core.definitions.launch_handle import ExternalRunLaunchHandle
 from dagster._core.execution.plan.state import KnownExecutionState
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryMode
 from dagster._core.instance.ref import InstanceRef
 from dagster._core.origin import JobPythonOrigin, get_python_environment_entry_point
@@ -96,7 +100,8 @@ class ExecuteRunArgs(IHaveNew):
     storage_field_names={
         "job_origin": "pipeline_origin",
         "run_id": "pipeline_run_id",
-    }
+    },
+    skip_when_none_fields={"resume_mode"},
 )
 @record_custom
 class ResumeRunArgs(IHaveNew):
@@ -105,13 +110,17 @@ class ResumeRunArgs(IHaveNew):
     run_id: str
     instance_ref: InstanceRef | None
     set_exit_code_on_failure: bool | None
+    # None means ResumeMode.FAILURE, what every resume meant before runs could suspend
+    resume_mode: ResumeMode | None
 
     def __new__(
         cls,
+        *,
         job_origin: JobPythonOrigin,
         run_id: str,
         instance_ref: InstanceRef | None,
         set_exit_code_on_failure: bool | None = None,
+        resume_mode: ResumeMode | None = None,
     ):
         return super().__new__(
             cls,
@@ -120,6 +129,7 @@ class ResumeRunArgs(IHaveNew):
             instance_ref=instance_ref,
             # for back-compat: only True or None allowed
             set_exit_code_on_failure=True if set_exit_code_on_failure is True else None,
+            resume_mode=resume_mode,
         )
 
     def get_command_args(self) -> Sequence[str]:
@@ -137,12 +147,14 @@ class ResumeRunArgs(IHaveNew):
         "job_origin": "pipeline_origin",
         "run_id": "pipeline_run_id",
     },
+    skip_when_none_fields={"resume_mode"},
 )
 @record
 class ExecuteExternalJobArgs:
     job_origin: RemoteJobOrigin
     run_id: str
     instance_ref: InstanceRef | None
+    resume_mode: ResumeMode | None = None
 
 
 @whitelist_for_serdes(
@@ -528,3 +540,84 @@ class GetCurrentImageResult:
 class GetCurrentRunsResult:
     current_runs: Sequence[str]
     serializable_error_info: SerializableErrorInfo | None
+
+
+# Polls are network calls; a few at a time is plenty for one tick against one code location.
+MAX_CONCURRENT_POLLS = 8
+# Items per request, bounding how many polls one request queues on the pool; callers split larger
+# batches.
+MAX_POLL_ITEMS = 64
+
+
+@whitelist_for_serdes
+@record
+class ExternalRunToPoll:
+    """One launched external run to poll, through the resource at ``resource_key`` among the
+    resources of ``job_name``, the job of the run that launched it.
+    """
+
+    handle: ExternalRunLaunchHandle
+    job_name: str
+    resource_key: str
+    # the "resources" section of that run's config, so a resource configured at launch is built
+    # with the config the run used
+    resources_config: Mapping[str, Any] = {}
+
+
+@whitelist_for_serdes
+@record
+class PollExternalRunsArgs:
+    """Ask a code server to poll the connections behind a batch of external runs."""
+
+    repository_origin: RemoteRepositoryOrigin
+    # The connections' resources are built against this instance. None only on the way from the host
+    # to the agent, which fills in the user-code instance before the code server sees the request;
+    # the code server rejects a request without one.
+    instance_ref: InstanceRef | None
+    items: Sequence[ExternalRunToPoll]
+    # seconds allowed for the whole batch of poll calls; a poll still outstanding when it
+    # passes is reported as timed out
+    timeout: int = 30
+
+    @property
+    def grpc_timeout(self) -> int:
+        # the batch deadline plus a margin for loading definitions
+        return self.timeout + 30
+
+
+@whitelist_for_serdes
+class PollErrorKind(Enum):
+    """Why an external run's state could not be read."""
+
+    # the resource behind the run, or its connection, could not be built
+    RESOURCE_UNAVAILABLE = "RESOURCE_UNAVAILABLE"
+    # the connection's poll raised
+    POLL_FAILED = "POLL_FAILED"
+    # the poll did not return before the batch deadline
+    TIMED_OUT = "TIMED_OUT"
+    # an earlier poll or resource setup has not returned, or no poll thread was free
+    POLLER_BUSY = "POLLER_BUSY"
+
+
+@whitelist_for_serdes
+@record
+class PollError:
+    kind: PollErrorKind
+    message: str
+
+
+@whitelist_for_serdes
+@record
+class ExternalRunPollResult:
+    """One external run's state, or, with ``status`` None, why it could not be read."""
+
+    status: ExternalRunStatus | None
+    error: PollError | None = None
+
+
+@whitelist_for_serdes
+@record
+class PollExternalRunsResult:
+    # one per requested item, in order; empty when error is set
+    results: Sequence[ExternalRunPollResult]
+    error: SerializableErrorInfo | None = None

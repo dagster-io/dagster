@@ -21,6 +21,7 @@ from dagster._core.execution.context.op_execution_context import OpExecutionCont
 from dagster._core.pipes.context import PipesExecutionResult, PipesLaunchedData, PipesSession
 
 if TYPE_CHECKING:
+    from dagster._core.definitions.external_run_connection import ExternalRunConnection
     from dagster._core.pipes.context import PipesMessageHandler
 
 
@@ -52,6 +53,13 @@ class PipesClient(ABC):
             PipesClientCompletedInvocation: Wrapper containing results reported by the external
             process.
         """
+
+    def get_external_run_connection(self) -> "ExternalRunConnection | None":
+        """The connection this client uses to start and check work in its engine without
+        holding a step open, so a step can suspend while the work runs. None, the default,
+        means the client does not support that.
+        """
+        return None
 
 
 @public

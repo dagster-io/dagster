@@ -34,8 +34,13 @@ STEP_STATS_EVENT_TYPES = {
     DagsterEventType.STEP_EXPECTATION_RESULT,
     DagsterEventType.STEP_UP_FOR_RETRY,
     DagsterEventType.STEP_RESTARTED,
+    DagsterEventType.STEP_SUSPENDED,
+    DagsterEventType.STEP_RESUMED,
     *MARKER_EVENTS,
 }
+
+# Marker drawn over the part of a step attempt spent suspended.
+SUSPENDED_MARKER = "suspended"
 
 
 def build_run_stats_from_events(
@@ -290,6 +295,19 @@ def build_run_step_stats_snapshot_from_events(
             _open_attempt(step_key, event)
         if dagster_event.event_type == DagsterEventType.STEP_RESTARTED:
             _open_attempt(step_key, event)
+        # A suspension does not end the attempt: the step keeps one box on the timeline, and the
+        # time between STEP_SUSPENDED and STEP_RESUMED is recorded as a "suspended" marker in it.
+        # TODO: only the latest wait is kept. A step that suspends again after a resume records a
+        # second STEP_SUSPENDED, which replaces the first segment on the timeline.
+        if dagster_event.event_type == DagsterEventType.STEP_SUSPENDED:
+            markers[step_key][SUSPENDED_MARKER] = {
+                "key": SUSPENDED_MARKER,
+                "start": event.timestamp,
+            }
+        if dagster_event.event_type == DagsterEventType.STEP_RESUMED:
+            markers[step_key].setdefault(SUSPENDED_MARKER, {"key": SUSPENDED_MARKER})["end"] = (
+                event.timestamp
+            )
         if dagster_event.event_type == DagsterEventType.STEP_UP_FOR_RETRY:
             _close_attempt(step_key, event)
         if dagster_event.event_type == DagsterEventType.STEP_FAILURE:

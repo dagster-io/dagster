@@ -4,7 +4,7 @@
 # code-server command works via the default interpreter — no reliance on custom PYTHONPATH/PATH
 # (which the agent's code-server launch does not preserve).
 #
-# Built by _build_pex_docker_bundle (commands/ci/__init__.py) with --build-arg PYTHON_VERSION and a
+# Built by build_pex_docker_bundle (commands/ci/__init__.py) with --build-arg PYTHON_VERSION and a
 # build context containing deps-*.pex and source-*.pex.
 ARG PYTHON_VERSION=3.12
 FROM python:${PYTHON_VERSION}-slim
@@ -29,3 +29,7 @@ RUN set -eux; \
       done; \
     done; \
     rm -rf /pexes /tmp/deps /tmp/source /root/.pex
+
+# The project copy in source.pex, where PEX code servers run from. Code that is not installed as a
+# package, or that opens files by relative path, depends on it.
+WORKDIR /usr/local/lib/python${PYTHON_VERSION}/site-packages/working_directory/root

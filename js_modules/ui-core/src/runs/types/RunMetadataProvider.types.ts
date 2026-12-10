@@ -137,6 +137,15 @@ export type RunMetadataProviderMessageFragment_ExecutionStepRestartEvent = {
   stepKey: string | null;
 };
 
+export type RunMetadataProviderMessageFragment_ExecutionStepResumedEvent = {
+  __typename: 'ExecutionStepResumedEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
+};
+
 export type RunMetadataProviderMessageFragment_ExecutionStepSkippedEvent = {
   __typename: 'ExecutionStepSkippedEvent';
   message: string;
@@ -158,8 +167,31 @@ export type RunMetadataProviderMessageFragment_ExecutionStepSuccessEvent = {
   stepKey: string | null;
 };
 
+export type RunMetadataProviderMessageFragment_ExecutionStepSuspendedEvent = {
+  __typename: 'ExecutionStepSuspendedEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+  markerStart: string | null;
+  markerEnd: string | null;
+};
+
 export type RunMetadataProviderMessageFragment_ExecutionStepUpForRetryEvent = {
   __typename: 'ExecutionStepUpForRetryEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+};
+
+export type RunMetadataProviderMessageFragment_ExternalRunLaunchedEvent = {
+  __typename: 'ExternalRunLaunchedEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+};
+
+export type RunMetadataProviderMessageFragment_ExternalRunResultFetchedEvent = {
+  __typename: 'ExternalRunResultFetchedEvent';
   message: string;
   timestamp: string;
   stepKey: string | null;
@@ -478,6 +510,13 @@ export type RunMetadataProviderMessageFragment_RunFailureEvent = {
   stepKey: string | null;
 };
 
+export type RunMetadataProviderMessageFragment_RunResumedEvent = {
+  __typename: 'RunResumedEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+};
+
 export type RunMetadataProviderMessageFragment_RunStartEvent = {
   __typename: 'RunStartEvent';
   message: string;
@@ -494,6 +533,13 @@ export type RunMetadataProviderMessageFragment_RunStartingEvent = {
 
 export type RunMetadataProviderMessageFragment_RunSuccessEvent = {
   __typename: 'RunSuccessEvent';
+  message: string;
+  timestamp: string;
+  stepKey: string | null;
+};
+
+export type RunMetadataProviderMessageFragment_RunSuspendedEvent = {
+  __typename: 'RunSuspendedEvent';
   message: string;
   timestamp: string;
   stepKey: string | null;
@@ -536,10 +582,14 @@ export type RunMetadataProviderMessageFragment =
   | RunMetadataProviderMessageFragment_ExecutionStepInputEvent
   | RunMetadataProviderMessageFragment_ExecutionStepOutputEvent
   | RunMetadataProviderMessageFragment_ExecutionStepRestartEvent
+  | RunMetadataProviderMessageFragment_ExecutionStepResumedEvent
   | RunMetadataProviderMessageFragment_ExecutionStepSkippedEvent
   | RunMetadataProviderMessageFragment_ExecutionStepStartEvent
   | RunMetadataProviderMessageFragment_ExecutionStepSuccessEvent
+  | RunMetadataProviderMessageFragment_ExecutionStepSuspendedEvent
   | RunMetadataProviderMessageFragment_ExecutionStepUpForRetryEvent
+  | RunMetadataProviderMessageFragment_ExternalRunLaunchedEvent
+  | RunMetadataProviderMessageFragment_ExternalRunResultFetchedEvent
   | RunMetadataProviderMessageFragment_FailedToMaterializeEvent
   | RunMetadataProviderMessageFragment_HandledOutputEvent
   | RunMetadataProviderMessageFragment_HealthChangedEvent
@@ -560,9 +610,11 @@ export type RunMetadataProviderMessageFragment =
   | RunMetadataProviderMessageFragment_RunDequeuedEvent
   | RunMetadataProviderMessageFragment_RunEnqueuedEvent
   | RunMetadataProviderMessageFragment_RunFailureEvent
+  | RunMetadataProviderMessageFragment_RunResumedEvent
   | RunMetadataProviderMessageFragment_RunStartEvent
   | RunMetadataProviderMessageFragment_RunStartingEvent
   | RunMetadataProviderMessageFragment_RunSuccessEvent
+  | RunMetadataProviderMessageFragment_RunSuspendedEvent
   | RunMetadataProviderMessageFragment_StepExpectationResultEvent
   | RunMetadataProviderMessageFragment_StepWorkerStartedEvent
   | RunMetadataProviderMessageFragment_StepWorkerStartingEvent;

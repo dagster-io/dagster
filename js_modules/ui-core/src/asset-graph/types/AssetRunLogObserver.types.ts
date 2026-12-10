@@ -39,10 +39,14 @@ export type AssetLiveRunLogsSubscription = {
           | {__typename: 'ExecutionStepInputEvent'}
           | {__typename: 'ExecutionStepOutputEvent'}
           | {__typename: 'ExecutionStepRestartEvent'}
+          | {__typename: 'ExecutionStepResumedEvent'}
           | {__typename: 'ExecutionStepSkippedEvent'}
           | {__typename: 'ExecutionStepStartEvent'; stepKey: string | null}
           | {__typename: 'ExecutionStepSuccessEvent'}
+          | {__typename: 'ExecutionStepSuspendedEvent'}
           | {__typename: 'ExecutionStepUpForRetryEvent'}
+          | {__typename: 'ExternalRunLaunchedEvent'}
+          | {__typename: 'ExternalRunResultFetchedEvent'}
           | {
               __typename: 'FailedToMaterializeEvent';
               assetKey: {__typename: 'AssetKey'; path: Array<string>} | null;
@@ -72,9 +76,11 @@ export type AssetLiveRunLogsSubscription = {
           | {__typename: 'RunDequeuedEvent'}
           | {__typename: 'RunEnqueuedEvent'}
           | {__typename: 'RunFailureEvent'}
+          | {__typename: 'RunResumedEvent'}
           | {__typename: 'RunStartEvent'}
           | {__typename: 'RunStartingEvent'}
           | {__typename: 'RunSuccessEvent'}
+          | {__typename: 'RunSuspendedEvent'}
           | {__typename: 'StepExpectationResultEvent'}
           | {__typename: 'StepWorkerStartedEvent'}
           | {__typename: 'StepWorkerStartingEvent'}

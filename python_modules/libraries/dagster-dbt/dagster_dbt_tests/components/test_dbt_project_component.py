@@ -1,6 +1,6 @@
 import os
 import shutil
-import sys
+import stat
 import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -32,15 +32,23 @@ from dagster.components.testing.test_cases import TestOpCustomization, TestTrans
 from dagster.components.testing.utils import create_defs_folder_sandbox
 from dagster_dbt import DbtCliResource, DbtProject, DbtProjectComponent
 from dagster_dbt.cli.app import project_app_typer_click_object
+from dagster_dbt.compat import DBT_PYTHON_VERSION
 from dagster_dbt.components.dbt_project.component import (
     DbtProjectArgs,
     _set_resolution_context,
     get_projects_from_dbt_component,
 )
+from dagster_dbt.dbt_project import DagsterDbtProjectPreparer
 from dagster_dbt.dbt_project_manager import DbtProjectArgsManager
-from dagster_dbt_tests.dbt_projects import test_metadata_path
+from dagster_dbt_tests.dbt_projects import (
+    IS_FUSION,
+    test_dbt_unit_tests_path,
+    test_fusion_compatible_jaffle_shop_path,
+    test_metadata_path,
+)
 from dagster_dg_cli.cli import cli as dg_cli
 from dagster_shared import check
+from packaging import version
 
 ensure_dagster_tests_import()
 from dagster_tests.components_tests.integration_tests.component_loader import (
@@ -52,8 +60,27 @@ from dagster_tests.components_tests.utils import (
     load_component_for_test,
 )
 
+pytestmark = pytest.mark.dbt2
+
 STUB_LOCATION_PATH = Path(__file__).parent / "code_locations" / "dbt_project_location"
 COMPONENT_RELPATH = "defs/jaffle_shop_dbt"
+
+
+def copy_jaffle_shop_location(src: Path, dst: Path) -> Path:
+    """Copy a code location that embeds jaffle_shop, swapping in the Fusion-format project
+    under dbt v2 (see `dagster_dbt_tests.dbt_projects`). Returns the dbt project path.
+    """
+    shutil.copytree(src, dst, dirs_exist_ok=True)
+    dbt_path = dst / "defs/jaffle_shop_dbt/jaffle_shop"
+    if IS_FUSION:
+        shutil.rmtree(dbt_path)
+        shutil.copytree(
+            test_fusion_compatible_jaffle_shop_path,
+            dbt_path,
+            ignore=shutil.ignore_patterns("target", "dbt_packages", "logs", "*.duckdb*"),
+        )
+    return dbt_path
+
 
 JAFFLE_SHOP_KEYS = {
     AssetKey("customers"),
@@ -85,9 +112,8 @@ def _setup() -> Iterator:
 @pytest.fixture(scope="module")
 def dbt_path() -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as temp_dir:
-        shutil.copytree(STUB_LOCATION_PATH, temp_dir, dirs_exist_ok=True)
+        dbt_path = copy_jaffle_shop_location(STUB_LOCATION_PATH, Path(temp_dir))
         # make sure a manifest.json file is created
-        dbt_path = Path(temp_dir) / "defs/jaffle_shop_dbt/jaffle_shop"
         project = DbtProject(dbt_path)
         project.preparer.prepare(project)
         yield dbt_path
@@ -96,9 +122,7 @@ def dbt_path() -> Iterator[Path]:
 @pytest.fixture(scope="function")
 def tmp_dbt_path() -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as temp_dir:
-        shutil.copytree(STUB_LOCATION_PATH, temp_dir, dirs_exist_ok=True)
-        dbt_path = Path(temp_dir) / "defs/jaffle_shop_dbt/jaffle_shop"
-        yield dbt_path
+        yield copy_jaffle_shop_location(STUB_LOCATION_PATH, Path(temp_dir))
 
 
 class TestDbtOpCustomization(TestOpCustomization):
@@ -279,25 +303,77 @@ def test_exclude(dbt_path: Path) -> None:
     }
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.8.0"),
+    reason="dbt unit test support is only available in `dbt-core>=1.8.0`",
+)
+@pytest.mark.parametrize(
+    "exclude, expected_unit_tests",
+    [(None, ["test_first_order"]), ("resource_type:unit_test", [])],
+    ids=["no-exclude", "exclude"],
+)
+def test_exclude_unit_tests(
+    tmp_path: Path, exclude: str | None, expected_unit_tests: list[str]
+) -> None:
+    # Both projects have a unit test on `customers`.
+    src = test_fusion_compatible_jaffle_shop_path if IS_FUSION else test_dbt_unit_tests_path
+    dbt_path = tmp_path / "project"
+    shutil.copytree(
+        src,
+        dbt_path,
+        ignore=shutil.ignore_patterns("target", "dbt_packages", "logs", "*.duckdb*"),
+    )
+    project = DbtProject(dbt_path)
+    project.preparer.prepare(project)
+
+    unit_tests_run: list[str] = []
+
+    class RecordingDbtProjectComponent(DbtProjectComponent):
+        def execute(self, context: dg.AssetExecutionContext, dbt: DbtCliResource) -> Iterator:
+            dbt_cli_invocation = dbt.cli(self.get_cli_args(context), context=context)
+            yield from dbt_cli_invocation.stream()
+            run_results = dbt_cli_invocation.get_artifact("run_results.json")
+            unit_tests_run.extend(
+                result["unique_id"].split(".")[-1]
+                for result in run_results["results"]
+                if result["unique_id"].startswith("unit_test.")
+            )
+
+    defs = build_component_defs_for_test(
+        RecordingDbtProjectComponent,
+        {"project": str(dbt_path), **({"exclude": exclude} if exclude else {})},
+    )
+
+    job = defs.get_implicit_global_asset_job_def()
+    # the subset leaves out `orders`; the full run first builds the tables it reads
+    subset = dg.AssetSelection.assets("customers").upstream().resolve(defs.resolve_asset_graph())
+    with instance_for_test() as instance:
+        for asset_selection in [None, list(subset)]:
+            unit_tests_run.clear()
+            result = job.execute_in_process(instance=instance, asset_selection=asset_selection)
+            assert result.success
+            assert unit_tests_run == expected_unit_tests
+
+
 DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH = (
     Path(__file__).parent / "code_locations" / "dependency_on_dbt_project_location"
 )
 
 
-def test_dependency_on_dbt_project():
-    # Ensure DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH is an importable python module
-    sys.path.append(str(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH.parent))
+def test_dependency_on_dbt_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    location_path = tmp_path / DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH.name
+    dbt_path = copy_jaffle_shop_location(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH, location_path)
+    # Ensure the location is an importable python module
+    monkeypatch.syspath_prepend(str(location_path.parent))
 
     # there's an order of operations issue here, wherein the dependency on the dbt project only
     # loads the component (and doesn't build definitions), but the dbt project only ensures that
     # the manifest exists during the build process. we should figure out a more systemtic way to
     # fix this issue.
-    project = DbtProject(
-        Path(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH) / "defs/jaffle_shop_dbt/jaffle_shop"
-    )
+    project = DbtProject(dbt_path)
     project.preparer.prepare(project)
 
-    defs = build_component_defs(DEPENDENCY_ON_DBT_PROJECT_LOCATION_PATH / "defs")
+    defs = build_component_defs(location_path / "defs")
 
     assert AssetKey("downstream_of_customers") in defs.resolve_asset_graph().get_all_asset_keys()
     downstream_of_customers_def = defs.resolve_assets_def("downstream_of_customers")
@@ -378,9 +454,9 @@ def test_state_path(
     )
     state_path = comp.dbt_project.state_path
     assert state_path
-    assert Path(state_path).relative_to(dbt_path.resolve())
+    assert Path(state_path).resolve().relative_to(dbt_path.resolve())
     assert comp.dbt_project.state_path
-    assert comp.dbt_project.state_path.resolve() == Path(state_path)
+    assert comp.dbt_project.state_path.resolve() == Path(state_path).resolve()
     assert comp.dbt_project.target == "target"
     assert comp.dbt_project.profile == "profile"
 
@@ -426,10 +502,12 @@ def test_cli_args(dbt_path: Path, cli_args: list[str] | None, expected_args: lis
         DbtProjectComponent,
         {"project": str(dbt_path), **args},
     )
-    context = dg.build_asset_context(
-        partition_key_range=dg.PartitionKeyRange(start="2021-01-01", end="2021-01-01"),
-    )
-    with _set_resolution_context(ResolutionContext.default().with_scope(foo="2021-01-01")):
+    with (
+        dg.build_asset_context(
+            partition_key_range=dg.PartitionKeyRange(start="2021-01-01", end="2021-01-01"),
+        ) as context,
+        _set_resolution_context(ResolutionContext.default().with_scope(foo="2021-01-01")),
+    ):
         assert comp.get_cli_args(context) == expected_args
 
 
@@ -673,6 +751,108 @@ def test_basic_component_dev_mode(tmp_dbt_path: Path) -> None:
             assert expected_key in load_context.accessed_defs_state_info.info_mapping
 
 
+def test_install_deps_flows_from_component_args(dbt_path: Path) -> None:
+    """`install_deps` set in the component YAML must reach the preparer; the default stays on."""
+    with patch.object(DagsterDbtProjectPreparer, "_prepare_packages") as mock_deps:
+        (dbt_path / "packages.yml").write_text("packages: []\n", encoding="utf-8")
+
+        manager = DbtProjectArgsManager(
+            DbtProjectArgs(project_dir=str(dbt_path), install_deps=False)
+        )
+        project = manager.get_project(None)
+        project.preparer.prepare(project)
+        mock_deps.assert_not_called()
+
+        manager = DbtProjectArgsManager(DbtProjectArgs(project_dir=str(dbt_path)))
+        project = manager.get_project(None)
+        project.preparer.prepare(project)
+        mock_deps.assert_called_once()
+
+
+def test_dbt_executable_flows_from_component(tmp_dbt_path: Path) -> None:
+    """`dbt_executable` set on the component must be what preparation and execution invoke."""
+    log_path = tmp_dbt_path.parent / "dbt_invocations.log"
+    wrapper = tmp_dbt_path.parent / "dbt_wrapper"
+    wrapper.write_text(
+        f'#!/bin/sh\necho "$@" >> "{log_path}"\nexec "{shutil.which("dbt")}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
+
+    c = DbtProjectComponent.resolve_from_yaml(f"""
+project: {tmp_dbt_path!s}
+select: raw_customers
+dbt_executable: {wrapper!s}
+    """)
+    assert c.dbt_project.dbt_executable == str(wrapper)
+
+    with tempfile.TemporaryDirectory() as state_dir:
+        state_path = Path(state_dir) / "state"
+        c.write_state_to_path(state_path)
+        assert "parse --quiet" in log_path.read_text(encoding="utf-8")
+
+        defs = c.build_defs_from_state(ComponentTree.for_test().load_context, state_path=state_path)
+        result = defs.get_implicit_global_asset_job_def().execute_in_process(
+            asset_selection=[AssetKey("raw_customers")]
+        )
+        assert result.success
+        assert "build --select raw_customers" in log_path.read_text(encoding="utf-8")
+
+    # a component built from a Python DbtProject carries the setting on that project, so the
+    # project's own preparation (`prepare_if_dev`) and execution see the same binary
+    c = DbtProjectComponent(project=DbtProject(tmp_dbt_path), dbt_executable=str(wrapper))
+    assert c.dbt_project.dbt_executable == str(wrapper)
+    assert DbtCliResource(c.dbt_project).dbt_executable == str(wrapper)
+    log_path.unlink()
+    c.dbt_project.preparer.prepare(c.dbt_project)
+    assert "parse --quiet" in log_path.read_text(encoding="utf-8")
+
+    # a relative path is resolved from the defs.yaml folder, not the invoking process's cwd
+    log_path.unlink()
+    with (
+        instance_for_test(),
+        create_defs_folder_sandbox() as sandbox,
+        environ({"DAGSTER_IS_DEV_CLI": "1"}),
+    ):
+        defs_path = sandbox.scaffold_component(
+            component_cls=DbtProjectComponent,
+            defs_yaml_contents={
+                "type": "dagster_dbt.DbtProjectComponent",
+                "attributes": {
+                    "project": str(tmp_dbt_path),
+                    "dbt_executable": "bin/dbt_wrapper",
+                },
+            },
+            defs_path="dbt",
+        )
+        (defs_path / "bin").mkdir()
+        shutil.copy(wrapper, defs_path / "bin" / "dbt_wrapper")
+        with (
+            scoped_definitions_load_context(),
+            sandbox.load_component_and_build_defs(defs_path=defs_path) as (component, _),
+        ):
+            assert isinstance(component, DbtProjectComponent)
+            assert component.dbt_executable == str((defs_path / "bin" / "dbt_wrapper").resolve())
+            assert component.dbt_project.dbt_executable == component.dbt_executable
+    assert "parse --quiet" in log_path.read_text(encoding="utf-8")
+
+    # a home-relative path is expanded rather than anchored to the defs folder
+    c = DbtProjectComponent.resolve_from_yaml(
+        f"project: {tmp_dbt_path!s}\ndbt_executable: ~/bin/dbt"
+    )
+    assert c.dbt_executable == str(Path.home() / "bin" / "dbt")
+
+    # a template that renders None (unset env var) is treated as unset, not as a path
+    c = DbtProjectComponent.resolve_from_yaml(
+        f"project: {tmp_dbt_path!s}\ndbt_executable: '{{{{ env.DAGSTER_DBT_TEST_UNSET_EXECUTABLE }}}}'"
+    )
+    assert c.dbt_executable is None
+
+    # the default leaves executable selection to DbtCliResource
+    c = DbtProjectComponent.resolve_from_yaml(f"project: {tmp_dbt_path!s}")
+    assert c.dbt_project.dbt_executable is None
+
+
 def test_prepare_does_not_recurse_when_state_nested_in_project_dir() -> None:
     """Regression test: when the dbt project sits at the root of the Dagster project, the local
     state directory ends up nested inside the project dir, so the project snapshot copy's
@@ -701,6 +881,65 @@ def test_prepare_does_not_recurse_when_state_nested_in_project_dir() -> None:
         assert (snapshot / "dbt_project.yml").exists()
         # the snapshot must NOT contain a recursive copy of its own destination
         assert not (snapshot / "defs" / ".local_defs_state" / "key" / "project").exists()
+
+
+def test_prepare_excludes_git_directory_from_snapshot() -> None:
+    """A dbt project is commonly a git checkout. Its history is dead weight in the snapshot, and
+    git writes object and pack files read-only, which on Windows blocks the delete that clears
+    the snapshot on the next reload.
+    """
+    with tempfile.TemporaryDirectory() as temp_dir:
+        project_dir = Path(temp_dir) / "dbt_project"
+        (project_dir / "models").mkdir(parents=True)
+        (project_dir / "dbt_project.yml").write_text("name: jaffle_shop", encoding="utf-8")
+        (project_dir / "models" / "a.sql").write_text("select 1", encoding="utf-8")
+
+        git_objects = project_dir / ".git" / "objects" / "ab"
+        git_objects.mkdir(parents=True)
+        git_object = git_objects / "cdef"
+        git_object.write_bytes(b"object")
+        os.chmod(git_object, stat.S_IRUSR)
+
+        state_path = Path(temp_dir) / "state_dir" / "state"
+        state_path.parent.mkdir(parents=True)
+
+        manager = DbtProjectArgsManager(DbtProjectArgs(project_dir=str(project_dir)))
+        with patch.object(DbtProjectArgsManager, "get_project", return_value=MagicMock()):
+            manager.prepare(state_path)
+
+        snapshot = state_path.parent / "project"
+        assert (snapshot / "dbt_project.yml").exists()
+        assert (snapshot / "models" / "a.sql").exists()
+        assert not (snapshot / ".git").exists()
+
+
+def test_prepare_replaces_snapshot_containing_read_only_files() -> None:
+    """Regression test: preparing twice must succeed even when the existing snapshot holds
+    read-only files. Clearing the snapshot previously failed on Windows, which left the
+    directory in place and surfaced as a FileExistsError from the subsequent mkdir.
+    """
+    with tempfile.TemporaryDirectory() as temp_dir:
+        project_dir = Path(temp_dir) / "dbt_project"
+        project_dir.mkdir()
+        (project_dir / "dbt_project.yml").write_text("name: jaffle_shop", encoding="utf-8")
+
+        state_path = Path(temp_dir) / "state_dir" / "state"
+        state_path.parent.mkdir(parents=True)
+
+        manager = DbtProjectArgsManager(DbtProjectArgs(project_dir=str(project_dir)))
+        with patch.object(DbtProjectArgsManager, "get_project", return_value=MagicMock()):
+            manager.prepare(state_path)
+
+            # a stale read-only artifact of the kind a git checkout leaves behind
+            snapshot = state_path.parent / "project"
+            stale = snapshot / "stale.txt"
+            stale.write_bytes(b"stale")
+            os.chmod(stale, stat.S_IRUSR)
+
+            manager.prepare(state_path)
+
+        assert (snapshot / "dbt_project.yml").exists()
+        assert not stale.exists()
 
 
 def test_basic_component_non_dev_mode(tmp_dbt_path: Path) -> None:
@@ -879,6 +1118,11 @@ def test_subclass_with_op_config_schema_and_custom_get_asset_spec(dbt_path: Path
         assert result.success
 
 
+@pytest.mark.skipif(
+    IS_FUSION,
+    reason="the test_dagster_metadata project declares source `meta` at the top level, which the"
+    " dbt Fusion engine ignores",
+)
 def test_upstream_source_metadata_flows_to_stub_asset() -> None:
     """Test that source metadata is included on stub assets when enable_source_metadata is True."""
     # Prepare the manifest for test_metadata_path
@@ -945,12 +1189,14 @@ def test_include_metadata_insights_calls_with_insights(dbt_path: Path) -> None:
     mock_iterator = MagicMock()
     mock_iterator.with_insights.return_value = iter([])
 
-    context = dg.build_asset_context()
     mock_dbt = MagicMock(spec=DbtCliResource)
     mock_dbt.cli.return_value.stream.return_value = mock_iterator
 
     # Call _get_dbt_event_iterator and verify with_insights was chained
-    with _set_resolution_context(ResolutionContext.default()):
+    with (
+        dg.build_asset_context() as context,
+        _set_resolution_context(ResolutionContext.default()),
+    ):
         comp._get_dbt_event_iterator(context, mock_dbt)  # noqa: SLF001
     mock_iterator.with_insights.assert_called_once()
 
@@ -965,11 +1211,13 @@ def test_include_metadata_without_insights_does_not_call_with_insights(dbt_path:
     mock_iterator = MagicMock()
     mock_iterator.fetch_column_metadata.return_value = mock_iterator
 
-    context = dg.build_asset_context()
     mock_dbt = MagicMock(spec=DbtCliResource)
     mock_dbt.cli.return_value.stream.return_value = mock_iterator
 
-    with _set_resolution_context(ResolutionContext.default()):
+    with (
+        dg.build_asset_context() as context,
+        _set_resolution_context(ResolutionContext.default()),
+    ):
         comp._get_dbt_event_iterator(context, mock_dbt)  # noqa: SLF001
     mock_iterator.with_insights.assert_not_called()
     mock_iterator.fetch_column_metadata.assert_called_once()

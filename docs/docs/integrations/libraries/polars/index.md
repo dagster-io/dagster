@@ -63,4 +63,4 @@ Find out more in the [API docs](/integrations/libraries/polars/dagster-polars)
 ## Supplementary
 
 - [API docs](/integrations/libraries/polars/dagster-polars)
-- [Patito integration](/integrations/libraries/patito)
+- [Patito integration](/integrations/libraries/polars/patito)

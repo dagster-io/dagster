@@ -222,11 +222,12 @@ const AssetGraphExplorerWithData = ({
 
   const viewportEl = React.useRef<SVGViewportRef>();
 
-  const selectedTokens =
+  const selectedTokens = new Set(
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    explorerPath.opNames[explorerPath.opNames.length - 1]!.split(',').filter(Boolean);
+    explorerPath.opNames[explorerPath.opNames.length - 1]!.split(',').filter(Boolean),
+  );
   const selectedGraphNodes = Object.values(assetGraphData.nodes).filter((node) =>
-    selectedTokens.includes(tokenForAssetKey(node.definition.assetKey)),
+    selectedTokens.has(tokenForAssetKey(node.definition.assetKey)),
   );
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
   const lastSelectedNode = selectedGraphNodes[selectedGraphNodes.length - 1]!;
@@ -236,11 +237,12 @@ const AssetGraphExplorerWithData = ({
 
   const onSelectNode = React.useCallback(
     async (
-      e: React.MouseEvent<any> | React.KeyboardEvent<any>,
+      e: React.MouseEvent<any> | React.KeyboardEvent<any> | undefined,
       assetKey: {path: string[]},
       node: GraphNode | null,
     ) => {
-      e.stopPropagation();
+      // No event when an asset is picked with Enter in the sidebar search.
+      e?.stopPropagation();
 
       const token = tokenForAssetKey(assetKey);
       const nodeIsInDisplayedGraph = node?.definition;
@@ -248,21 +250,24 @@ const AssetGraphExplorerWithData = ({
       if (!nodeIsInDisplayedGraph) {
         // The asset's definition was not provided in our query for job.assetNodes. It's either
         // in another job or asset group, or is a source asset not defined in any repository.
-        return onNavigateToSourceAssetNode(e, await findAssetLocation(assetKey));
+        return onNavigateToSourceAssetNode(
+          {metaKey: !!e?.metaKey},
+          await findAssetLocation(assetKey),
+        );
       }
 
       // This asset is in a job and we can stay in the job graph explorer!
       // If it's in our current job, allow shift / meta multi-selection.
       let nextOpsNameSelection = token;
 
-      if (e.shiftKey || e.metaKey) {
+      if (e?.shiftKey || e?.metaKey) {
         // Meta key adds the node you clicked to your existing selection
         let tokensToAdd = [token];
 
         // Shift key adds the nodes between the node you clicked and your existing selection.
         // To better support clicking a bunch of leaves and extending selection, we try to reach
         // the new node from each node in your current selection until we find a path.
-        if (e.shiftKey && selectedGraphNodes.length && node) {
+        if (e?.shiftKey && selectedGraphNodes.length && node) {
           const reversed = [...selectedGraphNodes].reverse();
           for (const from of reversed) {
             const tokensInRange = assetKeyTokensInRange({from, to: node, graph: assetGraphData});
@@ -384,7 +389,7 @@ const AssetGraphExplorerWithData = ({
   };
 
   const toggleSelectAllGroupNodesById = React.useCallback(
-    (e: React.MouseEvent<any> | React.KeyboardEvent<any>, groupId: string) => {
+    (e: React.MouseEvent<any> | React.KeyboardEvent<any> | undefined, groupId: string) => {
       const assets = groupedAssets[groupId] || [];
       const childNodeTokens = assets.map((n) => tokenForAssetKey(n.assetKey));
 
@@ -407,9 +412,9 @@ const AssetGraphExplorerWithData = ({
   );
 
   const selectGroup = React.useCallback(
-    (e: React.MouseEvent<any> | React.KeyboardEvent<any>, groupId: string) => {
+    (e: React.MouseEvent<any> | React.KeyboardEvent<any> | undefined, groupId: string) => {
       zoomToGroup(groupId);
-      if (e.metaKey) {
+      if (e?.metaKey) {
         toggleSelectAllGroupNodesById(e, groupId);
       }
     },
@@ -417,7 +422,7 @@ const AssetGraphExplorerWithData = ({
   );
 
   const selectAssetNode = React.useCallback(
-    (e: React.MouseEvent<any> | React.KeyboardEvent<any>, node: GraphNode) => {
+    (e: React.MouseEvent<any> | React.KeyboardEvent<any> | undefined, node: GraphNode) => {
       onSelectNode(e, node.assetKey, node);
 
       const nodeBounds = layout && layout.nodes[node.id]?.bounds;
@@ -434,7 +439,7 @@ const AssetGraphExplorerWithData = ({
   );
 
   const selectNodeById = React.useCallback(
-    (e: React.MouseEvent<any> | React.KeyboardEvent<any>, nodeId?: string) => {
+    (e: React.MouseEvent<any> | React.KeyboardEvent<any> | undefined, nodeId?: string) => {
       if (!nodeId) {
         return;
       }
@@ -879,7 +884,7 @@ const AssetGraphExplorerWithData = ({
           // go ahead and place an empty div so that the drawer doesn't animate out
           // when the page loads. The animation causes "zoom-to-center selected node"
           // to fail because the viewport size is still the full width.
-          return selectedTokens.length === 1 ? <div /> : null;
+          return selectedTokens.size === 1 ? <div /> : null;
         }
         if (selectedGraphNodes.length === 1 && selectedGraphNodes[0]) {
           return (

@@ -13,10 +13,12 @@ from dagster_dbt_tests.dbt_projects import (
     test_asset_key_exceptions_path,
     test_dagster_dbt_mixed_freshness_path,
     test_dbt_alias_path,
+    test_dbt_colliding_tests_path,
     test_dbt_functions_path,
     test_dbt_model_versions_path,
     test_dbt_python_interleaving_path,
     test_dbt_semantic_models_path,
+    test_dbt_snapshot_path,
     test_dbt_source_freshness_path,
     test_dbt_unit_tests_path,
     test_dependencies_path,
@@ -29,6 +31,16 @@ from dagster_dbt_tests.dbt_projects import (
     test_time_partition_freshness_multiple_assets_defs_path,
     test_time_partition_freshness_path,
 )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "fusion: needs the dbt Fusion engine; excluded from the dbt Core envs"
+    )
+    config.addinivalue_line(
+        "markers",
+        "dbt2: runs under the dbt v2 (Fusion, duckdb) env in addition to the dbt Core envs",
+    )
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -120,6 +132,11 @@ def test_dbt_alias_manifest_fixture() -> dict[str, Any]:
     return _create_dbt_invocation(test_dbt_alias_path).get_artifact("manifest.json")
 
 
+@pytest.fixture(name="test_dbt_colliding_tests_manifest", scope="session")
+def test_dbt_colliding_tests_manifest_fixture() -> dict[str, Any]:
+    return _create_dbt_invocation(test_dbt_colliding_tests_path).get_artifact("manifest.json")
+
+
 @pytest.fixture(name="test_dbt_functions_manifest", scope="session")
 def test_dbt_functions_manifest_fixture() -> dict[str, Any]:
     return _create_dbt_invocation(test_dbt_functions_path).get_artifact("manifest.json")
@@ -206,6 +223,14 @@ def test_metadata_manifest_fixture() -> dict[str, Any]:
     )
     return _create_dbt_invocation(
         test_metadata_path,
+        build_project=True,
+    ).get_artifact("manifest.json")
+
+
+@pytest.fixture(name="test_dbt_snapshot_manifest", scope="session")
+def test_dbt_snapshot_manifest_fixture() -> dict[str, Any]:
+    return _create_dbt_invocation(
+        test_dbt_snapshot_path,
         build_project=True,
     ).get_artifact("manifest.json")
 

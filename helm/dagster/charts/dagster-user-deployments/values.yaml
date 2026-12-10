@@ -160,13 +160,16 @@ deployments:
 
     # Override the default K8s scheduler
     # schedulerName: ~
+    # Set the PriorityClass for the pod. See:
+    # https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption
+    # priorityClassName: ~
 
     # Readiness probe detects when the pod is ready to serve requests.
     # https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes
     readinessProbe:
       # Readiness probes are enabled by default.
       enabled: true
-      # If `readinessProbe` has no `exec` field, then the following default will be used:
+      # If `readinessProbe` has no `exec`, `httpGet`, `tcpSocket` or `grpc` field, then the following default will be used:
       # exec:
       #   command: ["dagster", "api", "grpc-health-check", "-p", "{{ $deployment.port }}"]
       periodSeconds: 20

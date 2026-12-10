@@ -12,7 +12,13 @@ import {
 import {buildAssetConnection} from '../../graphql/builders';
 import {buildQueryMock, getMockResultFn} from '../../testing/mocking';
 import {cache as _cache} from '../../util/idb-lru-cache';
-import {__resetForJest, useIndexedDBCachedQuery} from '../useIndexedDBCachedQuery';
+import {
+  __resetForJest,
+  clearCachedData,
+  getCachedData,
+  setCachedData,
+  useIndexedDBCachedQuery,
+} from '../useIndexedDBCachedQuery';
 
 const mockCache = _cache as unknown as jest.Mock<{
   has: jest.Mock;
@@ -233,5 +239,100 @@ describe('useIndexedDBCachedQuery', () => {
         });
       },
     );
+  });
+});
+
+describe('cached data', () => {
+  const key = 'testKey';
+  const version = 1;
+
+  const factoryImplementation = mockCache.getMockImplementation();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __resetForJest();
+    mockShouldThrowError = false;
+    const store = new Map();
+    const storeCache = {
+      has: jest.fn(async (k) => store.has(k)),
+      get: jest.fn(async (k) => (store.has(k) ? {value: store.get(k)} : undefined)),
+      set: jest.fn(async (k, v) => {
+        store.set(k, v);
+      }),
+      delete: jest.fn(async (k) => {
+        store.delete(k);
+      }),
+    };
+    mockCache.mockImplementation(() => storeCache);
+  });
+
+  afterEach(() => {
+    mockCache.mockImplementation(factoryImplementation);
+  });
+
+  it('writes only data that differs from the last write', async () => {
+    await setCachedData({key, version, data: {value: 1}});
+    await setCachedData({key, version, data: {value: 1}});
+    expect(mockCache().set).toHaveBeenCalledTimes(1);
+    await setCachedData({key, version, data: {value: 2}});
+    await setCachedData({key, version, data: {value: 2}});
+    expect(mockCache().set).toHaveBeenCalledTimes(2);
+    await setCachedData({key, version, data: {value: 1}});
+    expect(mockCache().set).toHaveBeenCalledTimes(3);
+  });
+
+  it('writes the same data again under a new version', async () => {
+    const data = {value: 1};
+    await setCachedData({key, version, data});
+    await setCachedData({key, version: 2, data});
+    expect(mockCache().set).toHaveBeenCalledTimes(2);
+    expect(await getCachedData({key, version: 2})).toEqual({value: 1});
+  });
+
+  it('does not write data that matches what was loaded', async () => {
+    await mockCache().set('cache', {data: {value: 1}, version});
+    mockCache().set.mockClear();
+    await getCachedData({key, version});
+    await setCachedData({key, version, data: {value: 1}});
+    expect(mockCache().set).not.toHaveBeenCalled();
+  });
+
+  it('reads back the last write', async () => {
+    expect(await getCachedData({key, version})).toBeUndefined();
+    await setCachedData({key, version, data: {value: 1}});
+    expect(await getCachedData({key, version})).toEqual({value: 1});
+    await setCachedData({key, version, data: {value: 2}});
+    expect(await getCachedData({key, version})).toEqual({value: 2});
+  });
+
+  it('does not read back a write from another version', async () => {
+    expect(await getCachedData({key, version: 2})).toBeUndefined();
+    await setCachedData({key, version, data: {value: 1}});
+    expect(await getCachedData({key, version: 2})).toBeUndefined();
+  });
+
+  it('is not replaced by a load that began before the write', async () => {
+    mockCache().has.mockResolvedValueOnce(true);
+    mockCache().get.mockResolvedValueOnce({value: {data: {value: 1}, version}});
+    const load = getCachedData({key, version});
+    await setCachedData({key, version, data: {value: 2}});
+    await load;
+    expect(await getCachedData({key, version})).toEqual({value: 2});
+  });
+
+  it('forgets cleared data, so the same data can be written again', async () => {
+    await setCachedData({key, version, data: {value: 1}});
+    await clearCachedData({key});
+    expect(await getCachedData({key, version})).toBeUndefined();
+    await setCachedData({key, version, data: {value: 1}});
+    expect(mockCache().set).toHaveBeenCalledTimes(2);
+    expect(await getCachedData({key, version})).toEqual({value: 1});
+  });
+
+  it('forgets data it loaded before a clear', async () => {
+    await mockCache().set('cache', {data: {value: 1}, version});
+    expect(await getCachedData({key, version})).toEqual({value: 1});
+    await clearCachedData({key});
+    expect(await getCachedData({key, version})).toBeUndefined();
   });
 });

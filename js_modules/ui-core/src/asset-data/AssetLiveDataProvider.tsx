@@ -19,22 +19,19 @@ import {LiveDataThreadID} from '../live-data-provider/LiveDataThread';
 
 export function useAssetLiveData(assetKey: AssetKeyInput, thread: LiveDataThreadID = 'default') {
   const key = tokenForAssetKey(assetKey);
-  const {
-    liveData: staleData,
-    refresh: refreshStaleData,
-    refreshing: staleDataRefreshing,
-  } = AssetStaleStatusData.useLiveDataSingle(key, thread);
-  const {
-    liveData: baseData,
-    refresh: refreshBaseData,
-    refreshing: baseDataRefreshing,
-  } = AssetBaseData.useLiveDataSingle(key, thread);
+  const {liveData: staleData, refresh: refreshStaleData} = AssetStaleStatusData.useLiveDataSingle(
+    key,
+    thread,
+  );
+  const {liveData: baseData, refresh: refreshBaseData} = AssetBaseData.useLiveDataSingle(
+    key,
+    thread,
+  );
 
   const refresh = useCallback(() => {
     refreshBaseData();
     refreshStaleData();
   }, [refreshBaseData, refreshStaleData]);
-  const refreshing = baseDataRefreshing || staleDataRefreshing;
 
   if (baseData && staleData) {
     return {
@@ -43,10 +40,9 @@ export function useAssetLiveData(assetKey: AssetKeyInput, thread: LiveDataThread
         ...baseData,
       },
       refresh,
-      refreshing,
     };
   }
-  return {liveData: undefined, refresh, refreshing};
+  return {liveData: undefined, refresh};
 }
 
 export function useAssetsLiveData(
@@ -54,16 +50,12 @@ export function useAssetsLiveData(
   thread: LiveDataThreadID = 'default',
 ) {
   const keys = React.useMemo(() => assetKeys.map((key) => tokenForAssetKey(key)), [assetKeys]);
-  const {
-    liveDataByNode: staleDataByNode,
-    refresh: refreshStaleData,
-    refreshing: staleDataRefreshing,
-  } = AssetStaleStatusData.useLiveData(keys, thread);
-  const {
-    liveDataByNode: baseDataByNode,
-    refresh: refreshBaseData,
-    refreshing: baseDataRefreshing,
-  } = AssetBaseData.useLiveData(keys, thread);
+  const {liveDataByNode: staleDataByNode, refresh: refreshStaleData} =
+    AssetStaleStatusData.useLiveData(keys, thread);
+  const {liveDataByNode: baseDataByNode, refresh: refreshBaseData} = AssetBaseData.useLiveData(
+    keys,
+    thread,
+  );
   const completeDataByNode = useMemo(() => {
     const data: Record<string, LiveDataForNodeWithStaleData> = {};
     Object.keys(baseDataByNode).forEach((key) => {
@@ -79,12 +71,10 @@ export function useAssetsLiveData(
     refreshBaseData();
     refreshStaleData();
   }, [refreshBaseData, refreshStaleData]);
-  const refreshing = baseDataRefreshing || staleDataRefreshing;
 
   return {
     liveDataByNode: completeDataByNode,
     refresh,
-    refreshing,
   };
 }
 

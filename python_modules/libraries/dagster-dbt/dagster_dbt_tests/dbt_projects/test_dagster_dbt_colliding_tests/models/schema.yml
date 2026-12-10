@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: orders
+    columns:
+      - name: status
+        # dbt strips punctuation when naming generic tests, so these two distinct tests are both
+        # named `accepted_values_orders_status__a_b`.
+        tests:
+          - accepted_values:
+              values: ["a-b"]
+          - accepted_values:
+              values: ["a.b"]

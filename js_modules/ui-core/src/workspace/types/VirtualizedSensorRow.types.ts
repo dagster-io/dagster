@@ -21,7 +21,8 @@ export type RunStatus =
   | 'QUEUED'
   | 'STARTED'
   | 'STARTING'
-  | 'SUCCESS';
+  | 'SUCCESS'
+  | 'SUSPENDED';
 
 export type SensorSelector = {
   repositoryLocationName: string;
@@ -53,6 +54,7 @@ export type SingleSensorQuery = {
         description: string | null;
         name: string;
         minIntervalSeconds: number;
+        hasCursorUpdatePermissions: boolean;
         sensorType: Types.SensorType;
         targets: Array<{__typename: 'Target'; pipelineName: string}> | null;
         metadata: {
@@ -96,14 +98,10 @@ export type SingleSensorQuery = {
             updateTime: number | null;
           }>;
           nextTick: {__typename: 'DryRunInstigationTick'; timestamp: number | null} | null;
-          typeSpecificData:
-            | {__typename: 'ScheduleData'}
-            | {__typename: 'SensorData'; lastCursor: string | null}
-            | null;
         };
       }
     | {__typename: 'SensorNotFoundError'}
     | {__typename: 'UnauthorizedError'};
 };
 
-export const SingleSensorQueryVersion = '713c94fb89ff1edd1ca419cb2b5eabe4f317dcef7529a3fd6a186ca28e56b62e';
+export const SingleSensorQueryVersion = 'ceebed1dce8e45124eed78552b61150689d6cae9014e48cfe05f55f924f23eb5';

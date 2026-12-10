@@ -83,6 +83,7 @@ export type WorkspaceSensorFragment = {
   id: string;
   name: string;
   sensorType: Types.SensorType;
+  hasCursorUpdatePermissions: boolean;
   tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
   targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
   sensorState: {
@@ -92,10 +93,6 @@ export type WorkspaceSensorFragment = {
     selectorId: string;
     hasStartPermission: boolean;
     hasStopPermission: boolean;
-    typeSpecificData:
-      | {__typename: 'ScheduleData'}
-      | {__typename: 'SensorData'; lastCursor: string | null}
-      | null;
   };
 };
 
@@ -136,6 +133,7 @@ export type PartialWorkspaceRepositoryFragment = {
     id: string;
     name: string;
     sensorType: Types.SensorType;
+    hasCursorUpdatePermissions: boolean;
     tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
     targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
     sensorState: {
@@ -145,10 +143,6 @@ export type PartialWorkspaceRepositoryFragment = {
       selectorId: string;
       hasStartPermission: boolean;
       hasStopPermission: boolean;
-      typeSpecificData:
-        | {__typename: 'ScheduleData'}
-        | {__typename: 'SensorData'; lastCursor: string | null}
-        | null;
     };
   }>;
   partitionSets: Array<{
@@ -221,6 +215,7 @@ export type PartialWorkspaceLocationFragment = {
       id: string;
       name: string;
       sensorType: Types.SensorType;
+      hasCursorUpdatePermissions: boolean;
       tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
       targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
       sensorState: {
@@ -230,10 +225,6 @@ export type PartialWorkspaceLocationFragment = {
         selectorId: string;
         hasStartPermission: boolean;
         hasStopPermission: boolean;
-        typeSpecificData:
-          | {__typename: 'ScheduleData'}
-          | {__typename: 'SensorData'; lastCursor: string | null}
-          | null;
       };
     }>;
     partitionSets: Array<{
@@ -328,6 +319,7 @@ export type PartialWorkspaceLocationNodeFragment = {
             id: string;
             name: string;
             sensorType: Types.SensorType;
+            hasCursorUpdatePermissions: boolean;
             tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
             targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
             sensorState: {
@@ -337,10 +329,6 @@ export type PartialWorkspaceLocationNodeFragment = {
               selectorId: string;
               hasStartPermission: boolean;
               hasStopPermission: boolean;
-              typeSpecificData:
-                | {__typename: 'ScheduleData'}
-                | {__typename: 'SensorData'; lastCursor: string | null}
-                | null;
             };
           }>;
           partitionSets: Array<{
@@ -609,6 +597,7 @@ export type WorkspaceLocationFragment = {
       id: string;
       name: string;
       sensorType: Types.SensorType;
+      hasCursorUpdatePermissions: boolean;
       tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
       targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
       sensorState: {
@@ -618,10 +607,6 @@ export type WorkspaceLocationFragment = {
         selectorId: string;
         hasStartPermission: boolean;
         hasStopPermission: boolean;
-        typeSpecificData:
-          | {__typename: 'ScheduleData'}
-          | {__typename: 'SensorData'; lastCursor: string | null}
-          | null;
       };
     }>;
     partitionSets: Array<{
@@ -878,6 +863,7 @@ export type LocationWorkspaceQuery = {
                   id: string;
                   name: string;
                   sensorType: Types.SensorType;
+                  hasCursorUpdatePermissions: boolean;
                   tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
                   targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
                   sensorState: {
@@ -887,10 +873,6 @@ export type LocationWorkspaceQuery = {
                     selectorId: string;
                     hasStartPermission: boolean;
                     hasStopPermission: boolean;
-                    typeSpecificData:
-                      | {__typename: 'ScheduleData'}
-                      | {__typename: 'SensorData'; lastCursor: string | null}
-                      | null;
                   };
                 }>;
                 partitionSets: Array<{
@@ -1198,6 +1180,7 @@ export type WorkspaceLocationNodeFragment = {
             id: string;
             name: string;
             sensorType: Types.SensorType;
+            hasCursorUpdatePermissions: boolean;
             tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
             targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
             sensorState: {
@@ -1207,10 +1190,6 @@ export type WorkspaceLocationNodeFragment = {
               selectorId: string;
               hasStartPermission: boolean;
               hasStopPermission: boolean;
-              typeSpecificData:
-                | {__typename: 'ScheduleData'}
-                | {__typename: 'SensorData'; lastCursor: string | null}
-                | null;
             };
           }>;
           partitionSets: Array<{
@@ -1342,6 +1321,7 @@ export type WorkspaceRepositoryLocationFragment = {
       id: string;
       name: string;
       sensorType: Types.SensorType;
+      hasCursorUpdatePermissions: boolean;
       tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
       targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
       sensorState: {
@@ -1351,10 +1331,6 @@ export type WorkspaceRepositoryLocationFragment = {
         selectorId: string;
         hasStartPermission: boolean;
         hasStopPermission: boolean;
-        typeSpecificData:
-          | {__typename: 'ScheduleData'}
-          | {__typename: 'SensorData'; lastCursor: string | null}
-          | null;
       };
     }>;
     partitionSets: Array<{
@@ -1477,6 +1453,7 @@ export type WorkspaceRepositoryFragment = {
     id: string;
     name: string;
     sensorType: Types.SensorType;
+    hasCursorUpdatePermissions: boolean;
     tags: Array<{__typename: 'DefinitionTag'; key: string; value: string}>;
     targets: Array<{__typename: 'Target'; mode: string; pipelineName: string}> | null;
     sensorState: {
@@ -1486,10 +1463,6 @@ export type WorkspaceRepositoryFragment = {
       selectorId: string;
       hasStartPermission: boolean;
       hasStopPermission: boolean;
-      typeSpecificData:
-        | {__typename: 'ScheduleData'}
-        | {__typename: 'SensorData'; lastCursor: string | null}
-        | null;
     };
   }>;
   partitionSets: Array<{
@@ -1569,7 +1542,7 @@ export type WorkspaceRepositoryFragment = {
   displayMetadata: Array<{__typename: 'RepositoryMetadata'; key: string; value: string}>;
 };
 
-export const LocationWorkspaceQueryVersion = '8e4dff45086e9f3bdb86af2001e711d1c881d59d80266df3fc410ed599d16050';
+export const LocationWorkspaceQueryVersion = '44bf6a84cf24d7e0502a5082f489dbe5fa38ced4eba45031c726b1fb76600dfc';
 
 export const CodeLocationStatusQueryVersion = '5491629a2659feca3a6cf0cc976c6f59c8e78dff1193e07d7850ae4355698b04';
 

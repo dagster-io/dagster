@@ -117,6 +117,11 @@ class DagsterApiStub(object):
             request_serializer=dagster__api__pb2.ExternalSensorExecutionRequest.SerializeToString,
             response_deserializer=dagster__api__pb2.ExternalSensorExecutionReply.FromString,
         )
+        self.PollExternalRuns = channel.unary_unary(
+            "/api.DagsterApi/PollExternalRuns",
+            request_serializer=dagster__api__pb2.PollExternalRunsRequest.SerializeToString,
+            response_deserializer=dagster__api__pb2.PollExternalRunsReply.FromString,
+        )
         self.ShutdownServer = channel.unary_unary(
             "/api.DagsterApi/ShutdownServer",
             request_serializer=dagster__api__pb2.Empty.SerializeToString,
@@ -281,6 +286,12 @@ class DagsterApiServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def PollExternalRuns(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def ShutdownServer(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -432,6 +443,11 @@ def add_DagsterApiServicer_to_server(servicer, server):
             servicer.SyncExternalSensorExecution,
             request_deserializer=dagster__api__pb2.ExternalSensorExecutionRequest.FromString,
             response_serializer=dagster__api__pb2.ExternalSensorExecutionReply.SerializeToString,
+        ),
+        "PollExternalRuns": grpc.unary_unary_rpc_method_handler(
+            servicer.PollExternalRuns,
+            request_deserializer=dagster__api__pb2.PollExternalRunsRequest.FromString,
+            response_serializer=dagster__api__pb2.PollExternalRunsReply.SerializeToString,
         ),
         "ShutdownServer": grpc.unary_unary_rpc_method_handler(
             servicer.ShutdownServer,
@@ -1028,6 +1044,35 @@ class DagsterApi(object):
             "/api.DagsterApi/SyncExternalSensorExecution",
             dagster__api__pb2.ExternalSensorExecutionRequest.SerializeToString,
             dagster__api__pb2.ExternalSensorExecutionReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+        )
+
+    @staticmethod
+    def PollExternalRuns(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/api.DagsterApi/PollExternalRuns",
+            dagster__api__pb2.PollExternalRunsRequest.SerializeToString,
+            dagster__api__pb2.PollExternalRunsReply.FromString,
             options,
             channel_credentials,
             insecure,
