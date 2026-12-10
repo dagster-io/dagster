@@ -4,8 +4,9 @@ import os
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import AbstractSet, Any, cast  # noqa: UP035
+from unittest import mock
 
 import dagster as dg
 import dagster._check as check
@@ -19,6 +20,7 @@ from dagster._core.definitions.automation_condition_sensor_definition import (
 )
 from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster._core.definitions.sensor_definition import SensorType
+from dagster._core.errors import DagsterUserCodeUnreachableError
 from dagster._core.execution.backfill import PartitionBackfill
 from dagster._core.instance import DagsterInstance
 from dagster._core.instance.ref import InstanceRef
@@ -43,6 +45,7 @@ from dagster._core.types.loadable_target_origin import LoadableTargetOrigin
 from dagster._core.utils import InheritContextThreadPoolExecutor
 from dagster._core.workspace.context import WorkspaceProcessContext, WorkspaceRequestContext
 from dagster._core.workspace.load_target import GrpcServerTarget
+from dagster._daemon import sensor as sensor_daemon
 from dagster._daemon.asset_daemon import (
     _PRE_SENSOR_AUTO_MATERIALIZE_ORIGIN_ID,
     _PRE_SENSOR_AUTO_MATERIALIZE_SELECTOR_ID,
@@ -257,14 +260,20 @@ def _get_latest_ticks(context: WorkspaceRequestContext) -> Sequence[InstigatorTi
     return latest_ticks
 
 
+def _get_tick_ids_with_cursors(context: WorkspaceProcessContext) -> Sequence[int]:
+    """IDs of the automation sensor's ticks whose row stores a cursor, newest first."""
+    (sensor,) = _get_automation_sensors(context.create_request_context())
+    ticks = context.instance.get_ticks(sensor.get_remote_origin_id(), sensor.selector_id)
+    return [tick.tick_id for tick in ticks if tick.cursor is not None]
+
+
 def _get_reserved_ids_for_latest_ticks(
     context: WorkspaceProcessContext,
 ) -> Sequence[str]:
     ids = []
     request_context = context.create_request_context()
     for latest_tick in _get_latest_ticks(request_context):
-        if latest_tick.tick_data:
-            ids.extend(latest_tick.tick_data.reserved_run_ids or [])
+        ids.extend(latest_tick.tick_data.reserved_run_ids or [])
     return ids
 
 
@@ -971,6 +980,260 @@ def test_toggle_user_code() -> None:
                     assert len(runs) == 0
 
 
+@pytest.mark.parametrize(
+    "error, interrupted_status",
+    [
+        # the daemon stops mid-tick, so the next tick resumes it
+        (KeyboardInterrupt(), TickStatus.STARTED),
+        # submitting the run fails, so the next tick retries it
+        (Exception("submission failed"), TickStatus.FAILURE),
+    ],
+)
+def test_user_code_sensor_keeps_cursor_after_interrupted_tick(
+    error: BaseException, interrupted_status: TickStatus
+) -> None:
+    downstream = dg.AssetKey("downstream")
+    with (
+        get_workspace_request_context(["simple_user_code"]) as context,
+        get_threadpool_executor() as executor,
+    ):
+        time = get_current_datetime()
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+
+        # root is updated, so the sensor requests downstream, then stops before submitting the run
+        time += datetime.timedelta(seconds=35)
+        context.instance.report_runless_asset_event(dg.AssetMaterialization("root"))
+        with (
+            freeze_time(time),
+            mock.patch("dagster._daemon.sensor._submit_run_requests", side_effect=error),
+            suppress(KeyboardInterrupt),
+        ):
+            _execute_ticks(context, executor)
+        # the unfinished tick's row stores the cursor, so the daemon can resume or retry the tick
+        (tick,) = _get_latest_ticks(context.create_request_context())
+        assert tick.status == interrupted_status
+        assert _get_tick_ids_with_cursors(context) == [tick.tick_id]
+
+        # the next tick submits the run, and the finished tick's row no longer stores the cursor
+        time += datetime.timedelta(seconds=35)
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+        (tick,) = _get_latest_ticks(context.create_request_context())
+        assert tick.status == TickStatus.SUCCESS
+        assert _get_tick_ids_with_cursors(context) == []
+        runs = _get_runs_for_latest_ticks(context)
+        assert [run.asset_selection for run in runs] == [{downstream}]
+
+        # the sensor's stored cursor is the one the interrupted tick computed, which records that
+        # downstream was requested
+        (cursor,) = _get_current_cursors(context).values()
+        condition_cursor = check.not_none(cursor.get_previous_condition_cursor(downstream))
+        assert condition_cursor.previous_requested_subset.value is True
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # the daemon stops mid-tick, so the next tick resumes it
+        KeyboardInterrupt(),
+        # submitting the run fails, so the next tick retries it
+        Exception("submission failed"),
+    ],
+)
+def test_user_code_sensor_on_cron_runs_after_interrupted_tick(error: BaseException) -> None:
+    def at(hour: int, minute: int) -> datetime.datetime:
+        return datetime.datetime(2026, 1, 1, hour, minute, tzinfo=datetime.timezone.utc)
+
+    with (
+        get_workspace_request_context(["user_code_on_cron"]) as context,
+        get_threadpool_executor() as executor,
+    ):
+        # the sensor evaluates before and after the 04:00 cron tick, so it counts the tick
+        for time in (at(3, 50), at(3, 55), at(4, 1)):
+            with freeze_time(time):
+                _execute_ticks(context, executor)
+
+        # ingest updates, so the next tick requests feed, then stops before submitting its run
+        with (
+            freeze_time(at(4, 2)),
+            mock.patch("dagster._daemon.sensor._submit_run_requests", side_effect=error),
+            suppress(KeyboardInterrupt),
+        ):
+            context.instance.report_runless_asset_event(dg.AssetMaterialization("ingest"))
+            _execute_ticks(context, executor)
+
+        # the next tick resumes or retries it and submits feed's run
+        with freeze_time(at(4, 3)):
+            _execute_ticks(context, executor)
+        runs = _get_runs_for_latest_ticks(context)
+        assert [run.asset_selection for run in runs] == [{dg.AssetKey("feed")}]
+
+        # upstream updates after the cron tick, so the next evaluation requests daily_report
+        with freeze_time(at(4, 4)):
+            context.instance.report_runless_asset_event(dg.AssetMaterialization("upstream"))
+        with freeze_time(at(4, 5)):
+            _execute_ticks(context, executor)
+        runs = _get_runs_for_latest_ticks(context)
+        assert [run.asset_selection for run in runs] == [{dg.AssetKey("daily_report")}]
+
+
+def test_user_code_sensor_keeps_cursor_only_on_newest_unfinished_tick() -> None:
+    downstream = dg.AssetKey("downstream")
+    with (
+        get_workspace_request_context(["simple_user_code"]) as context,
+        get_threadpool_executor() as executor,
+    ):
+        time = get_current_datetime()
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+
+        # root is updated, so the sensor requests downstream, but the code server is unreachable
+        # while the daemon submits the run, so the daemon retries the tick on every pass
+        context.instance.report_runless_asset_event(dg.AssetMaterialization("root"))
+        with mock.patch(
+            "dagster._daemon.sensor._submit_run_requests",
+            side_effect=DagsterUserCodeUnreachableError("code server unreachable"),
+        ):
+            for _ in range(3):
+                time += datetime.timedelta(seconds=35)
+                with freeze_time(time):
+                    _execute_ticks(context, executor)
+        (sensor,) = _get_automation_sensors(context.create_request_context())
+        origin_id, selector_id = sensor.get_remote_origin_id(), sensor.selector_id
+        failed_ticks = context.instance.get_ticks(origin_id, selector_id, limit=3)
+        assert [tick.status for tick in failed_ticks] == [TickStatus.FAILURE] * 3
+        # only the newest retry's row stores the cursor
+        assert [tick.cursor is not None for tick in failed_ticks] == [True, False, False]
+
+        # once the code server is reachable, the newest retry submits the run, and no tick's row
+        # stores the cursor
+        time += datetime.timedelta(seconds=35)
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+        runs = _get_runs_for_latest_ticks(context)
+        assert [run.asset_selection for run in runs] == [{downstream}]
+        assert all(
+            tick.cursor is None for tick in context.instance.get_ticks(origin_id, selector_id)
+        )
+
+
+def test_user_code_sensor_keeps_old_cursor_when_resumed_tick_has_none() -> None:
+    def stored_cursor() -> str | None:
+        (state,) = _get_current_state(context.create_request_context()).values()
+        return check.not_none(state.sensor_instigator_data).cursor
+
+    with (
+        get_workspace_request_context(["simple_user_code"]) as context,
+        get_threadpool_executor() as executor,
+    ):
+        time = get_current_datetime()
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+        cursor_before = stored_cursor()
+        assert cursor_before is not None
+
+        # root is updated, so the sensor requests downstream, then the daemon stops before
+        # submitting the run
+        context.instance.report_runless_asset_event(dg.AssetMaterialization("root"))
+        time += datetime.timedelta(seconds=35)
+        with (
+            freeze_time(time),
+            mock.patch(
+                "dagster._daemon.sensor._submit_run_requests", side_effect=KeyboardInterrupt()
+            ),
+            suppress(KeyboardInterrupt),
+        ):
+            _execute_ticks(context, executor)
+        # remove the cursor from the tick's row, as older versions write it
+        (tick,) = _get_latest_ticks(context.create_request_context())
+        context.instance.update_tick(tick.with_cursor(None))
+
+        # the next tick resumes the tick and submits the run, and the sensor's stored cursor is
+        # unchanged
+        time += datetime.timedelta(seconds=35)
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+        runs = _get_runs_for_latest_ticks(context)
+        assert [run.asset_selection for run in runs] == [{dg.AssetKey("downstream")}]
+        assert stored_cursor() == cursor_before
+
+
+def test_user_code_sensor_requests_run_again_after_retries_run_out() -> None:
+    original_submit_run_requests = sensor_daemon._submit_run_requests  # noqa: SLF001
+    failing_run_ids: set[str] = set()
+
+    def submit_run_requests(run_ids_with_requests, *args, **kwargs):
+        # every attempt to submit the first runs the sensor requests fails
+        run_ids = {run_id for run_id, _ in run_ids_with_requests}
+        if run_ids and not failing_run_ids:
+            failing_run_ids.update(run_ids)
+        if run_ids & failing_run_ids:
+            raise Exception("submission failed")
+        yield from original_submit_run_requests(run_ids_with_requests, *args, **kwargs)
+
+    with (
+        get_workspace_request_context(["simple_user_code"]) as context,
+        get_threadpool_executor() as executor,
+    ):
+        time = get_current_datetime()
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+
+        # root is updated, so the sensor requests downstream. The daemon retries that tick until
+        # its retries run out, then starts a new tick.
+        context.instance.report_runless_asset_event(dg.AssetMaterialization("root"))
+        with mock.patch(
+            "dagster._daemon.sensor._submit_run_requests", side_effect=submit_run_requests
+        ):
+            for _ in range(6):
+                time += datetime.timedelta(seconds=35)
+                with freeze_time(time):
+                    _execute_ticks(context, executor)
+                # only the newest unfinished tick's row stores the cursor
+                assert len(_get_tick_ids_with_cursors(context)) <= 1
+        assert _get_tick_ids_with_cursors(context) == []
+
+        # the new tick evaluated from the sensor's cursor from before the failed tick, so it
+        # requested downstream again
+        runs = context.instance.get_runs()
+        assert [run.asset_selection for run in runs] == [{dg.AssetKey("downstream")}]
+
+
+def test_user_code_sensor_requests_run_again_when_too_late_to_resume() -> None:
+    with (
+        get_workspace_request_context(["simple_user_code"]) as context,
+        get_threadpool_executor() as executor,
+    ):
+        time = get_current_datetime()
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+
+        # root is updated, so the sensor requests downstream, then the daemon stops before
+        # submitting the run
+        context.instance.report_runless_asset_event(dg.AssetMaterialization("root"))
+        time += datetime.timedelta(seconds=35)
+        with (
+            freeze_time(time),
+            mock.patch(
+                "dagster._daemon.sensor._submit_run_requests", side_effect=KeyboardInterrupt()
+            ),
+            suppress(KeyboardInterrupt),
+        ):
+            _execute_ticks(context, executor)
+
+        # the daemon comes back after more than a day, too late to resume the tick, so the next
+        # tick evaluates from the sensor's cursor from before it and requests downstream again
+        (interrupted,) = _get_latest_ticks(context.create_request_context())
+        assert _get_tick_ids_with_cursors(context) == [interrupted.tick_id]
+        time += datetime.timedelta(hours=25)
+        with freeze_time(time):
+            _execute_ticks(context, executor)
+        runs = _get_runs_for_latest_ticks(context)
+        assert [run.asset_selection for run in runs] == [{dg.AssetKey("downstream")}]
+        assert _get_tick_ids_with_cursors(context) == []
+
+
 def test_custom_condition() -> None:
     with (
         get_grpc_workspace_request_context("custom_condition") as context,
@@ -1413,7 +1676,7 @@ def _get_runs_by_instigator_for_latest_ticks(
     """The runs reserved by each automation sensor's latest tick, keyed by sensor name."""
     runs_by_instigator = {}
     for tick in _get_latest_ticks(context.create_request_context()):
-        reserved_ids = (tick.tick_data.reserved_run_ids or []) if tick.tick_data else []
+        reserved_ids = tick.tick_data.reserved_run_ids or []
         runs_by_instigator[tick.instigator_name] = (
             context.instance.get_runs(filters=dg.RunsFilter(run_ids=list(reserved_ids)))
             if reserved_ids

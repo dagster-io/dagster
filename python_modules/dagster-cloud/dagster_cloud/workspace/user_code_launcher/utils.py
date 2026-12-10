@@ -2,11 +2,15 @@ import hashlib
 import json
 import os
 import uuid
+from collections.abc import Mapping
+from typing import Any
 
 import yaml
 from dagster._core.instance.ref import InstanceRef
 from dagster._serdes import serialize_value
 from dagster_cloud_cli.core.workspace import CodeLocationDeployData
+
+from dagster_cloud.storage.client import UserCodeTokens, parse_user_code_tokens
 
 DEFAULT_CODE_SERVER_PORT = 4000
 
@@ -77,11 +81,39 @@ def get_instance_ref_for_user_code(instance_ref: InstanceRef) -> InstanceRef:
                 if key not in {"agent_metrics"}
             }
 
+        api_config = new_config_dict.get("dagster_cloud_api")
+        if api_config and "user_code_tokens" in api_config:
+            new_config_dict["dagster_cloud_api"] = _api_config_with_user_code_token(api_config)
+
         custom_instance_class_data = custom_instance_class_data._replace(
             config_yaml=yaml.dump(new_config_dict)
         )
 
     return instance_ref._replace(custom_instance_class_data=custom_instance_class_data)
+
+
+def _load_user_code_tokens(value: str | Mapping[str, str]) -> UserCodeTokens:
+    """An empty value means no tokens, so code servers and runs keep the agent token."""
+    if isinstance(value, Mapping):
+        env_var = value["env"]
+        if env_var not in os.environ:
+            raise Exception(
+                f"user_code_tokens reads environment variable {env_var}, which is not set"
+            )
+        return parse_user_code_tokens(os.environ[env_var])
+    return parse_user_code_tokens(value)
+
+
+def _api_config_with_user_code_token(api_config: Mapping[str, Any]) -> dict[str, Any]:
+    """Swap in the ref's deployment token as ``agent_token`` and drop the token map."""
+    user_code_tokens = _load_user_code_tokens(api_config["user_code_tokens"])
+    new_api_config = {key: val for key, val in api_config.items() if key != "user_code_tokens"}
+    deployment = api_config.get("deployment")
+    if isinstance(deployment, str) and deployment in user_code_tokens.deployments:
+        new_api_config["agent_token"] = user_code_tokens.deployments[deployment]
+    elif user_code_tokens.branch_deployments is not None:
+        new_api_config["agent_token"] = user_code_tokens.branch_deployments
+    return new_api_config
 
 
 def get_grpc_server_env(

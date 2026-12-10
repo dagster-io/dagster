@@ -6,3 +6,31 @@ selectors:
         - method: resource_type
           value: model
         - raw_customers+
+  - name: select_with_fqn
+    description: "Selects all resources by fully qualified name."
+    definition:
+      method: fqn
+      value: "*"
+  - name: select_with_path
+    description: "Selects all resources by path."
+    definition:
+      method: path
+      value: "*"
+  - name: nested_selector
+    description: "References another selector."
+    definition:
+      method: selector
+      value: raw_customer_child_models
+  - name: nested_selector_union
+    description: "References another selector inside a union."
+    definition:
+      union:
+        - method: selector
+          value: raw_customer_child_models
+        - method: fqn
+          value: orders
+  - name: chained_nested_selector
+    description: "References a selector that itself references another selector."
+    definition:
+      method: selector
+      value: nested_selector

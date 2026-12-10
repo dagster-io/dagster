@@ -29,6 +29,8 @@ class GetLogsCapturedEventsLogsForRunEventConnection(BaseModel):
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsHealthChangedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsLogMessageEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsResourceInitFailureEvent",
@@ -41,6 +43,8 @@ class GetLogsCapturedEventsLogsForRunEventConnection(BaseModel):
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsRunStartingEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsRunCancelingEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsRunCanceledEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsRunSuspendedEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsRunResumedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsRunSuccessEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsStepWorkerStartedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsStepWorkerStartingEvent",
@@ -51,6 +55,8 @@ class GetLogsCapturedEventsLogsForRunEventConnection(BaseModel):
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsStepExpectationResultEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsMaterializationEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsObservationEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent",
+                "GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsEngineEvent",
                 "GetLogsCapturedEventsLogsForRunEventConnectionEventsHookCompletedEvent",
@@ -118,6 +124,18 @@ class GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepRestartEv
     typename__: Literal["ExecutionStepRestartEvent"] = Field(alias="__typename")
 
 
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent(
+    BaseModel
+):
+    typename__: Literal["ExecutionStepSuspendedEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent(
+    BaseModel
+):
+    typename__: Literal["ExecutionStepResumedEvent"] = Field(alias="__typename")
+
+
 class GetLogsCapturedEventsLogsForRunEventConnectionEventsHealthChangedEvent(BaseModel):
     typename__: Literal["HealthChangedEvent"] = Field(alias="__typename")
 
@@ -172,6 +190,14 @@ class GetLogsCapturedEventsLogsForRunEventConnectionEventsRunCanceledEvent(BaseM
     typename__: Literal["RunCanceledEvent"] = Field(alias="__typename")
 
 
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsRunSuspendedEvent(BaseModel):
+    typename__: Literal["RunSuspendedEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsRunResumedEvent(BaseModel):
+    typename__: Literal["RunResumedEvent"] = Field(alias="__typename")
+
+
 class GetLogsCapturedEventsLogsForRunEventConnectionEventsRunSuccessEvent(BaseModel):
     typename__: Literal["RunSuccessEvent"] = Field(alias="__typename")
 
@@ -224,6 +250,18 @@ class GetLogsCapturedEventsLogsForRunEventConnectionEventsMaterializationEvent(
 
 class GetLogsCapturedEventsLogsForRunEventConnectionEventsObservationEvent(BaseModel):
     typename__: Literal["ObservationEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent(
+    BaseModel
+):
+    typename__: Literal["ExternalRunLaunchedEvent"] = Field(alias="__typename")
+
+
+class GetLogsCapturedEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent(
+    BaseModel
+):
+    typename__: Literal["ExternalRunResultFetchedEvent"] = Field(alias="__typename")
 
 
 class GetLogsCapturedEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent(

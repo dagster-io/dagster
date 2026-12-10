@@ -7,6 +7,9 @@ query ListSensors($repositorySelector: RepositorySelector!) {
         name
         sensorState {
           status
+          nextTick {
+            timestamp
+          }
         }
         sensorType
         description
@@ -58,12 +61,54 @@ query GetSensor($sensorSelector: SensorSelector!) {
       name
       sensorState {
         status
+        nextTick {
+          timestamp
+        }
       }
       sensorType
       description
     }
     ... on SensorNotFoundError {
       message
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+mutation StartSensor($sensorSelector: SensorSelector!) {
+  startSensor(sensorSelector: $sensorSelector) {
+    __typename
+    ... on Sensor {
+      name
+      sensorState {
+        status
+      }
+    }
+    ... on SensorNotFoundError {
+      message
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+mutation StopSensor($id: String!) {
+  stopSensor(id: $id) {
+    __typename
+    ... on StopSensorMutationResult {
+      instigationState {
+        name
+        status
+      }
     }
     ... on UnauthorizedError {
       message

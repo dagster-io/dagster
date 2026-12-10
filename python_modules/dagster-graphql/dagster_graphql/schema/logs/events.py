@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Union
 
 import dagster._check as check
@@ -7,10 +8,12 @@ from dagster._core.definitions.events import (
     AssetMaterializationFailureReason,
     AssetMaterializationFailureType,
 )
+from dagster._core.definitions.launch_handle import ExternalRunLaunchHandle
+from dagster._core.definitions.metadata import MetadataValue
 from dagster._core.events import AssetLineageInfo, DagsterEventType
 from dagster._core.events.log import EventLogEntry
 from dagster._core.execution.plan.objects import ErrorSource
-from dagster._core.execution.stats import RunStepKeyStatsSnapshot
+from dagster._core.execution.stats import SUSPENDED_MARKER, RunStepKeyStatsSnapshot
 
 from dagster_graphql.implementation.events import construct_basic_params
 from dagster_graphql.implementation.fetch_runs import gen_run_by_id, get_step_stats
@@ -108,6 +111,18 @@ class GrapheneRunCancelingEvent(graphene.ObjectType):
         name = "RunCancelingEvent"
 
 
+class GrapheneRunSuspendedEvent(graphene.ObjectType):
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneRunEvent)
+        name = "RunSuspendedEvent"
+
+
+class GrapheneRunResumedEvent(graphene.ObjectType):
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneRunEvent)
+        name = "RunResumedEvent"
+
+
 class GrapheneRunCanceledEvent(graphene.ObjectType):
     class Meta:
         interfaces = (GrapheneMessageEvent, GrapheneRunEvent, GrapheneErrorEvent)
@@ -168,6 +183,35 @@ class GrapheneExecutionStepRestartEvent(graphene.ObjectType):
     class Meta:
         interfaces = (GrapheneMessageEvent, GrapheneStepEvent)
         name = "ExecutionStepRestartEvent"
+
+
+class GrapheneExecutionStepSuspendedEvent(graphene.ObjectType):
+    """The attempt ended with the step suspended, waiting on work outside the run; the step is
+    not done. Opens the "suspended" marker so the wait shows as a segment of one step, not a
+    second attempt.
+    """
+
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneStepEvent, GrapheneMarkerEvent)
+        name = "ExecutionStepSuspendedEvent"
+
+    def __init__(self, event: EventLogEntry):
+        super().__init__(
+            markerStart=SUSPENDED_MARKER, markerEnd=None, **construct_basic_params(event)
+        )
+
+
+class GrapheneExecutionStepResumedEvent(graphene.ObjectType):
+    """A later worker picked a suspended step up again; closes the "suspended" marker."""
+
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneStepEvent, GrapheneMarkerEvent)
+        name = "ExecutionStepResumedEvent"
+
+    def __init__(self, event: EventLogEntry):
+        super().__init__(
+            markerStart=None, markerEnd=SUSPENDED_MARKER, **construct_basic_params(event)
+        )
 
 
 class GrapheneExecutionStepUpForRetryEvent(graphene.ObjectType):
@@ -486,6 +530,84 @@ class GrapheneObservationEvent(graphene.ObjectType, AssetEventMixin):
         )
 
 
+class GrapheneExternalRunHandle(graphene.ObjectType):
+    engine = graphene.NonNull(graphene.String)
+    externalId = graphene.NonNull(graphene.String)
+    url = graphene.String()
+
+    class Meta:
+        name = "ExternalRunHandle"
+
+
+class GrapheneExternalRunLaunchedEvent(graphene.ObjectType):
+    """A step started work in an external engine."""
+
+    assetKeys = graphene.NonNull(graphene.List(graphene.NonNull(GrapheneAssetKey)))
+    handle = graphene.NonNull(GrapheneExternalRunHandle)
+
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneStepEvent, GrapheneDisplayableEvent)
+        name = "ExternalRunLaunchedEvent"
+
+    def __init__(self, event: EventLogEntry):
+        dagster_event = check.not_none(event.dagster_event)
+        self._launched = dagster_event.external_run_launched_data
+        keys = self._launched.asset_keys
+        label = (
+            ", ".join(key.to_user_string() for key in keys)
+            if keys
+            else check.not_none(dagster_event.step_key)
+        )
+        super().__init__(
+            label=label, description=dagster_event.message, **construct_basic_params(event)
+        )
+
+    def resolve_assetKeys(self, _graphene_info: ResolveInfo) -> Sequence[GrapheneAssetKey]:
+        return [GrapheneAssetKey(path=key.path) for key in self._launched.asset_keys]
+
+    def resolve_handle(self, _graphene_info: ResolveInfo) -> GrapheneExternalRunHandle:
+        return _graphene_external_run_handle(self._launched.handle)
+
+    def resolve_metadataEntries(self, _graphene_info: ResolveInfo):
+        from dagster_graphql.implementation.events import _to_metadata_entries
+
+        handle = self._launched.handle
+        metadata: dict[str, MetadataValue] = {
+            "engine": MetadataValue.text(handle.engine_name),
+            "external_id": MetadataValue.text(handle.external_run_id),
+        }
+        if handle.external_run_url:
+            metadata["url"] = MetadataValue.url(handle.external_run_url)
+        for key, value in handle.extras.items():
+            metadata[key] = MetadataValue.text(str(value))
+        return _to_metadata_entries(metadata)
+
+
+class GrapheneExternalRunResultFetchedEvent(graphene.ObjectType):
+    """A step read the result of an external run it launched."""
+
+    handle = graphene.NonNull(GrapheneExternalRunHandle)
+
+    class Meta:
+        interfaces = (GrapheneMessageEvent, GrapheneStepEvent)
+        name = "ExternalRunResultFetchedEvent"
+
+    def __init__(self, event: EventLogEntry):
+        self._handle = check.not_none(event.dagster_event).external_run_result_fetched_data.handle
+        super().__init__(**construct_basic_params(event))
+
+    def resolve_handle(self, _graphene_info: ResolveInfo) -> GrapheneExternalRunHandle:
+        return _graphene_external_run_handle(self._handle)
+
+
+def _graphene_external_run_handle(handle: ExternalRunLaunchHandle) -> GrapheneExternalRunHandle:
+    return GrapheneExternalRunHandle(
+        engine=handle.engine_name,
+        externalId=handle.external_run_id,
+        url=handle.external_run_url,
+    )
+
+
 class GrapheneAssetResultEventType(graphene.Union):
     class Meta:
         types = (
@@ -648,6 +770,8 @@ class GrapheneDagsterRunEvent(graphene.Union):
             GrapheneExecutionStepSuccessEvent,
             GrapheneExecutionStepUpForRetryEvent,
             GrapheneExecutionStepRestartEvent,
+            GrapheneExecutionStepSuspendedEvent,
+            GrapheneExecutionStepResumedEvent,
             GrapheneHealthChangedEvent,
             GrapheneLogMessageEvent,
             GrapheneResourceInitFailureEvent,
@@ -660,6 +784,8 @@ class GrapheneDagsterRunEvent(graphene.Union):
             GrapheneRunStartingEvent,
             GrapheneRunCancelingEvent,
             GrapheneRunCanceledEvent,
+            GrapheneRunSuspendedEvent,
+            GrapheneRunResumedEvent,
             GrapheneRunSuccessEvent,
             GrapheneStepWorkerStartedEvent,
             GrapheneStepWorkerStartingEvent,
@@ -670,6 +796,8 @@ class GrapheneDagsterRunEvent(graphene.Union):
             GrapheneStepExpectationResultEvent,
             GrapheneMaterializationEvent,
             GrapheneObservationEvent,
+            GrapheneExternalRunLaunchedEvent,
+            GrapheneExternalRunResultFetchedEvent,
             GrapheneFailedToMaterializeEvent,
             GrapheneEngineEvent,
             GrapheneHookCompletedEvent,

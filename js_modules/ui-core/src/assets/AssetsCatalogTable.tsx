@@ -2,9 +2,7 @@ import {Box, ButtonGroup} from '@dagster-io/ui-components';
 import {CreateCatalogViewButton} from '@shared/assets/CreateCatalogViewButton';
 import {useFavoriteAssets} from '@shared/assets/useFavoriteAssets';
 import * as React from 'react';
-import {useEffect, useMemo, useState} from 'react';
-import {useRouteMatch} from 'react-router-dom';
-import {useSetRecoilState} from 'recoil';
+import {useMemo, useState} from 'react';
 
 import {AssetTable} from './AssetTable';
 import {ASSET_TABLE_FRAGMENT, ASSET_WORKSPACE_NODE_FRAGMENT} from './AssetTableFragment';
@@ -15,8 +13,8 @@ import {AssetViewType, useAssetView} from './useAssetView';
 import {gql} from '../apollo-client';
 import {PYTHON_ERROR_FRAGMENT} from '../app/PythonErrorFragment';
 import {PythonErrorInfo} from '../app/PythonErrorInfo';
-import {FIFTEEN_SECONDS, useRefreshAtInterval} from '../app/QueryRefresh';
-import {currentPageAtom} from '../app/analytics';
+import {useManualRefresh} from '../app/QueryRefresh';
+import {useRefineCurrentPage} from '../app/analytics';
 import {tokenForAssetKey} from '../asset-graph/Utils';
 import {useAssetSelectionInput} from '../asset-selection/input/useAssetSelectionInput';
 import {AssetGroupSelector} from '../graphql/types';
@@ -40,15 +38,13 @@ export const AssetsCatalogTable = ({
   setPrefixPath,
   groupSelector,
 }: AssetCatalogTableProps) => {
-  const setCurrentPage = useSetRecoilState(currentPageAtom);
-  const {path} = useRouteMatch();
-  useEffect(() => {
-    setCurrentPage(({specificPath}) => ({specificPath, path: `${path}?view=AssetCatalogTable`}));
-  }, [path, setCurrentPage]);
+  useRefineCurrentPage('?view=AssetCatalogTable');
 
   const [view, setView] = useAssetView();
 
-  const {assets, loading: assetsLoading, query, error} = useAllAssets({groupSelector});
+  const {assets, assetsLoading, assetRecordsLoading, refresh, error} = useAllAssets({
+    groupSelector,
+  });
 
   const {favorites, loading: favoritesLoading} = useFavoriteAssets();
   const penultimateAssets = useMemo(() => {
@@ -80,11 +76,7 @@ export const AssetsCatalogTable = ({
     [filtered, prefixPath, view],
   );
 
-  const refreshState = useRefreshAtInterval<any>({
-    refresh: query,
-    intervalMs: 4 * FIFTEEN_SECONDS,
-    leading: true,
-  });
+  const refreshState = useManualRefresh(refresh);
 
   React.useEffect(() => {
     if (view !== 'directory' && prefixPath.length) {
@@ -96,7 +88,7 @@ export const AssetsCatalogTable = ({
     return <PythonErrorInfo error={error} />;
   }
 
-  if (!assets) {
+  if (!assets.length && (assetsLoading || assetRecordsLoading)) {
     return <LoadingSpinner purpose="page" />;
   }
 
@@ -112,7 +104,7 @@ export const AssetsCatalogTable = ({
     <AssetTable
       view={view}
       assets={displayed}
-      isLoading={loading}
+      isLoading={loading || assetRecordsLoading}
       errorState={errorState}
       actionBarComponents={
         <Box flex={{gap: 12, alignItems: 'flex-start'}}>

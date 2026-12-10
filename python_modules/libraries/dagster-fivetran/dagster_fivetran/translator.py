@@ -275,22 +275,12 @@ class FivetranWorkspaceData:
             for schema in schema_config.schemas.values():
                 if schema.enabled:
                     data.extend(
-                        FivetranConnectorTableProps(
-                            table=get_fivetran_connector_table_name(
-                                schema_name=schema.name_in_destination,
-                                table_name=table.name_in_destination,
-                            ),
-                            connector_id=connector.id,
-                            connector_name=connector.name,
-                            connector_url=connector.url,
-                            destination_id=connector.destination_id,
+                        build_fivetran_connector_table_props(
+                            connector=connector,
+                            destination=destination,
                             schema_config=schema_config,
-                            database=destination.database,
-                            service=destination.service,
-                            sync_frequency=connector.sync_frequency,
-                            schedule_type=connector.schedule_type,
-                            daily_sync_time=connector.daily_sync_time,
-                            connector_config=connector.config,
+                            schema=schema,
+                            table=table,
                         )
                         for table in schema.tables.values()
                         if table.enabled
@@ -327,6 +317,35 @@ class FivetranWorkspaceData:
             destinations_by_id=destinations_by_id_selection,
             schema_configs_by_connector_id=schema_configs_by_connector_id_selection,
         )
+
+
+def build_fivetran_connector_table_props(
+    connector: FivetranConnector,
+    destination: FivetranDestination | None,
+    schema_config: FivetranSchemaConfig,
+    schema: FivetranSchema,
+    table: FivetranTable,
+) -> FivetranConnectorTableProps:
+    """Build translator props for a table, shared by load time, run time, and the polling
+    sensor so the translator sees the same props in each.
+    """
+    return FivetranConnectorTableProps(
+        table=get_fivetran_connector_table_name(
+            schema_name=schema.name_in_destination,
+            table_name=table.name_in_destination,
+        ),
+        connector_id=connector.id,
+        connector_name=connector.name,
+        connector_url=connector.url,
+        destination_id=connector.destination_id,
+        schema_config=schema_config,
+        database=destination.database if destination else None,
+        service=destination.service if destination else None,
+        sync_frequency=connector.sync_frequency,
+        schedule_type=connector.schedule_type,
+        daily_sync_time=connector.daily_sync_time,
+        connector_config=connector.config,
+    )
 
 
 class FivetranMetadataSet(NamespacedMetadataSet):

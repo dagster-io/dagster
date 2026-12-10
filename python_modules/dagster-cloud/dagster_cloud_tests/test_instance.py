@@ -1,3 +1,4 @@
+import json
 import socket
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, cast
@@ -7,8 +8,9 @@ import pytest
 from dagster import DagsterInstance
 from dagster._core.errors import DagsterInvalidConfigError, DagsterInvariantViolationError
 from dagster._core.test_utils import environ, instance_for_test
+from dagster._serdes import serialize_value
 from dagster_cloud.auth.constants import get_hardcoded_test_user_token
-from dagster_cloud.storage.client import DEFAULT_TIMEOUT
+from dagster_cloud.storage.client import DEFAULT_TIMEOUT, UserCodeTokens
 from dagster_cloud.workspace.user_code_launcher import DEFAULT_SERVER_TTL_SECONDS
 from dagster_cloud.workspace.user_code_launcher.utils import get_instance_ref_for_user_code
 from dagster_cloud_cli.core.graphql_client import DEFAULT_RETRIES
@@ -600,3 +602,94 @@ def test_instance_backcompat(dagster_cloud_url):
                 user_code_instance.dagster_cloud_url  # ty: ignore[unresolved-attribute]
                 == DagsterInstance.from_ref(instance.ref_for_deployment("prod")).dagster_cloud_url  # ty: ignore[unresolved-attribute]
             )
+
+
+USER_CODE_TOKENS = serialize_value(
+    UserCodeTokens(deployments={"prod": "prod-token"}, branch_deployments="branch-token")
+)
+
+
+@pytest.mark.parametrize(
+    ("deployment_name", "expected_token"),
+    [("prod", "prod-token"), ("my-feature-branch", "branch-token")],
+)
+def test_user_code_gets_the_token_of_its_deployment(
+    dagster_cloud_url, deployment_name, expected_token
+):
+    with gen_agent_instance(
+        url=dagster_cloud_url,
+        token="agent-token",
+        dagster_cloud_api_config={"user_code_tokens": USER_CODE_TOKENS},
+    ) as instance:
+        agent_ref = instance.ref_for_deployment(deployment_name)
+        user_code_ref = get_instance_ref_for_user_code(agent_ref)
+
+        api_config = user_code_ref.custom_instance_class_data.config_dict["dagster_cloud_api"]  # ty: ignore[unresolved-attribute]
+        assert "user_code_tokens" not in api_config
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == expected_token  # ty: ignore[unresolved-attribute]
+        assert DagsterInstance.from_ref(agent_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[unresolved-attribute]
+
+
+def test_user_code_keeps_the_agent_token_when_no_token_matches(dagster_cloud_url):
+    with gen_agent_instance(
+        url=dagster_cloud_url,
+        token="agent-token",
+        dagster_cloud_api_config={
+            "user_code_tokens": serialize_value(UserCodeTokens(deployments={"prod": "prod-token"}))
+        },
+    ) as instance:
+        user_code_ref = get_instance_ref_for_user_code(instance.ref_for_deployment("staging"))
+
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[unresolved-attribute]
+
+
+def test_user_code_tokens_from_an_environment_variable(dagster_cloud_url):
+    with (
+        environ({"USER_CODE_TOKENS": USER_CODE_TOKENS}),
+        gen_agent_instance(
+            url=dagster_cloud_url,
+            token="agent-token",
+            dagster_cloud_api_config={"user_code_tokens": {"env": "USER_CODE_TOKENS"}},
+        ) as instance,
+    ):
+        user_code_ref = get_instance_ref_for_user_code(instance.ref_for_deployment("prod"))
+
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "prod-token"  # ty: ignore[unresolved-attribute]
+
+
+def test_empty_user_code_tokens_keep_the_agent_token(dagster_cloud_url):
+    with (
+        environ({"USER_CODE_TOKENS": ""}),
+        gen_agent_instance(
+            url=dagster_cloud_url,
+            token="agent-token",
+            dagster_cloud_api_config={"user_code_tokens": {"env": "USER_CODE_TOKENS"}},
+        ) as instance,
+    ):
+        user_code_ref = get_instance_ref_for_user_code(instance.ref_for_deployment("prod"))
+
+        api_config = user_code_ref.custom_instance_class_data.config_dict["dagster_cloud_api"]  # ty: ignore[unresolved-attribute]
+        assert "user_code_tokens" not in api_config
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[unresolved-attribute]
+
+
+@pytest.mark.parametrize(
+    "user_code_tokens",
+    [
+        "not json",
+        json.dumps(["prod-token"]),
+        json.dumps({"deployments": {"prod": "prod-token"}}),
+        json.dumps({"__class__": "UserCodeTokens", "deployments": ["prod"]}),
+        json.dumps({"__class__": "UserCodeTokens", "deployments": {"prod": 1}}),
+        serialize_value(UserCodeTokens(deployments={"prod": ""})),
+        serialize_value(UserCodeTokens(branch_deployments="")),
+    ],
+)
+def test_bad_user_code_tokens_fail_at_startup(dagster_cloud_url, user_code_tokens):
+    with pytest.raises(ValueError, match="user_code_tokens must be a serialized UserCodeTokens"):
+        with gen_agent_instance(
+            url=dagster_cloud_url,
+            token="agent-token",
+            dagster_cloud_api_config={"user_code_tokens": user_code_tokens},
+        ):
+            pass

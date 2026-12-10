@@ -3,7 +3,7 @@ import math
 import os
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 import dagster._check as check
@@ -14,6 +14,7 @@ from dagster._core.execution.context.system import PlanOrchestrationContext
 from dagster._core.execution.plan.active import ActiveExecution
 from dagster._core.execution.plan.instance_concurrency_context import InstanceConcurrencyContext
 from dagster._core.execution.plan.plan import ExecutionPlan
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryMode
 from dagster._core.execution.step_dependency_config import StepDependencyConfig
 from dagster._core.executor.base import Executor
@@ -25,6 +26,7 @@ from dagster._utils.error import SerializableErrorInfo, serializable_error_info_
 
 if TYPE_CHECKING:
     from dagster._core.execution.plan.step import ExecutionStep
+    from dagster._core.storage.event_log.base import EventLogConnection
 
 
 def _default_sleep_seconds():
@@ -87,16 +89,47 @@ class StepDelegatingExecutor(Executor):
             return int(os.environ["DAGSTER_EXECUTOR_POP_EVENTS_OFFSET"])
         return instance.event_log_storage.default_run_scoped_event_tailer_offset()
 
-    def _pop_events(
+    def _pop_all_events(
         self, instance: DagsterInstance, run_id: str, seen_storage_ids: set[int]
-    ) -> Sequence[DagsterEvent]:
+    ) -> Iterator[DagsterEvent]:
+        """Every event in the run's log so far, read one page at a time.
+
+        Each page moves the cursor the same way ``_pop_events`` does, so events still being
+        written by the steps of a crashed worker are read again rather than skipped.
+        """
+        while True:
+            conn = self._read_page(instance, run_id)
+            yield from self._events_from_page(instance, conn, seen_storage_ids)
+            if not conn.has_more:
+                return
+
+    def _cursor_after_log(self, instance: DagsterInstance, run_id: str) -> str | None:
         conn = instance.get_records_for_run(
+            run_id, of_type=set(DagsterEventType), limit=1, ascending=False
+        )
+        if not conn.records:
+            return None
+        return EventLogCursor.from_storage_id(conn.records[0].storage_id).to_string()
+
+    def _read_page(self, instance: DagsterInstance, run_id: str) -> "EventLogConnection":
+        return instance.get_records_for_run(
             run_id,
             self._event_cursor,
             of_type=set(DagsterEventType),
             limit=self._pop_events_limit,
         )
 
+    def _pop_events(
+        self, instance: DagsterInstance, run_id: str, seen_storage_ids: set[int]
+    ) -> Sequence[DagsterEvent]:
+        return self._events_from_page(instance, self._read_page(instance, run_id), seen_storage_ids)
+
+    def _events_from_page(
+        self, instance: DagsterInstance, conn: "EventLogConnection", seen_storage_ids: set[int]
+    ) -> Sequence[DagsterEvent]:
+        """The page's events not seen before; moves the cursor, keeping an overlap if the storage
+        has a tailer offset.
+        """
         dagster_events = [
             record.event_log_entry.dagster_event
             for record in conn.records
@@ -184,22 +217,36 @@ class StepDelegatingExecutor(Executor):
             ) as active_execution:
                 running_steps: dict[str, ExecutionStep] = {}
 
-                if plan_context.resume_from_failure:
+                if plan_context.resuming:
                     DagsterEvent.engine_event(
                         plan_context,
-                        "Resuming execution from failure",
+                        "Resuming execution from "
+                        + (
+                            "suspension"
+                            if plan_context.resume_mode == ResumeMode.SUSPENSION
+                            else "failure"
+                        ),
                         EngineEventData(),
                     )
 
-                    prior_events = self._pop_events(
-                        plan_context.instance,
-                        plan_context.run_id,
-                        seen_storage_ids,
-                    )
-                    for dagster_event in prior_events:
-                        yield dagster_event
-
-                    possibly_in_flight_steps = active_execution.rebuild_from_events(prior_events)
+                    if plan_context.resume_mode == ResumeMode.SUSPENSION:
+                        # The resume plan already holds what the steps need from the log, and
+                        # nothing still writes to it, so reading starts after it. Each suspended
+                        # step waits in pending and claims its concurrency slot like any other.
+                        self._event_cursor = self._cursor_after_log(
+                            plan_context.instance, plan_context.run_id
+                        )
+                        possibly_in_flight_steps = []
+                    else:
+                        # The whole log, not one page: the main loop expects only events of steps
+                        # this worker started.
+                        possibly_in_flight_steps = yield from active_execution.rebuild_from_events(
+                            self._pop_all_events(
+                                plan_context.instance,
+                                plan_context.run_id,
+                                seen_storage_ids,
+                            )
+                        )
                     for step in possibly_in_flight_steps:
                         step_handler_context = self._get_step_handler_context(
                             plan_context, [step], active_execution
@@ -258,7 +305,7 @@ class StepDelegatingExecutor(Executor):
                     # Order of events is important here. During an interation, we call handle_event, then get_steps_to_execute,
                     # then is_complete. get_steps_to_execute updates the state of ActiveExecution, and without it
                     # is_complete can return true when we're just between steps.
-                    while not active_execution.is_complete:
+                    while not active_execution.is_complete():
                         if active_execution.check_for_interrupts():
                             active_execution.mark_interrupted()
                             if not plan_context.instance.run_will_resume(plan_context.run_id):
@@ -326,6 +373,7 @@ class StepDelegatingExecutor(Executor):
                                         dagster_event.is_step_success
                                         or dagster_event.is_step_failure
                                         or dagster_event.is_step_up_for_retry
+                                        or dagster_event.is_step_suspended
                                     ):
                                         assert isinstance(dagster_event.step_key, str)
                                         del running_steps[dagster_event.step_key]
@@ -399,7 +447,7 @@ class StepDelegatingExecutor(Executor):
 
                         time.sleep(self._sleep_seconds)
                 except Exception:
-                    if not active_execution.is_complete and running_steps:
+                    if not active_execution.is_complete() and running_steps:
                         serializable_error = serializable_error_info_from_exc_info(sys.exc_info())
                         DagsterEvent.engine_event(
                             plan_context,

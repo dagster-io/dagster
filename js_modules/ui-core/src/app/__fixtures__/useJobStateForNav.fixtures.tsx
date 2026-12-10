@@ -7,25 +7,38 @@ import {
 } from '../../graphql/builders';
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
 
-export const workspaceWithJob = buildWorkspaceMocks([
-  buildWorkspaceLocationEntry({
-    name: 'some_workspace',
-    locationOrLoadError: buildRepositoryLocation({
-      name: 'location_with_job',
-      repositories: [
-        buildRepository({
-          name: 'repo_with_job',
-          pipelines: [
-            buildPipeline({
-              name: 'some_job',
-              isJob: true,
-            }),
-          ],
-        }),
-      ],
-    }),
+export const locationWithJob = buildWorkspaceLocationEntry({
+  name: 'some_workspace',
+  locationOrLoadError: buildRepositoryLocation({
+    name: 'location_with_job',
+    repositories: [
+      buildRepository({
+        name: 'repo_with_job',
+        pipelines: [
+          buildPipeline({
+            name: 'some_job',
+            isJob: true,
+          }),
+        ],
+      }),
+    ],
   }),
-]);
+});
+
+export const locationWithoutJob = buildWorkspaceLocationEntry({
+  name: 'other_workspace',
+  locationOrLoadError: buildRepositoryLocation({
+    name: 'location_without_job',
+    repositories: [
+      buildRepository({
+        name: 'repo_without_job',
+        pipelines: [],
+      }),
+    ],
+  }),
+});
+
+export const workspaceWithJob = buildWorkspaceMocks([locationWithJob]);
 
 export const workspaceWithNoRepos = buildWorkspaceMocks([
   buildWorkspaceLocationEntry({

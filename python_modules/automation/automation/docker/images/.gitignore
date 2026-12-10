@@ -1,0 +1,2 @@
+# Build contexts that image_defs.py copies in for the duration of a build.
+build_cache/

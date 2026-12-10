@@ -32,7 +32,6 @@ export type AssetDaemonTickFragment = {
       error: {__typename: 'PythonError'; message: string; stack: Array<string>};
     }>;
   } | null;
-  requestedAssetKeys: Array<{__typename: 'AssetKey'; path: Array<string>}>;
   requestedMaterializationsForAssets: Array<{
     __typename: 'RequestedMaterializationsForAsset';
     partitionKeys: Array<string>;
@@ -72,7 +71,6 @@ export type AssetDaemonTicksQuery = {
         error: {__typename: 'PythonError'; message: string; stack: Array<string>};
       }>;
     } | null;
-    requestedAssetKeys: Array<{__typename: 'AssetKey'; path: Array<string>}>;
     requestedMaterializationsForAssets: Array<{
       __typename: 'RequestedMaterializationsForAsset';
       partitionKeys: Array<string>;
@@ -81,4 +79,4 @@ export type AssetDaemonTicksQuery = {
   }>;
 };
 
-export const AssetDaemonTicksQueryVersion = '731d5882e1f9e2dab71c2ed4e4103ce8c92b3f651f14354b15bb07b67aa71f3d';
+export const AssetDaemonTicksQueryVersion = '134a7b03d1d221d4a937487c4777c6c1d55ad15033a521d6a0037de1bbe785f3';

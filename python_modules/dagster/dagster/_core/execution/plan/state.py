@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional, TypeAlias, cast
 
 from dagster_shared.serdes.serdes import (
@@ -26,6 +26,7 @@ from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
 from dagster._serdes import whitelist_for_serdes
 
 if TYPE_CHECKING:
+    from dagster._core.events.log import EventLogEntry
     from dagster._core.execution.plan.plan import StepHandleUnion
 
 
@@ -97,7 +98,10 @@ class StepOutputVersionSerializer(FieldSerializer):
         return mapping
 
 
-@whitelist_for_serdes(field_serializers={"step_output_versions": StepOutputVersionSerializer})
+@whitelist_for_serdes(
+    field_serializers={"step_output_versions": StepOutputVersionSerializer},
+    skip_when_empty_fields={"retries_before_suspending", "outputs_before_suspending"},
+)
 class KnownExecutionState(
     NamedTuple(
         "_KnownExecutionState",
@@ -110,6 +114,12 @@ class KnownExecutionState(
             ("step_output_versions", Mapping[StepOutputHandle, str]),
             ("ready_outputs", set[StepOutputHandle]),
             ("parent_state", PastExecutionState | None),
+            # step_key -> retry count, for steps whose last attempt ended with STEP_SUSPENDED: the
+            # attempt on that retry count resumes the step, and later retries restart it
+            ("retries_before_suspending", Mapping[str, int]),
+            # step_key -> names of the outputs a suspended step produced since its last retry: the
+            # attempt that picks the step up does not produce them again
+            ("outputs_before_suspending", Mapping[str, Sequence[str]]),
         ],
     )
 ):
@@ -125,6 +135,8 @@ class KnownExecutionState(
         step_output_versions: Mapping[StepOutputHandle, str] | None = None,
         ready_outputs: set[StepOutputHandle] | None = None,
         parent_state: PastExecutionState | None = None,
+        retries_before_suspending: Mapping[str, int] | None = None,
+        outputs_before_suspending: Mapping[str, Sequence[str]] | None = None,
     ):
         dynamic_mappings = check.opt_mapping_param(
             dynamic_mappings,
@@ -151,6 +163,22 @@ class KnownExecutionState(
             ),
             check.opt_set_param(ready_outputs, "ready_outputs", StepOutputHandle),
             check.opt_inst_param(parent_state, "parent_state", PastExecutionState),
+            # A dict, which skip_when_empty_fields omits when empty, so the snapshots of runs that
+            # never suspend are unchanged.
+            dict(
+                check.opt_mapping_param(
+                    retries_before_suspending,
+                    "retries_before_suspending",
+                    key_type=str,
+                    value_type=int,
+                )
+            ),
+            {
+                step_key: sorted(output_names)
+                for step_key, output_names in check.opt_mapping_param(
+                    outputs_before_suspending, "outputs_before_suspending", key_type=str
+                ).items()
+            },
         )
 
     def get_retry_state(self) -> RetryState:
@@ -180,12 +208,103 @@ class KnownExecutionState(
         return steps_to_retry, known_state.update_for_step_selection(steps_to_retry)
 
     @staticmethod
+    def build_for_suspended_run_resume(
+        instance: DagsterInstance,
+        run: DagsterRun,
+    ) -> tuple[Sequence[str], "KnownExecutionState"]:
+        """Build what a worker needs to resume a suspended run.
+
+        Returns:
+        - The steps to execute: the suspended steps and the steps downstream of them. Steps that
+          already finished are left out.
+        - The known state, which records which steps suspended, so their next attempt starts
+          with STEP_RESUMED instead of STEP_START, how many times each step was retried, so a
+          resumed retry keeps its retry number, and which outputs each suspended step produced
+          since its last retry.
+        """
+        steps, known_state = _derive_state_from_logs(instance, run)
+        suspended_step_keys, ready_outputs, retry_attempts = _suspended_steps(instance, run.run_id)
+        outputs_before_suspending: dict[str, list[str]] = {}
+        for handle in ready_outputs:
+            outputs_before_suspending.setdefault(handle.step_key, []).append(handle.output_name)
+        return steps, known_state.update_for_step_selection(steps)._replace(
+            retries_before_suspending={
+                key: retry_attempts.get(key, 0) for key in suspended_step_keys
+            },
+            previous_retry_attempts=retry_attempts,
+            # so the steps that depend on these outputs are not skipped
+            ready_outputs=ready_outputs,
+            # Kept apart from ready_outputs, to which the step-delegating executor's replay adds
+            # the outputs of attempts that failed before a retry.
+            outputs_before_suspending=outputs_before_suspending,
+        )
+
+    @staticmethod
     def build_for_reexecution(
         instance: DagsterInstance,
         parent_run: DagsterRun,
     ) -> "KnownExecutionState":
         _, known_state = _derive_state_from_logs(instance, parent_run)
         return known_state
+
+
+def _suspended_steps(
+    instance: DagsterInstance, run_id: str
+) -> tuple[Sequence[str], set[StepOutputHandle], Mapping[str, int]]:
+    """Steps whose most recent attempt ended with STEP_SUSPENDED, the outputs they produced
+    since their last retry, and how many times each step in the run was retried.
+    """
+    suspended: set[str] = set()
+    outputs: dict[str, set[StepOutputHandle]] = {}
+    retry_attempts: dict[str, int] = {}
+    for record in _all_logs_by_page(
+        instance,
+        run_id,
+        of_type={
+            DagsterEventType.STEP_SUSPENDED,
+            DagsterEventType.STEP_SUCCESS,
+            DagsterEventType.STEP_FAILURE,
+            DagsterEventType.STEP_SKIPPED,
+            DagsterEventType.STEP_OUTPUT,
+            DagsterEventType.STEP_UP_FOR_RETRY,
+        },
+    ):
+        step_key = record.step_key
+        if not step_key:
+            continue
+        if record.dagster_event_type == DagsterEventType.STEP_UP_FOR_RETRY:
+            retry_attempts[step_key] = retry_attempts.get(step_key, 0) + 1
+            # a retry restarts the step, so it produces every output again
+            outputs.pop(step_key, None)
+        elif record.dagster_event_type == DagsterEventType.STEP_OUTPUT:
+            outputs.setdefault(step_key, set()).add(
+                record.get_dagster_event().step_output_data.step_output_handle
+            )
+        elif record.dagster_event_type == DagsterEventType.STEP_SUSPENDED:
+            suspended.add(step_key)
+        else:
+            suspended.discard(step_key)
+    keys = sorted(suspended)
+    return keys, set().union(*(outputs.get(key, set()) for key in keys)), retry_attempts
+
+
+def _all_logs_by_page(
+    instance: DagsterInstance, run_id: str, of_type: set[DagsterEventType]
+) -> Iterator["EventLogEntry"]:
+    """A run's logs of the given types, read until the storage reports no more.
+
+    The Dagster+ storage caps a read that has no limit, so a single read can miss the end of a
+    long log.
+    """
+    cursor = None
+    while True:
+        connection = instance.get_records_for_run(run_id, cursor=cursor, of_type=of_type)
+        for record in connection.records:
+            yield record.event_log_entry
+        # a cursor that does not advance would otherwise loop forever
+        if not connection.has_more or connection.cursor == cursor:
+            return
+        cursor = connection.cursor
 
 
 TrackingDict: TypeAlias = dict[str, set["StepHandleUnion"]]
@@ -232,7 +351,8 @@ def _derive_state_of_past_run(
     check.opt_inst_param(parent_run, "parent_run", DagsterRun)
 
     parent_run_id = parent_run.run_id
-    parent_run_logs = instance.all_logs(
+    parent_run_logs = _all_logs_by_page(
+        instance,
         parent_run_id,
         of_type={
             DagsterEventType.STEP_START,
@@ -248,7 +368,8 @@ def _derive_state_of_past_run(
         check.not_none(parent_run.execution_plan_snapshot_id)
     )
 
-    if not execution_plan_snapshot:
+    # storage returns None for a missing snapshot despite the annotation
+    if not execution_plan_snapshot:  # ty: ignore[redundant-condition]
         raise DagsterExecutionPlanSnapshotNotFoundError(
             f"Could not load execution plan snapshot for run {parent_run_id}"
         )

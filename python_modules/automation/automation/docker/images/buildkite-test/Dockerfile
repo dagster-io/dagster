@@ -61,17 +61,25 @@ RUN apt-get update -yqq \
     pkg-config
 
 # Install Java (required by pyspark) - Java 17 for compatibility with both Spark 3 and 4
-COPY --from=eclipse-temurin:17-jdk-jammy /opt/java/openjdk /opt/java/openjdk
+COPY --from=amazoncorretto:17 /usr/lib/jvm/java-17-amazon-corretto /opt/java/openjdk
+# Corretto's lib/security/cacerts is a symlink to this Amazon Linux path, which Debian
+# lacks; without it Java trusts no certificates and HTTPS downloads (e.g. Spark --packages) fail.
+COPY --from=amazoncorretto:17 /etc/pki/ca-trust/extracted/java/cacerts /etc/pki/java/cacerts
 ENV JAVA_HOME /opt/java/openjdk
-RUN update-alternatives --install /usr/bin/java java /opt/java/openjdk/bin/java 1
+RUN update-alternatives --install /usr/bin/java java /opt/java/openjdk/bin/java 1 \
+    && /opt/java/openjdk/bin/keytool -list -cacerts -storepass changeit > /dev/null
 
 # Install various packages used in running/installing/testing Dagster:
 # - git/just (cloning dagster, running checks)
 # - nodejs/yarn (dagster UI)
 # - assorted others-- some may no longer be required, but leaving in place for now
 #
-# deb.nodesource script adds node source to apt
-RUN curl -sL https://deb.nodesource.com/setup_22.x | bash - \
+# deb.nodesource script adds node source to apt. Download it to a file first, so a failed
+# download fails the build instead of leaving apt to install Debian's older nodejs.
+RUN NODE_MAJOR=24 \
+    && curl --retry 3 --retry-delay 5 -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" -o /tmp/nodesource_setup.sh \
+    && bash /tmp/nodesource_setup.sh \
+    && rm /tmp/nodesource_setup.sh \
     # Add yarn GPG key and apt source
     && curl -sL https://dl.yarnpkg.com/debian/pubkey.gpg | \
     gpg --dearmor -o /usr/share/keyrings/yarnkey.gpg \
@@ -98,7 +106,8 @@ RUN curl -sL https://deb.nodesource.com/setup_22.x | bash - \
     unzip \
     wget \
     xz-utils \
-    yarn
+    yarn \
+    && { node --version | grep -q "^v${NODE_MAJOR}\." || { echo "expected Node ${NODE_MAJOR}, got $(node --version)" >&2; exit 1; }; }
 
 # Install FOSSA cli for analyzing our open-source dependencies
 # https://github.com/fossas/fossa-cli
@@ -175,10 +184,12 @@ RUN apt-get remove -yqq \
 FROM system_base AS snapshot_builder
 
 # Build a requirements file with all non-Dagster packages that are dependencies of a Dagster
-# package.
-RUN git clone --depth 1 https://github.com/dagster-io/dagster.git
+# package. build_cache holds the dev-install script and the packages it installs, copied from
+# the checkout that builds this image (see `buildkite_test_cm` in image_defs.py), so the
+# snapshot matches that checkout's dependency specs.
+COPY build_cache /dagster
 
-WORKDIR dagster
+WORKDIR /dagster
 
 ENV VIRTUAL_ENV=/usr/local
 ENV UV_HTTP_TIMEOUT=300
@@ -213,6 +224,14 @@ COPY --from=snapshot_builder /snapshot-reqs.txt .
 ENV UV_CACHE_DIR=/work/.cache/uv \
     UV_LINK_MODE=symlink
 
+# CI jobs run this image as root. HOME and the cache dirs point at /work so the
+# uv cache seeded below sits under HOME, where runtime tools look for it. /work
+# is sticky and world-writable so a job that does run as another UID can still
+# write its own state there.
+RUN mkdir -p /work/.cache && chmod 1777 /work /work/.cache
+ENV HOME=/work \
+    XDG_CACHE_HOME=/work/.cache
+
 # Preinstall non-Dagster packages in image so that the virtual environment
 # builds faster in Buildkite. Seeds /work/.cache/uv with extracted wheels
 # which runtime venvs symlink from.
@@ -221,43 +240,3 @@ RUN uv pip install --system -r /snapshot-reqs.txt \
 
 # New versions of debian require allowlisting folders where `git` can run
 RUN git config --system --add safe.directory \*
-
-# Open up root-owned locations that CI writes to at runtime, so they remain
-# writable when the container runs as a non-root UID.
-#
-# When the docker plugin runs this image with `propagate-uid-gid: true`, the
-# container runs as the host buildkite-agent UID (e.g. 2000). That UID has no
-# /etc/passwd entry inside the container, so it has no group memberships beyond
-# the primary one and cannot write to root-owned paths with the default 755/644
-# permissions. CI exercises several such paths at runtime:
-#
-#   - `uv pip install --system ...` writes packages into
-#     /usr/local/lib/python3.12/site-packages and entry-point scripts into
-#     /usr/local/bin (e.g. `dagster-labs image sync-aws` reinstalls
-#     automation-internal this way).
-#   - `npm install -g ...` writes modules into /usr/lib/node_modules and links
-#     binaries into /usr/local/bin (e.g. `prettier` for lint steps).
-#   - `git config --system ...` writes to /etc/gitconfig (created above by the
-#     `safe.directory` line, so it exists with mode 644 and is read-only for
-#     non-root from then on).
-#
-# `chmod -R a+w` grants write to all users on these trees. It is a blunt
-# instrument — any process in the container can modify these locations — but
-# the image is ephemeral and single-tenant per CI job, so there is no
-# meaningful security boundary to preserve. Tightening this (e.g. via a shared
-# group) would add complexity without buying anything in this environment.
-#
-# /usr/local/lib recursively covers the python site-packages directory, so it
-# does not need to be listed separately.
-RUN chmod -R a+w /usr/local/lib /usr/local/bin /usr/lib/node_modules \
-    && chmod a+w /etc/gitconfig
-
-# Provide a writable HOME and cache dirs that work for any UID at runtime.
-# When the docker plugin runs this image with `propagate-uid-gid: true`, the
-# container runs as the host buildkite-agent UID — which has no /etc/passwd
-# entry inside the container, so $HOME would otherwise default to / (read-only).
-# A sticky world-writable /work lets uv/pip/etc. write per-user state regardless
-# of which UID the container ends up running as.
-RUN mkdir -p /work/.cache && chmod -R 1777 /work
-ENV HOME=/work \
-    XDG_CACHE_HOME=/work/.cache

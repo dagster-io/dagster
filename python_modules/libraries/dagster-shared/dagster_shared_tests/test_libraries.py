@@ -84,6 +84,27 @@ def test_check_dagster_package_version(monkeypatch):
     with pytest.warns(Warning):  # patch version
         check_dagster_package_version("foo", "0.17.1")
 
+    # pre/post releases of the same release segment do not warn
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check_dagster_package_version("foo", "1.1.0.post1")
+        check_dagster_package_version("foo", "1.1.0rc0")
+        check_dagster_package_version("foo", "0.17.0.post1")
+        check_dagster_package_version("foo", "0.17.0rc0")
+
+    with pytest.warns(Warning):  # post release of a different version
+        check_dagster_package_version("foo", "1.1.1.post1")
+
+    with pytest.warns(Warning):  # post release of a different library version
+        check_dagster_package_version("foo", "0.17.1.post1")
+
+    # dagster-shared itself on a post release
+    monkeypatch.setattr(dagster_shared.version, "__version__", "1.1.0.post1")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check_dagster_package_version("foo", "1.1.0")
+        check_dagster_package_version("foo", "0.17.0")
+
 
 def test_library_version_from_core_version():
     assert library_version_from_core_version("1.1.16") == "0.17.16"

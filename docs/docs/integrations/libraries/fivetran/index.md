@@ -126,7 +126,9 @@ attributes:
 
 ## 8. Keep Fivetran's schedule active alongside Dagster
 
-By default, the first time Dagster triggers a Fivetran sync, it sets the connector's schedule to "manual", disabling Fivetran's auto-scheduling. To keep Fivetran's own schedule active while also triggering syncs from Dagster, set `disable_schedule_on_trigger: false`:
+By default (`disable_schedule_on_trigger: true`), each time Dagster triggers a Fivetran sync, it sets the connector's schedule to "manual". This removes the schedule you configured in Fivetran, and Fivetran no longer automatically retries failed syncs, because it only retries scheduled connectors.
+
+With `disable_schedule_on_trigger: false`, Fivetran keeps its schedule and its automatic retries, and Dagster can still trigger extra syncs:
 
 ```yaml
 type: dagster_fivetran.FivetranAccountComponent
@@ -139,3 +141,9 @@ attributes:
 ```
 
 When using this mode with the polling sensor enabled, the sensor automatically deduplicates materialization events to avoid double-counting syncs that were triggered by Dagster.
+
+:::note
+
+The default will change to `false` in a future release. Set `disable_schedule_on_trigger` explicitly to keep the current behavior and silence the deprecation warning.
+
+:::

@@ -8,7 +8,7 @@ version = "1!0+dev"
 description = "Package for integrating Census with Dagster."
 authors = [{name = "Dagster Labs", email = "hello@dagsterlabs.com"}]
 license = "Apache-2.0"
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.11,<3.15"
 dependencies = [
     "dagster==1!0+dev",
 ]
@@ -16,12 +16,18 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/libraries/dagster-census"
 
+[project.entry-points."dagster_dg_cli.registry_modules"]
+dagster_census = "dagster_census"
+
 [dependency-groups]
 test = [
     "dagster[test]",
     "dagster-pipes",
     "dagster-shared",
 ]
+
+[tool.uv]
+exclude-newer = "48h"
 
 [tool.uv.sources]
 dagster = { path = "../../dagster", editable = true }

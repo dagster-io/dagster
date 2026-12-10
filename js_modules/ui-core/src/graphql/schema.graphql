@@ -43,6 +43,10 @@ enum DagsterEventType {
   RESOURCE_INIT_FAILURE
   STEP_UP_FOR_RETRY
   STEP_RESTARTED
+  STEP_SUSPENDED
+  STEP_RESUMED
+  EXTERNAL_RUN_LAUNCHED
+  EXTERNAL_RUN_RESULT_FETCHED
   ASSET_MATERIALIZATION
   ASSET_MATERIALIZATION_PLANNED
   ASSET_FAILED_TO_MATERIALIZE
@@ -60,6 +64,8 @@ enum DagsterEventType {
   RUN_FAILURE
   RUN_CANCELING
   RUN_CANCELED
+  RUN_SUSPENDED
+  RUN_RESUMED
   PIPELINE_ENQUEUED
   PIPELINE_DEQUEUED
   PIPELINE_STARTING
@@ -130,6 +136,30 @@ type ExecutionStepOutputEvent implements MessageEvent & StepEvent & DisplayableE
   metadataEntries: [MetadataEntry!]!
   outputName: String!
   typeCheck: TypeCheck!
+}
+
+type ExecutionStepSuspendedEvent implements MessageEvent & StepEvent & MarkerEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  markerStart: String
+  markerEnd: String
+}
+
+type ExecutionStepResumedEvent implements MessageEvent & StepEvent & MarkerEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  markerStart: String
+  markerEnd: String
 }
 
 type ExecutionStepRestartEvent implements MessageEvent & StepEvent {
@@ -1513,6 +1543,8 @@ union DagsterRunEvent =
   | ExecutionStepSuccessEvent
   | ExecutionStepUpForRetryEvent
   | ExecutionStepRestartEvent
+  | ExecutionStepSuspendedEvent
+  | ExecutionStepResumedEvent
   | HealthChangedEvent
   | LogMessageEvent
   | ResourceInitFailureEvent
@@ -1525,6 +1557,8 @@ union DagsterRunEvent =
   | RunStartingEvent
   | RunCancelingEvent
   | RunCanceledEvent
+  | RunSuspendedEvent
+  | RunResumedEvent
   | RunSuccessEvent
   | StepWorkerStartedEvent
   | StepWorkerStartingEvent
@@ -1535,6 +1569,8 @@ union DagsterRunEvent =
   | StepExpectationResultEvent
   | MaterializationEvent
   | ObservationEvent
+  | ExternalRunLaunchedEvent
+  | ExternalRunResultFetchedEvent
   | FailedToMaterializeEvent
   | EngineEvent
   | HookCompletedEvent
@@ -1565,6 +1601,28 @@ type HealthChangedEvent implements MessageEvent & StepEvent & DisplayableEvent {
   tags: [EventTag!]!
 }
 
+type RunSuspendedEvent implements MessageEvent & RunEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  pipelineName: String!
+}
+
+type RunResumedEvent implements MessageEvent & RunEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  pipelineName: String!
+}
+
 type LogsCapturedEvent implements MessageEvent {
   runId: String!
   message: String!
@@ -1586,6 +1644,38 @@ type LogsCapturedEvent implements MessageEvent {
 type LogRetrievalShellCommand {
   stdout: String
   stderr: String
+}
+
+type ExternalRunLaunchedEvent implements MessageEvent & StepEvent & DisplayableEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  label: String
+  description: String
+  metadataEntries: [MetadataEntry!]!
+  assetKeys: [AssetKey!]!
+  handle: ExternalRunHandle!
+}
+
+type ExternalRunHandle {
+  engine: String!
+  externalId: String!
+  url: String
+}
+
+type ExternalRunResultFetchedEvent implements MessageEvent & StepEvent {
+  runId: String!
+  message: String!
+  timestamp: String!
+  level: LogLevel!
+  stepKey: String
+  solidHandleID: String
+  eventType: DagsterEventType
+  handle: ExternalRunHandle!
 }
 
 type AlertStartEvent implements MessageEvent & RunEvent {
@@ -1696,6 +1786,7 @@ enum RunStatus {
   MANAGED
   STARTING
   STARTED
+  SUSPENDED
   SUCCESS
   FAILURE
   CANCELING
@@ -2451,6 +2542,7 @@ type ExecutionPlan {
   artifactsPersisted: Boolean!
   assetSelection: [String!]!
   assetKeys: [AssetKey!]!
+  assetCheckKeys: [AssetCheckhandle!]!
 }
 
 type ExecutionStep {

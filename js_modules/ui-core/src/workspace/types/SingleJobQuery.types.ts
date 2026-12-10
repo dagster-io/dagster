@@ -37,7 +37,8 @@ export type RunStatus =
   | 'QUEUED'
   | 'STARTED'
   | 'STARTING'
-  | 'SUCCESS';
+  | 'SUCCESS'
+  | 'SUSPENDED';
 
 export type SensorType =
   | 'ASSET'
@@ -92,6 +93,7 @@ export type SingleJobQuery = {
           __typename: 'Sensor';
           id: string;
           name: string;
+          hasCursorUpdatePermissions: boolean;
           sensorType: Types.SensorType;
           sensorState: {
             __typename: 'InstigationState';
@@ -100,10 +102,6 @@ export type SingleJobQuery = {
             status: Types.InstigationStatus;
             hasStartPermission: boolean;
             hasStopPermission: boolean;
-            typeSpecificData:
-              | {__typename: 'ScheduleData'}
-              | {__typename: 'SensorData'; lastCursor: string | null}
-              | null;
           };
         }>;
       }
@@ -111,4 +109,4 @@ export type SingleJobQuery = {
     | {__typename: 'PythonError'};
 };
 
-export const SingleJobQueryVersion = '25d7a06c2c616338bb6d6e49f8df1803d82ebd77c94e2229bce8633e1dbd912f';
+export const SingleJobQueryVersion = 'b8c40a94beb3057d56edfe6d61b28d6385fb5a6a8dfff3b73423131684984582';

@@ -4,29 +4,37 @@ from contextlib import contextmanager
 from unittest import mock
 
 import boto3
+import dagster._check as check
 import moto
 import pytest
-from dagster import DagsterRunStatus
+from dagster import DagsterInstance, DagsterRunStatus
 from dagster._config import process_config, resolve_to_config_type
+from dagster._core.code_pointer import FileCodePointer
 from dagster._core.launcher.base import WorkerStatus
+from dagster._core.origin import JobPythonOrigin, RepositoryPythonOrigin
 from dagster._core.storage.tags import RUN_WORKER_ID_TAG
 from dagster._core.test_utils import create_run_for_test, environ, instance_for_test
-from dagster._serdes import ConfigurableClassData
+from dagster._core.utils import make_new_run_id
+from dagster._grpc.types import ExecuteRunArgs
+from dagster._serdes import ConfigurableClassData, serialize_value
 from dagster._utils.merger import merge_dicts
 from dagster_aws.ecs import EcsRunLauncher
 from dagster_cloud.execution.monitoring import CloudRunWorkerStatus
+from dagster_cloud.storage.client import UserCodeTokens
 from dagster_cloud.workspace.ecs import EcsUserCodeLauncher
 from dagster_cloud.workspace.ecs.client import (
     DEFAULT_ECS_GRACE_PERIOD,
     DEFAULT_ECS_TIMEOUT,
     Service,
 )
+from dagster_cloud.workspace.ecs.run_launcher import get_run_args_for_user_code
 from dagster_cloud.workspace.user_code_launcher import UserCodeLauncherEntry
 from dagster_cloud.workspace.user_code_launcher.utils import (
     deterministic_label_for_location,
     get_grpc_server_env,
 )
 from dagster_cloud_cli.core.workspace import CodeLocationDeployData
+from dagster_cloud_tests import gen_agent_instance
 
 
 @pytest.fixture
@@ -721,3 +729,34 @@ def test_config_from_container_context(monkeypatch, secrets_manager):
             ],
             "task_definition_prefix": "dagsterrun",
         }
+
+
+def test_run_args_get_the_user_code_token(dagster_cloud_url):
+    with gen_agent_instance(
+        url=dagster_cloud_url,
+        token="agent-token",
+        dagster_cloud_api_config={
+            "user_code_tokens": serialize_value(
+                UserCodeTokens(
+                    deployments={"prod": "prod-token"}, branch_deployments="branch-token"
+                )
+            )
+        },
+    ) as instance:
+        run_args = ExecuteRunArgs(
+            job_origin=JobPythonOrigin(
+                job_name="test",
+                repository_origin=RepositoryPythonOrigin(
+                    executable_path="/usr/bin/python",
+                    code_pointer=FileCodePointer(python_file="foo.py", fn_name="foo"),
+                ),
+            ),
+            run_id=make_new_run_id(),
+            instance_ref=instance.ref_for_deployment("prod"),
+        )
+
+        user_code_run_args = get_run_args_for_user_code(run_args)
+
+        assert user_code_run_args.run_id == run_args.run_id
+        user_code_ref = check.not_none(user_code_run_args.instance_ref)
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "prod-token"  # ty: ignore[unresolved-attribute]

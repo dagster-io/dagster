@@ -18,8 +18,11 @@ from dagster._core.utils import exhaust_iterator_and_yield_results_with_exceptio
 from dagster._utils import pushd
 from typing_extensions import TypeVar
 
-from dagster_dbt.asset_utils import default_metadata_from_dbt_resource_props
-from dagster_dbt.compat import DBT_PYTHON_VERSION
+from dagster_dbt.asset_utils import (
+    default_metadata_from_dbt_resource_props,
+    get_node,
+    get_upstream_unique_ids,
+)
 from dagster_dbt.core.dbt_cli_event import EventHistoryMetadata, _build_column_lineage_metadata
 
 if TYPE_CHECKING:
@@ -61,7 +64,9 @@ def _fetch_column_metadata(
         event (DbtDagsterEventType): The dbt event to append column metadata to.
         with_column_lineage (bool): Whether to include column lineage metadata in the event.
     """
-    adapter = check.not_none(invocation.adapter)
+    adapter = invocation.adapter
+    if adapter is None:
+        return {}
 
     dbt_resource_props = _get_dbt_resource_props_from_event(invocation, event)
 
@@ -102,13 +107,10 @@ def _fetch_column_metadata(
         if with_column_lineage:
             try:
                 parents = {}
-                parent_unique_ids = invocation.manifest["parent_map"].get(
-                    dbt_resource_props["unique_id"], []
-                )
-                for parent_unique_id in parent_unique_ids:
-                    dbt_parent_resource_props = invocation.manifest["nodes"].get(
-                        parent_unique_id
-                    ) or invocation.manifest["sources"].get(parent_unique_id)
+                for parent_unique_id in get_upstream_unique_ids(
+                    invocation.manifest, dbt_resource_props
+                ):
+                    dbt_parent_resource_props = get_node(invocation.manifest, parent_unique_id)
 
                     parent_name, parent_columns = invocation._get_columns_from_dbt_resource_props(  # noqa: SLF001
                         adapter=adapter, dbt_resource_props=dbt_parent_resource_props
@@ -155,7 +157,9 @@ def _fetch_row_count_metadata(
     if not isinstance(event, (AssetMaterialization, Output)):
         return None
 
-    adapter = check.not_none(invocation.adapter)
+    adapter = invocation.adapter
+    if adapter is None:
+        return None
 
     dbt_resource_props = _get_dbt_resource_props_from_event(invocation, event)
     is_view = dbt_resource_props["config"]["materialized"] == "view"
@@ -232,6 +236,13 @@ class DbtEventIterator(Iterator[T]):
                 A set of corresponding Dagster events for dbt models, with row counts attached,
                 yielded in the order they are emitted by dbt.
         """
+        if self._dbt_cli_invocation.is_fusion:
+            logger.warning(
+                "Row counts are fetched through the dbt Core adapter, which the dbt Fusion engine"
+                " does not provide. Row count metadata will not be included in the emitted events."
+            )
+            return DbtEventIterator(events=self, dbt_cli_invocation=self._dbt_cli_invocation)
+
         return self._attach_metadata(_fetch_row_count_metadata)
 
     @public
@@ -251,9 +262,15 @@ class DbtEventIterator(Iterator[T]):
                 A set of corresponding Dagster events for dbt models, with column metadata attached,
                 yielded in the order they are emitted by dbt.
         """
-        check.invariant(
-            DBT_PYTHON_VERSION is not None, "Column metadata not supported for dbt Fusion."
-        )
+        if self._dbt_cli_invocation.is_fusion:
+            logger.warning(
+                "Column metadata is fetched through the dbt Core adapter, which the dbt Fusion"
+                " engine does not provide. To emit column schema and column lineage under Fusion,"
+                " add the `dagster` dbt package's `log_column_level_metadata` macro as a post-hook"
+                " in your dbt project; `stream()` attaches the metadata it logs without this call."
+            )
+            return DbtEventIterator(events=self, dbt_cli_invocation=self._dbt_cli_invocation)
+
         fetch_metadata = lambda invocation, event: _fetch_column_metadata(
             invocation, event, with_column_lineage
         )
@@ -354,9 +371,7 @@ class DbtEventIterator(Iterator[T]):
         adapter_type = self._dbt_cli_invocation.manifest.get("metadata", {}).get("adapter_type")
         if adapter_type == "snowflake":
             try:
-                from dagster_cloud.dagster_insights import (  # ty: ignore[unresolved-import]
-                    dbt_with_snowflake_insights,
-                )
+                from dagster_cloud.dagster_insights import dbt_with_snowflake_insights  # ty: ignore[unresolved-import]
             except ImportError as e:
                 raise DagsterInvalidPropertyError(
                     "The `dagster_cloud` library is required to use the `with_insights`"
@@ -375,9 +390,7 @@ class DbtEventIterator(Iterator[T]):
             )
         elif adapter_type == "bigquery":
             try:
-                from dagster_cloud.dagster_insights import (  # ty: ignore[unresolved-import]
-                    dbt_with_bigquery_insights,
-                )
+                from dagster_cloud.dagster_insights import dbt_with_bigquery_insights  # ty: ignore[unresolved-import]
             except ImportError as e:
                 raise DagsterInvalidPropertyError(
                     "The `dagster_cloud` library is required to use the `with_insights`"

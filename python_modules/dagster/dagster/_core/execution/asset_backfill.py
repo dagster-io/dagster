@@ -3,7 +3,7 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -50,7 +50,7 @@ from dagster._core.errors import (
     DagsterDefinitionChangedDeserializationError,
     DagsterInvariantViolationError,
 )
-from dagster._core.event_api import AssetRecordsFilter
+from dagster._core.events import DagsterEventType
 from dagster._core.execution.submit_asset_runs import submit_asset_run
 from dagster._core.instance import DagsterInstance, DynamicPartitionsStore
 from dagster._core.storage.dagster_run import NOT_FINISHED_STATUSES, DagsterRunStatus, RunsFilter
@@ -69,6 +69,7 @@ from dagster._utils.caching_instance_queryer import CachingInstanceQueryer
 
 if TYPE_CHECKING:
     from dagster._core.execution.backfill import PartitionBackfill
+    from dagster._core.storage.event_log.base import AssetEventSummaryRecord
 
 
 def get_asset_backfill_run_chunk_size():
@@ -736,6 +737,20 @@ def _write_updated_backfill_data(
     return updated_backfill
 
 
+RUN_ID_QUERY_CHUNK_SIZE = 1000
+
+
+def _get_existing_run_ids(instance: DagsterInstance, run_ids: Sequence[str]) -> set[str]:
+    existing_run_ids = set()
+    for start in range(0, len(run_ids), RUN_ID_QUERY_CHUNK_SIZE):
+        existing_run_ids.update(
+            instance.get_run_ids(
+                filters=RunsFilter(run_ids=run_ids[start : start + RUN_ID_QUERY_CHUNK_SIZE])
+            )
+        )
+    return existing_run_ids
+
+
 async def _submit_runs_and_update_backfill_in_chunks(
     asset_graph_view: AssetGraphView,
     workspace_process_context: IWorkspaceProcessContext,
@@ -761,6 +776,8 @@ async def _submit_runs_and_update_backfill_in_chunks(
     num_submitted = 0
 
     reserved_run_ids = asset_backfill_iteration_result.reserved_run_ids
+    # One query per batch of ids, instead of a lookup per run in submit_asset_run
+    existing_run_ids = _get_existing_run_ids(instance, reserved_run_ids)
 
     run_request_execution_data_cache = {}
 
@@ -788,6 +805,7 @@ async def _submit_runs_and_update_backfill_in_chunks(
                 run_request_execution_data_cache,
                 {},
                 logger,
+                run_id_is_new=run_id not in existing_run_ids,
             )
         except Exception:
             DaemonErrorCapture.process_exception(
@@ -977,6 +995,7 @@ def backfill_runs_are_complete(
 
 
 def _backfill_is_stalled(
+    *,
     backfill_id: str,
     previous_backfill_data: AssetBackfillData,
     updated_backfill_data: AssetBackfillData,
@@ -1159,12 +1178,12 @@ async def execute_asset_backfill_iteration(
                 updated_backfill = updated_backfill.with_end_timestamp(get_current_timestamp())
                 instance.update_backfill(updated_backfill)
         elif _backfill_is_stalled(
-            backfill.backfill_id,
-            previous_asset_backfill_data,
-            updated_backfill_data,
-            asset_graph,
-            instance_queryer,
-            logger,
+            backfill_id=backfill.backfill_id,
+            previous_backfill_data=previous_asset_backfill_data,
+            updated_backfill_data=updated_backfill_data,
+            asset_graph=asset_graph,
+            instance_queryer=instance_queryer,
+            logger=logger,
         ):
             logger.warning(
                 f"Backfill {backfill.backfill_id} has partitions with no materialization status"
@@ -1349,89 +1368,85 @@ def get_canceling_asset_backfill_iteration_data(
     )
 
 
+def _page_asset_materializations(
+    instance: DagsterInstance, asset_key: AssetKey, after_storage_id: int
+) -> Iterator["AssetEventSummaryRecord"]:
+    """The asset's materializations after the storage id, in storage id order."""
+    while True:
+        rows = instance.get_asset_event_summary_records(
+            DagsterEventType.ASSET_MATERIALIZATION,
+            asset_key=asset_key,
+            after_storage_id=after_storage_id,
+            limit=MATERIALIZATION_CHUNK_SIZE,
+            ascending=True,
+        )
+        if not rows:
+            return
+        yield from rows
+        after_storage_id = rows[-1].storage_id
+
+
+def _iter_new_backfill_materializations(
+    instance: DagsterInstance,
+    backfill_id: str,
+    target_asset_keys: Set[AssetKey],
+    latest_storage_id: int,
+) -> Iterator[tuple[AssetKey, "AssetEventSummaryRecord"]]:
+    """The target assets' materializations by the backfill's runs after the cursor.
+
+    Reads each target asset's new materializations by asset key, which applies wipes, and matches
+    them against the backfill's run ids instead of loading their runs.
+    """
+    # Looked up on the first new row, so idle ticks skip it. The caller reads the next cursor before
+    # this, so rows at or below it come from runs in the lookup; later runs' rows are rescanned.
+    backfill_run_ids: set[str] | None = None
+    for asset_key in target_asset_keys:
+        for row in _page_asset_materializations(instance, asset_key, latest_storage_id):
+            if backfill_run_ids is None:
+                backfill_run_ids = set(
+                    instance.get_run_ids(filters=RunsFilter.for_backfill(backfill_id))
+                )
+            if row.run_id in backfill_run_ids:
+                yield asset_key, row
+
+
 def get_asset_backfill_iteration_materialized_subset(
     backfill_id: str,
     asset_backfill_data: AssetBackfillData,
     asset_graph: RemoteWorkspaceAssetGraph,
     instance_queryer: CachingInstanceQueryer,
 ) -> AssetGraphSubset:
-    """Returns the partitions that have been materialized by the backfill.
-
-    This function is a generator so we can return control to the daemon and let it heartbeat
-    during expensive operations.
-    """
+    """Returns the partitions that have been materialized by the backfill."""
     if asset_backfill_data.latest_storage_id is None:
         return asset_backfill_data.materialized_subset
 
-    recently_materialized_asset_partitions = AssetGraphSubset()
-    for asset_key in asset_backfill_data.target_subset.asset_keys:
-        cursor = None
-        has_more = True
-        while has_more:
-            materializations_result = instance_queryer.instance.fetch_materializations(
-                AssetRecordsFilter(
-                    asset_key=asset_key,
-                    after_storage_id=asset_backfill_data.latest_storage_id,
-                ),
-                cursor=cursor,
-                limit=MATERIALIZATION_CHUNK_SIZE,
+    target_subset = asset_backfill_data.target_subset
+    recently_materialized_partitions: set[AssetKeyPartitionKey] = set()
+    for asset_key, row in _iter_new_backfill_materializations(
+        instance_queryer.instance,
+        backfill_id,
+        target_subset.asset_keys,
+        asset_backfill_data.latest_storage_id,
+    ):
+        # Validate partition consistency for materializations in this backfill
+        if asset_key in target_subset.partitions_subsets_by_asset_key and row.partition is None:
+            raise DagsterBackfillFailedError(
+                f"Asset {asset_key.to_user_string()} is partitioned in the backfill target "
+                f"subset, but received an unpartitioned materialization from run {row.run_id}. "
+                f"All materializations for this asset in this backfill must be partitioned."
             )
+        elif asset_key in target_subset.non_partitioned_asset_keys and row.partition is not None:
+            raise DagsterBackfillFailedError(
+                f"Asset {asset_key.to_user_string()} is unpartitioned in the backfill target "
+                f"subset, but received a partitioned materialization (partition_key={row.partition}) "
+                f"from run {row.run_id}. All materializations for this asset in this backfill must be unpartitioned."
+            )
+        recently_materialized_partitions.add(AssetKeyPartitionKey(asset_key, row.partition))
 
-            cursor = materializations_result.cursor
-            has_more = materializations_result.has_more
-
-            run_ids = [record.run_id for record in materializations_result.records if record.run_id]
-            if run_ids:
-                run_records = instance_queryer.instance.get_run_records(
-                    filters=RunsFilter(run_ids=run_ids),
-                )
-                run_ids_in_backfill = {
-                    run_record.dagster_run.run_id
-                    for run_record in run_records
-                    if run_record.dagster_run.tags.get(BACKFILL_ID_TAG) == backfill_id
-                }
-
-                materialization_records_in_backfill = [
-                    record
-                    for record in materializations_result.records
-                    if record.run_id in run_ids_in_backfill
-                ]
-
-                # Validate partition consistency for materializations in this backfill
-                asset_is_partitioned_in_target = (
-                    asset_key in asset_backfill_data.target_subset.partitions_subsets_by_asset_key
-                )
-                asset_is_non_partitioned_in_target = (
-                    asset_key in asset_backfill_data.target_subset.non_partitioned_asset_keys
-                )
-
-                for record in materialization_records_in_backfill:
-                    if asset_is_partitioned_in_target and record.partition_key is None:
-                        raise DagsterBackfillFailedError(
-                            f"Asset {asset_key.to_user_string()} is partitioned in the backfill target "
-                            f"subset, but received an unpartitioned materialization from run {record.run_id}. "
-                            f"All materializations for this asset in this backfill must be partitioned."
-                        )
-                    elif asset_is_non_partitioned_in_target and record.partition_key is not None:
-                        raise DagsterBackfillFailedError(
-                            f"Asset {asset_key.to_user_string()} is unpartitioned in the backfill target "
-                            f"subset, but received a partitioned materialization (partition_key={record.partition_key}) "
-                            f"from run {record.run_id}. All materializations for this asset in this backfill must be unpartitioned."
-                        )
-
-                recently_materialized_asset_partitions |= AssetGraphSubset.from_asset_partition_set(
-                    {
-                        AssetKeyPartitionKey(asset_key, record.partition_key)
-                        for record in materialization_records_in_backfill
-                    },
-                    asset_graph,
-                )
-
-    updated_materialized_subset = (
-        asset_backfill_data.materialized_subset | recently_materialized_asset_partitions
+    # Build the subset once: merging one subset per asset copies the growing subset each time.
+    return asset_backfill_data.materialized_subset | AssetGraphSubset.from_asset_partition_set(
+        recently_materialized_partitions, asset_graph
     )
-
-    return updated_materialized_subset
 
 
 def _get_subset_in_target_subset(
@@ -2229,17 +2244,14 @@ def _get_failed_asset_graph_subset(
         planned_asset_keys = instance_queryer.get_planned_materializations_for_run(
             run_id=run.run_id
         )
-        completed_asset_keys = instance_queryer.get_current_materializations_for_run(
-            run_id=run.run_id
-        )
-        failed_asset_keys = planned_asset_keys - completed_asset_keys
 
         if (
             run.tags.get(ASSET_PARTITION_RANGE_START_TAG)
             and run.tags.get(ASSET_PARTITION_RANGE_END_TAG)
             and run.tags.get(PARTITION_NAME_TAG) is None
         ):
-            # reconstruct the partition keys from a chunked backfill run
+            # A ranged run can materialize some partitions of an asset and fail on others, so take
+            # every planned asset's full range and let the materialized_subset subtraction drop the successes.
             partition_range = PartitionKeyRange(
                 start=run.tags[ASSET_PARTITION_RANGE_START_TAG],
                 end=run.tags[ASSET_PARTITION_RANGE_END_TAG],
@@ -2247,12 +2259,16 @@ def _get_failed_asset_graph_subset(
             candidate_subset = AssetGraphSubset.from_entity_subsets(
                 [
                     asset_graph_view.get_entity_subset_in_range(asset_key, partition_range)
-                    for asset_key in failed_asset_keys
+                    for asset_key in planned_asset_keys
                 ]
             )
 
         else:
             # a regular backfill run that run on a single partition
+            completed_asset_keys = instance_queryer.get_current_materializations_for_run(
+                run_id=run.run_id
+            )
+            failed_asset_keys = planned_asset_keys - completed_asset_keys
             partition_key = run.tags.get(PARTITION_NAME_TAG)
             candidate_subset = AssetGraphSubset.from_asset_partition_set(
                 {AssetKeyPartitionKey(asset_key, partition_key) for asset_key in failed_asset_keys},

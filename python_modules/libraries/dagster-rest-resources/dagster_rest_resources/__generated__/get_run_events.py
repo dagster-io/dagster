@@ -30,6 +30,8 @@ class GetRunEventsLogsForRunEventConnection(BaseModel):
                 "GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuccessEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsExecutionStepUpForRetryEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsHealthChangedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsLogMessageEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsResourceInitFailureEvent",
@@ -42,6 +44,8 @@ class GetRunEventsLogsForRunEventConnection(BaseModel):
                 "GetRunEventsLogsForRunEventConnectionEventsRunStartingEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsRunCancelingEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsRunCanceledEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsRunSuspendedEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsRunResumedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsRunSuccessEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsStepWorkerStartedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsStepWorkerStartingEvent",
@@ -52,6 +56,8 @@ class GetRunEventsLogsForRunEventConnection(BaseModel):
                 "GetRunEventsLogsForRunEventConnectionEventsStepExpectationResultEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsMaterializationEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsObservationEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent",
+                "GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsFailedToMaterializeEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsEngineEvent",
                 "GetRunEventsLogsForRunEventConnectionEventsHookCompletedEvent",
@@ -192,6 +198,26 @@ class GetRunEventsLogsForRunEventConnectionEventsExecutionStepRestartEvent(BaseM
     event_type: Optional[DagsterEventType] = Field(alias="eventType")
 
 
+class GetRunEventsLogsForRunEventConnectionEventsExecutionStepSuspendedEvent(BaseModel):
+    typename__: Literal["ExecutionStepSuspendedEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsExecutionStepResumedEvent(BaseModel):
+    typename__: Literal["ExecutionStepResumedEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
 class GetRunEventsLogsForRunEventConnectionEventsHealthChangedEvent(BaseModel):
     typename__: Literal["HealthChangedEvent"] = Field(alias="__typename")
     run_id: str = Field(alias="runId")
@@ -312,6 +338,26 @@ class GetRunEventsLogsForRunEventConnectionEventsRunCanceledEvent(BaseModel):
     event_type: Optional[DagsterEventType] = Field(alias="eventType")
 
 
+class GetRunEventsLogsForRunEventConnectionEventsRunSuspendedEvent(BaseModel):
+    typename__: Literal["RunSuspendedEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsRunResumedEvent(BaseModel):
+    typename__: Literal["RunResumedEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
 class GetRunEventsLogsForRunEventConnectionEventsRunSuccessEvent(BaseModel):
     typename__: Literal["RunSuccessEvent"] = Field(alias="__typename")
     run_id: str = Field(alias="runId")
@@ -404,6 +450,28 @@ class GetRunEventsLogsForRunEventConnectionEventsMaterializationEvent(BaseModel)
 
 class GetRunEventsLogsForRunEventConnectionEventsObservationEvent(BaseModel):
     typename__: Literal["ObservationEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsExternalRunLaunchedEvent(BaseModel):
+    typename__: Literal["ExternalRunLaunchedEvent"] = Field(alias="__typename")
+    run_id: str = Field(alias="runId")
+    message: str
+    timestamp: str
+    level: LogLevel
+    step_key: Optional[str] = Field(alias="stepKey")
+    event_type: Optional[DagsterEventType] = Field(alias="eventType")
+
+
+class GetRunEventsLogsForRunEventConnectionEventsExternalRunResultFetchedEvent(
+    BaseModel
+):
+    typename__: Literal["ExternalRunResultFetchedEvent"] = Field(alias="__typename")
     run_id: str = Field(alias="runId")
     message: str
     timestamp: str

@@ -1,5 +1,5 @@
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import AbstractSet, Any, Callable, NamedTuple  # noqa: UP035
 
@@ -24,6 +24,7 @@ from dagster._core.execution.job_execution_result import JobExecutionResult
 from dagster._core.execution.plan.execute_plan import inner_plan_execution_iterator
 from dagster._core.execution.plan.plan import ExecutionPlan
 from dagster._core.execution.plan.state import KnownExecutionState
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryMode
 from dagster._core.execution.step_dependency_config import StepDependencyConfig
 from dagster._core.instance import DagsterInstance, InstanceRef
@@ -56,11 +57,20 @@ def execute_run_iterator(
     job: IJob,
     dagster_run: DagsterRun,
     instance: DagsterInstance,
-    resume_from_failure: bool = False,
+    *,
+    resume_mode: ResumeMode | None = None,
 ) -> Iterator[DagsterEvent]:
+    """Execute a run, or, with ``resume_mode``, resume one that already has RUN_START.
+
+    A ``FAILURE`` resume keeps the full plan and relies on the step-delegating executor's replay
+    to skip finished steps, while a ``SUSPENSION`` resume narrows the plan to the unfinished steps
+    so it works on every executor. The two differ by choice, not necessity: crash recovery only
+    ever runs on step-delegating executors, and is intentionally left as-is for now.
+    """
     check.inst_param(job, "job", IJob)
     check.inst_param(dagster_run, "dagster_run", DagsterRun)
     check.inst_param(instance, "instance", DagsterInstance)
+    resuming = resume_mode is not None
 
     if dagster_run.status == DagsterRunStatus.CANCELED:
         # This can happen if the run was force-terminated while it was starting
@@ -72,7 +82,7 @@ def execute_run_iterator(
 
         return gen_execute_on_cancel()
 
-    if not resume_from_failure:
+    if not resuming:
         if dagster_run.status not in (DagsterRunStatus.NOT_STARTED, DagsterRunStatus.STARTING):
             if dagster_run.is_finished:
 
@@ -115,13 +125,18 @@ def execute_run_iterator(
 
     else:
         check.invariant(
-            dagster_run.status == DagsterRunStatus.STARTED
-            or dagster_run.status == DagsterRunStatus.STARTING,
+            dagster_run.status
+            in (DagsterRunStatus.STARTED, DagsterRunStatus.STARTING, DagsterRunStatus.SUSPENDED),
             desc=(
-                f"Run of {dagster_run.job_name} ({dagster_run.run_id}) in state {dagster_run.status}, expected STARTED or STARTING because it's "
-                "resuming from a run worker failure"
+                f"Run of {dagster_run.job_name} ({dagster_run.run_id}) in state {dagster_run.status}, expected STARTED, STARTING or SUSPENDED because it's "
+                "resuming from a run worker failure or a suspension"
             ),
         )
+        if dagster_run.status == DagsterRunStatus.SUSPENDED:
+            check.invariant(
+                resume_mode == ResumeMode.SUSPENSION,
+                "A SUSPENDED run can only be resumed with ResumeMode.SUSPENSION.",
+            )
 
     if (
         dagster_run.resolved_op_selection
@@ -141,7 +156,15 @@ def execute_run_iterator(
             asset_check_selection=dagster_run.asset_check_selection,
         )
 
-    execution_plan = _get_execution_plan_from_run(job, dagster_run, instance)
+    # TODO: a crash-recovery resume (ResumeMode.FAILURE) of a run that suspended earlier
+    # rebuilds the full plan, so on the in-process and multiprocess executors it re-runs finished
+    # steps and starts their external work again. Cloud has crash recovery off; OSS k8s with resume enabled does not.
+    execution_plan = _get_execution_plan_from_run(
+        job,
+        dagster_run,
+        instance,
+        only_unfinished_steps=resume_mode == ResumeMode.SUSPENSION,
+    )
     if isinstance(job, ReconstructableJob):
         job = job.with_repository_load_data(execution_plan.repository_load_data)
 
@@ -159,7 +182,7 @@ def execute_run_iterator(
                 raise_on_error=False,
                 executor_defs=None,
                 output_capture=None,
-                resume_from_failure=resume_from_failure,
+                resume_mode=resume_mode,
             ),
         )
     )
@@ -652,25 +675,35 @@ def _get_execution_plan_from_run(
     job: IJob,
     dagster_run: DagsterRun,
     instance: DagsterInstance,
+    only_unfinished_steps: bool = False,
 ) -> ExecutionPlan:
+    """Rebuild the run's plan, or with ``only_unfinished_steps`` the plan for resuming a suspended
+    run: finished steps are left out, so no executor revisits them, and their outputs are read
+    back from this run like any step-subset execution.
+    """
     execution_plan_snapshot = (
         instance.get_execution_plan_snapshot(dagster_run.execution_plan_snapshot_id)
         if dagster_run.execution_plan_snapshot_id
         else None
     )
 
+    step_keys_to_execute = dagster_run.step_keys_to_execute
+    known_state = execution_plan_snapshot.initial_known_state if execution_plan_snapshot else None
+    if only_unfinished_steps:
+        step_keys_to_execute, known_state = KnownExecutionState.build_for_suspended_run_resume(
+            instance, dagster_run
+        )
+
     return create_execution_plan(
         job,
         run_config=dagster_run.run_config,
-        step_keys_to_execute=dagster_run.step_keys_to_execute,
+        step_keys_to_execute=step_keys_to_execute,
         instance_ref=instance.get_ref() if instance.is_persistent else None,
         tags=dagster_run.tags,
         repository_load_data=(
             execution_plan_snapshot.repository_load_data if execution_plan_snapshot else None
         ),
-        known_state=(
-            execution_plan_snapshot.initial_known_state if execution_plan_snapshot else None
-        ),
+        known_state=known_state,
     )
 
 
@@ -728,8 +761,9 @@ def job_execution_iterator(
         job_context (PlanOrchestrationContext):
         execution_plan (ExecutionPlan):
     """
-    # TODO: restart event?
-    if not job_context.resume_from_failure:
+    if job_context.resume_mode == ResumeMode.SUSPENSION:
+        yield DagsterEvent.job_resumed(job_context)
+    elif not job_context.resuming:
         yield DagsterEvent.job_start(job_context)
 
     job_exception_info = None
@@ -737,11 +771,24 @@ def job_execution_iterator(
     failed_steps: list[
         DagsterEvent
     ] = []  # A list of failed steps, with the earliest failure event at the front
+    # steps whose latest attempt ended with STEP_SUSPENDED. An executor that resumes a run replays
+    # the earlier workers' events first, so a step's old suspension is cleared by any later event
+    # that shows the step running or finished.
+    suspended_step_keys: set[str] = set()
     generator_closed = False
     try:
         for event in job_context.executor.execute(job_context, execution_plan):
             if event.is_step_failure:
                 failed_steps.append(event)
+            if event.is_step_suspended:
+                suspended_step_keys.add(check.not_none(event.step_key))
+            elif event.step_key and (
+                event.is_step_start
+                or event.is_step_resumed
+                or event.is_step_success
+                or event.is_step_failure
+            ):
+                suspended_step_keys.discard(event.step_key)
 
             # Telemetry
             log_dagster_event(event, job_context)
@@ -829,10 +876,35 @@ def job_execution_iterator(
                     failure_reason=RunFailureReason.STEP_FAILURE,
                     first_step_failure_event=failed_steps[0],
                 )
+        elif suspended_step_keys:
+            # If the run was canceled after the last step ended, write RUN_CANCELED instead of
+            # RUN_SUSPENDED, or the run would later be resumed although the user canceled it.
+            reloaded_run = job_context.instance.get_run_by_id(job_context.run_id)
+            if reloaded_run and reloaded_run.status == DagsterRunStatus.CANCELING:
+                event = DagsterEvent.job_canceled(
+                    job_context,
+                    error_info=None,
+                    message="Run was canceled while it had suspended steps.",
+                )
+            else:
+                event = _suspend_run(job_context, suspended_step_keys)
         else:
             event = DagsterEvent.job_success(job_context)
         if not generator_closed:
             yield event
+
+
+def _suspend_run(
+    job_context: PlanOrchestrationContext, suspended_step_keys: Iterable[str]
+) -> DagsterEvent:
+    """The run-end event for a run with suspended steps: it moves the run to SUSPENDED with no
+    process behind it until something resumes it.
+    """
+    steps = ", ".join(sorted(suspended_step_keys))
+    return DagsterEvent.job_suspended(
+        job_context,
+        f"Run suspended: step(s) {steps} suspended. The run will be resumed by a later worker.",
+    )
 
 
 class ExecuteRunWithPlanIterable:

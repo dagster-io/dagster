@@ -42,7 +42,8 @@ export type RunStatus =
   | 'QUEUED'
   | 'STARTED'
   | 'STARTING'
-  | 'SUCCESS';
+  | 'SUCCESS'
+  | 'SUSPENDED';
 
 export type RunsFilter = {
   createdAfter?: number | null | undefined;
@@ -101,6 +102,7 @@ export type JobMetadataQuery = {
           __typename: 'Sensor';
           id: string;
           name: string;
+          hasCursorUpdatePermissions: boolean;
           sensorType: Types.SensorType;
           targets: Array<{__typename: 'Target'; pipelineName: string; mode: string}> | null;
           sensorState: {
@@ -110,10 +112,6 @@ export type JobMetadataQuery = {
             status: Types.InstigationStatus;
             hasStartPermission: boolean;
             hasStopPermission: boolean;
-            typeSpecificData:
-              | {__typename: 'ScheduleData'}
-              | {__typename: 'SensorData'; lastCursor: string | null}
-              | null;
           };
         }>;
       }
@@ -179,6 +177,7 @@ export type JobMetadataFragment = {
     __typename: 'Sensor';
     id: string;
     name: string;
+    hasCursorUpdatePermissions: boolean;
     sensorType: Types.SensorType;
     targets: Array<{__typename: 'Target'; pipelineName: string; mode: string}> | null;
     sensorState: {
@@ -188,10 +187,6 @@ export type JobMetadataFragment = {
       status: Types.InstigationStatus;
       hasStartPermission: boolean;
       hasStopPermission: boolean;
-      typeSpecificData:
-        | {__typename: 'ScheduleData'}
-        | {__typename: 'SensorData'; lastCursor: string | null}
-        | null;
     };
   }>;
 };
@@ -211,4 +206,4 @@ export type RunMetadataFragment = {
   }>;
 };
 
-export const JobMetadataQueryVersion = '42558b05c2bcdea56a428ab77c2f477601fec1628e24b82841e0eb4199e28067';
+export const JobMetadataQueryVersion = '7f709c3ae8f2044e4a74aaadee71c734b6d05a7de7e808853df59825e782b5f6';

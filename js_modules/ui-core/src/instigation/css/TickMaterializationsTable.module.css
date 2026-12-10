@@ -7,3 +7,19 @@
 .rowGrid > * {
   justify-content: center;
 }
+
+.heading {
+  height: 100%;
+  padding: 0 24px;
+  line-height: 34px;
+  color: var(--color-text-light);
+  background: var(--color-background-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.checkLink {
+  min-width: 0;
+  flex: 1;
+}

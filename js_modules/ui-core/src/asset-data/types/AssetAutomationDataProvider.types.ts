@@ -59,6 +59,7 @@ export type AssetAutomationQuery = {
           __typename: 'Sensor';
           id: string;
           name: string;
+          hasCursorUpdatePermissions: boolean;
           sensorType: Types.SensorType;
           sensorState: {
             __typename: 'InstigationState';
@@ -67,10 +68,6 @@ export type AssetAutomationQuery = {
             status: Types.InstigationStatus;
             hasStartPermission: boolean;
             hasStopPermission: boolean;
-            typeSpecificData:
-              | {__typename: 'ScheduleData'}
-              | {__typename: 'SensorData'; lastCursor: string | null}
-              | null;
           };
         }
     >;
@@ -111,6 +108,7 @@ export type AssetAutomationFragment = {
         __typename: 'Sensor';
         id: string;
         name: string;
+        hasCursorUpdatePermissions: boolean;
         sensorType: Types.SensorType;
         sensorState: {
           __typename: 'InstigationState';
@@ -119,10 +117,6 @@ export type AssetAutomationFragment = {
           status: Types.InstigationStatus;
           hasStartPermission: boolean;
           hasStopPermission: boolean;
-          typeSpecificData:
-            | {__typename: 'ScheduleData'}
-            | {__typename: 'SensorData'; lastCursor: string | null}
-            | null;
         };
       }
   >;
@@ -153,6 +147,7 @@ export type AssetInstigatorFragment_Sensor = {
   __typename: 'Sensor';
   id: string;
   name: string;
+  hasCursorUpdatePermissions: boolean;
   sensorType: Types.SensorType;
   sensorState: {
     __typename: 'InstigationState';
@@ -161,10 +156,6 @@ export type AssetInstigatorFragment_Sensor = {
     status: Types.InstigationStatus;
     hasStartPermission: boolean;
     hasStopPermission: boolean;
-    typeSpecificData:
-      | {__typename: 'ScheduleData'}
-      | {__typename: 'SensorData'; lastCursor: string | null}
-      | null;
   };
 };
 
@@ -172,4 +163,4 @@ export type AssetInstigatorFragment =
   | AssetInstigatorFragment_Schedule
   | AssetInstigatorFragment_Sensor;
 
-export const AssetAutomationQueryVersion = 'ba290842b1e65f256ea3b1e95285e050da5a8ee50ecf34b6228299e7dd605425';
+export const AssetAutomationQueryVersion = 'ebbd04ae78862eda0d51eb928fbaf6aefb7b0bc1a33b4486c65cf006570f7624';

@@ -11,6 +11,8 @@ from .enums import (
     InsightsAlertComparisonOperator,
     InstigatorType,
     IssueStatus,
+    PartitionRangeStatus,
+    ReportingUnitType,
     RunStatus,
 )
 
@@ -45,6 +47,7 @@ class AlertPolicyFields(BaseModel):
                 "AlertPolicyFieldsAlertTargetsMetricMonitorAssetSelectionThresholdTarget",
                 "AlertPolicyFieldsAlertTargetsMetricMonitorFavoritesThresholdTarget",
                 "AlertPolicyFieldsAlertTargetsMetricMonitorAssetSelectionViewThresholdTarget",
+                "AlertPolicyFieldsAlertTargetsMetricMonitorDeploymentThresholdTarget",
                 "AlertPolicyFieldsAlertTargetsCreditLimitTarget",
                 "AlertPolicyFieldsAlertTargetsLongRunningJobThresholdTarget",
                 "AlertPolicyFieldsAlertTargetsRunResultTarget",
@@ -220,6 +223,12 @@ class AlertPolicyFieldsAlertTargetsMetricMonitorAssetSelectionViewThresholdTarge
     )
 
 
+class AlertPolicyFieldsAlertTargetsMetricMonitorDeploymentThresholdTarget(BaseModel):
+    typename__: Literal["MetricMonitorDeploymentThresholdTarget"] = Field(
+        alias="__typename"
+    )
+
+
 class AlertPolicyFieldsAlertTargetsCreditLimitTarget(BaseModel):
     typename__: Literal["CreditLimitTarget"] = Field(alias="__typename")
     credit_limit: int = Field(alias="creditLimit")
@@ -296,6 +305,44 @@ class AlertPolicyFieldsPolicyOptions(BaseModel):
     renotify_interval_minutes: Optional[int] = Field(alias="renotifyIntervalMinutes")
 
 
+class ColumnLineageFields(BaseModel):
+    label: str
+    lineage: List["ColumnLineageFieldsLineage"]
+
+
+class ColumnLineageFieldsLineage(BaseModel):
+    column_name: str = Field(alias="columnName")
+    column_deps: List["ColumnLineageFieldsLineageColumnDeps"] = Field(
+        alias="columnDeps"
+    )
+
+
+class ColumnLineageFieldsLineageColumnDeps(BaseModel):
+    asset_key: "ColumnLineageFieldsLineageColumnDepsAssetKey" = Field(alias="assetKey")
+    column_name: str = Field(alias="columnName")
+
+
+class ColumnLineageFieldsLineageColumnDepsAssetKey(BaseModel):
+    path: list[str]
+
+
+class CustomMetricFields(BaseModel):
+    id: str
+    metadata_key: str = Field(alias="metadataKey")
+    display_name: Optional[str] = Field(alias="displayName")
+    description: Optional[str]
+    unit_type: Optional[ReportingUnitType] = Field(alias="unitType")
+    create_timestamp: Optional[float] = Field(alias="createTimestamp")
+    update_timestamp: Optional[float] = Field(alias="updateTimestamp")
+
+
+class DefaultPartitionStatusFields(BaseModel):
+    materialized_partitions: list[str] = Field(alias="materializedPartitions")
+    failed_partitions: list[str] = Field(alias="failedPartitions")
+    materializing_partitions: list[str] = Field(alias="materializingPartitions")
+    unmaterialized_partitions: list[str] = Field(alias="unmaterializedPartitions")
+
+
 class IssueFields(BaseModel):
     public_id: str = Field(alias="publicId")
     title: str
@@ -369,6 +416,20 @@ class SecretFieldsUpdatedBy(BaseModel):
     email: str
 
 
+class TimePartitionStatusFields(BaseModel):
+    ranges: List["TimePartitionStatusFieldsRanges"]
+
+
+class TimePartitionStatusFieldsRanges(BaseModel):
+    start_key: str = Field(alias="startKey")
+    end_key: str = Field(alias="endKey")
+    status: PartitionRangeStatus
+
+
 AlertPolicyFields.model_rebuild()
+ColumnLineageFields.model_rebuild()
+CustomMetricFields.model_rebuild()
+DefaultPartitionStatusFields.model_rebuild()
 IssueFields.model_rebuild()
 SecretFields.model_rebuild()
+TimePartitionStatusFields.model_rebuild()

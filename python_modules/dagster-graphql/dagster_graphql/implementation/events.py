@@ -245,11 +245,15 @@ def from_dagster_event_record(event_record: EventLogEntry, pipeline_name: str) -
         GrapheneExecutionStepInputEvent,
         GrapheneExecutionStepOutputEvent,
         GrapheneExecutionStepRestartEvent,
+        GrapheneExecutionStepResumedEvent,
         GrapheneExecutionStepSkippedEvent,
         GrapheneExecutionStepStartEvent,
         GrapheneExecutionStepSuccessEvent,
+        GrapheneExecutionStepSuspendedEvent,
         GrapheneExecutionStepUpForRetryEvent,
         GrapheneExpectationResult,
+        GrapheneExternalRunLaunchedEvent,
+        GrapheneExternalRunResultFetchedEvent,
         GrapheneFailedToMaterializeEvent,
         GrapheneHandledOutputEvent,
         GrapheneHealthChangedEvent,
@@ -269,9 +273,11 @@ def from_dagster_event_record(event_record: EventLogEntry, pipeline_name: str) -
         GrapheneRunDequeuedEvent,
         GrapheneRunEnqueuedEvent,
         GrapheneRunFailureEvent,
+        GrapheneRunResumedEvent,
         GrapheneRunStartEvent,
         GrapheneRunStartingEvent,
         GrapheneRunSuccessEvent,
+        GrapheneRunSuspendedEvent,
         GrapheneStepExpectationResultEvent,
         GrapheneStepWorkerStartedEvent,
         GrapheneStepWorkerStartingEvent,
@@ -297,6 +303,10 @@ def from_dagster_event_record(event_record: EventLogEntry, pipeline_name: str) -
         )
     elif dagster_event.event_type == DagsterEventType.STEP_RESTARTED:
         return GrapheneExecutionStepRestartEvent(**basic_params)
+    elif dagster_event.event_type == DagsterEventType.STEP_SUSPENDED:
+        return GrapheneExecutionStepSuspendedEvent(event=event_record)
+    elif dagster_event.event_type == DagsterEventType.STEP_RESUMED:
+        return GrapheneExecutionStepResumedEvent(event=event_record)
     elif dagster_event.event_type == DagsterEventType.STEP_SUCCESS:
         return GrapheneExecutionStepSuccessEvent(**basic_params)
     elif dagster_event.event_type == DagsterEventType.STEP_INPUT:
@@ -321,6 +331,10 @@ def from_dagster_event_record(event_record: EventLogEntry, pipeline_name: str) -
         return GrapheneObservationEvent(
             event=event_record,
         )
+    elif dagster_event.event_type == DagsterEventType.EXTERNAL_RUN_LAUNCHED:
+        return GrapheneExternalRunLaunchedEvent(event=event_record)
+    elif dagster_event.event_type == DagsterEventType.EXTERNAL_RUN_RESULT_FETCHED:
+        return GrapheneExternalRunResultFetchedEvent(event=event_record)
     elif dagster_event.event_type == DagsterEventType.ASSET_FAILED_TO_MATERIALIZE:
         return GrapheneFailedToMaterializeEvent(event=event_record)
     elif dagster_event.event_type == DagsterEventType.ASSET_HEALTH_CHANGED:
@@ -362,6 +376,10 @@ def from_dagster_event_record(event_record: EventLogEntry, pipeline_name: str) -
         DagsterEventType.PIPELINE_CANCELING,
     ):
         return GrapheneRunCancelingEvent(pipelineName=pipeline_name, **basic_params)
+    elif dagster_event.event_type == DagsterEventType.RUN_SUSPENDED:
+        return GrapheneRunSuspendedEvent(pipelineName=pipeline_name, **basic_params)
+    elif dagster_event.event_type == DagsterEventType.RUN_RESUMED:
+        return GrapheneRunResumedEvent(pipelineName=pipeline_name, **basic_params)
     elif dagster_event.event_type in (
         DagsterEventType.RUN_CANCELED,
         DagsterEventType.PIPELINE_CANCELED,

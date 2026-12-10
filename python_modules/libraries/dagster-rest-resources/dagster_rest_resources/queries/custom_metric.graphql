@@ -1,0 +1,87 @@
+fragment CustomMetricFields on CustomMetric {
+  id
+  metadataKey
+  displayName
+  description
+  unitType
+  createTimestamp
+  updateTimestamp
+}
+
+query ListCustomMetrics {
+  customMetrics {
+    ...CustomMetricFields
+  }
+}
+
+query GetCustomMetricsLimits {
+  customMetricsLimits {
+    maxCustomMetrics
+    currentCount
+    remaining
+  }
+}
+
+mutation CreateCustomMetric($customMetricInput: CustomMetricInput!) {
+  createCustomMetric(customMetricInput: $customMetricInput) {
+    __typename
+    ... on CreateCustomMetricSuccess {
+      customMetric {
+        ...CustomMetricFields
+      }
+    }
+    ... on CustomMetricError {
+      message
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+mutation UpdateCustomMetric(
+  $customMetricId: String!
+  $customMetricUpdateInput: CustomMetricUpdateInput!
+) {
+  updateCustomMetric(
+    customMetricId: $customMetricId
+    customMetricUpdateInput: $customMetricUpdateInput
+  ) {
+    __typename
+    ... on UpdateCustomMetricSuccess {
+      customMetric {
+        ...CustomMetricFields
+      }
+    }
+    ... on CustomMetricError {
+      message
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+mutation DeleteCustomMetric($customMetricId: String!) {
+  deleteCustomMetric(customMetricId: $customMetricId) {
+    __typename
+    ... on DeleteCustomMetricSuccess {
+      customMetricId
+    }
+    ... on CustomMetricError {
+      message
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}

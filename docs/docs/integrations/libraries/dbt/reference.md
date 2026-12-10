@@ -110,6 +110,22 @@ my_dbt_project = DbtProject(
 
 This is useful when you need access to compiled SQL in asset metadata, descriptions, or custom translators.
 
+### Skipping dbt package installation
+
+Preparation runs `dbt deps` whenever your project declares packages in `packages.yml` or `dependencies.yml`. If you install packages yourself, for example because `dbt deps` must run behind a proxy that is unavailable when Dagster starts, pass `install_deps=False` to skip this step. Dagster then runs `dbt parse` against the packages already present in your `dbt_packages` directory:
+
+```python
+from pathlib import Path
+from dagster_dbt import DbtProject
+
+my_dbt_project = DbtProject(
+    project_dir=Path("path/to/dbt_project"),
+    install_deps=False,
+)
+```
+
+This applies everywhere the project is prepared: `prepare_if_dev()`, `dagster-dbt project prepare-and-package`, and `DbtProjectComponent`.
+
 ## Selecting a profiles directory, profile and target for your dbt project
 
 You can specify which connection information dbt should use when parsing and executing your models. This can be done by passing the profiles directory, profile and target when creating your <PyObject section="libraries" integration="dbt" object="DbtProject" module="dagster_dbt" /> object. These fields are optional - the default values defined in your dbt project will be used for each parameter that is not passed.
@@ -542,6 +558,33 @@ By default, Dagster does not load dbt source tests as asset checks. To enable th
   path="docs_snippets/docs_snippets/integrations/dbt/dbt.py"
 />
 
+### dbt unit tests
+
+Dagster doesn't model [dbt unit tests](https://docs.getdbt.com/docs/build/unit-tests) as asset checks. A unit test runs a model's logic against mocked inputs, so its result says nothing about the data in the asset. They're best run in CI rather than in production runs.
+
+`dbt build` runs unit tests by default. To keep them out of the runs Dagster launches, exclude them in your definition. The exclusion also applies when only some of the dbt assets are materialized.
+
+```python
+@dbt_assets(manifest=my_dbt_project.manifest_path, exclude="resource_type:unit_test")
+def my_dbt_assets(context: dg.AssetExecutionContext, dbt: DbtCliResource):
+    yield from dbt.cli(["build"], context=context).stream()
+```
+
+If you use the `DbtProjectComponent`, set `exclude` in `defs.yaml`:
+
+```yaml
+type: dagster_dbt.DbtProjectComponent
+attributes:
+  project: '{{ project_root }}/path/to/dbt_project'
+  exclude: 'resource_type:unit_test'
+```
+
+Then run the unit tests in CI with dbt directly:
+
+```shell
+dbt test --select "test_type:unit"
+```
+
 ## Customizing asset materialization metadata
 
 Dagster supports fetching additional metadata at dbt execution time to attach as [materialization metadata](/guides/build/assets/metadata-and-tags), which is recorded each time your models are rebuilt and displayed in the Dagster UI.
@@ -571,6 +614,8 @@ Once your dbt models have been materialized, you can view the row count data in 
 :::note
 
 To use this feature, you'll need to be on at least `dagster>=1.8.0` and `dagster-dbt>=0.24.0`.
+
+This feature is not supported on the dbt Fusion engine. For more information, see [Dagster & dbt Fusion](/integrations/libraries/dbt/dbt-fusion#limitations).
 
 :::
 

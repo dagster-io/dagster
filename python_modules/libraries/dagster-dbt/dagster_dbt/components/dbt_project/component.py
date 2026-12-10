@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -26,6 +27,7 @@ from dagster_dbt.asset_utils import (
     DBT_DEFAULT_EXCLUDE,
     DBT_DEFAULT_SELECT,
     DBT_DEFAULT_SELECTOR,
+    _validate_no_mixed_partitions_defs,
     build_dbt_specs,
     get_node,
 )
@@ -63,6 +65,7 @@ class DbtProjectArgs(dg.Resolvable):
     packaged_project_dir: str | None = None
     state_path: str | None = None
     prepare_project_cli_args: list[str] | None = None
+    install_deps: bool | None = None
 
 
 def resolve_dbt_project(context: ResolutionContext, model) -> DbtProjectManager:
@@ -77,6 +80,19 @@ def resolve_dbt_project(context: ResolutionContext, model) -> DbtProjectManager:
     # resolve the project_dir relative to where this component is defined
     args = replace(args, project_dir=context.resolve_source_relative_path(args.project_dir))
     return DbtProjectArgsManager(args)
+
+
+def resolve_dbt_executable(context: ResolutionContext, model: str | None) -> str | None:
+    value = None if model is None else context.resolve_value(model, as_type=str)
+    # a template such as `{{ env.DBT_EXECUTABLE }}` renders None when unset; treat that as unset
+    if value is None:
+        return None
+    value = os.path.expanduser(value)
+    # a bare name is looked up on PATH; anything with a separator is a path, resolved from the
+    # defs.yaml folder like `project` so it does not depend on the invoking process's cwd
+    if "/" not in value and os.sep not in value:
+        return value
+    return os.fspath(context.resolve_source_relative_path(value))
 
 
 DbtMetadataAddons: TypeAlias = Literal["column_metadata", "row_count", "insights"]
@@ -123,6 +139,10 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
                 {
                     "project_dir": "path/to/dbt_project",
                     "prepare_project_cli_args": ["compile", "--quiet"],
+                },
+                {
+                    "project_dir": "path/to/dbt_project",
+                    "install_deps": False,
                 },
             ],
         ),
@@ -211,6 +231,15 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
             description="Whether to prepare the dbt project every time in `dagster dev` or `dg` cli calls."
         ),
     ] = True
+    dbt_executable: Annotated[
+        str | None,
+        Resolver(
+            resolve_dbt_executable,
+            model_field_type=str | None,
+            description="The dbt executable to run: a name on PATH, or a path. A relative path is resolved from the folder containing this defs.yaml. Defaults to `dbtf` if it is on PATH, otherwise `dbt`.",
+            examples=["/usr/local/bin/dbt", "bin/dbt", "{{ env.DBT_EXECUTABLE }}"],
+        ),
+    ] = None
 
     @property
     def defs_state_config(self) -> DefsStateConfig:
@@ -323,10 +352,14 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
 
     @cached_property
     def _project_manager(self) -> DbtProjectManager:
-        if isinstance(self.project, DbtProject):
-            return NoopDbtProjectManager(self.project)
-        else:
-            return self.project
+        manager = (
+            NoopDbtProjectManager(self.project)
+            if isinstance(self.project, DbtProject)
+            else self.project
+        )
+        if self.dbt_executable is None:
+            return manager
+        return manager.with_dbt_executable(self.dbt_executable)
 
     @cached_property
     def dbt_project(self) -> DbtProject:
@@ -361,6 +394,9 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
             project=project,
             io_manager_key=None,
         )
+
+        _validate_no_mixed_partitions_defs(asset_specs)
+
         op_spec = self._get_op_spec(project)
 
         @dg.multi_asset(
@@ -376,7 +412,10 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
         )
         def _fn(context: dg.AssetExecutionContext):
             with _set_resolution_context(res_ctx):
-                yield from self.execute(context=context, dbt=DbtCliResource(project))
+                yield from self.execute(
+                    context=context,
+                    dbt=DbtCliResource(project),
+                )
 
         return dg.Definitions(assets=[_fn])
 
@@ -475,6 +514,11 @@ class DbtProjectComponentTranslator(
         else:
             dbt_props = get_node(manifest, unique_id)
             spec = self.component.translation(base_spec, dbt_props)
+            # Preserve explicit meta.dagster.asset_key on the dbt node so component-level
+            # key/key_prefix translation does not override it and break dependencies.
+            dbt_meta = dbt_props.get("config", {}).get("meta", {}) or dbt_props.get("meta", {})
+            if dbt_meta.get("dagster", {}).get("asset_key"):
+                spec = spec.replace_attributes(key=base_spec.key)
         return spec.merge_attributes(metadata={DAGSTER_DBT_TRANSLATOR_METADATA_KEY: self})
 
 

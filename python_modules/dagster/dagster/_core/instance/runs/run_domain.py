@@ -310,8 +310,10 @@ class RunDomain:
         # created on an older version before it was being set
         if execution_plan_snapshot and asset_graph:
             adjusted_steps = []
+            steps_changed = False
             for step in execution_plan_snapshot.steps:
                 adjusted_outputs = []
+                step_changed = False
                 for output in step.outputs:
                     asset_key = output.properties.asset_key if output.properties else None
                     adjusted_output = output
@@ -340,12 +342,20 @@ class RunDomain:
                                         asset_execution_type=asset_node.execution_type
                                     )
                                 )
+                                step_changed = True
 
                     adjusted_outputs.append(adjusted_output)
 
-                adjusted_steps.append(step._replace(outputs=adjusted_outputs))
+                if step_changed:
+                    adjusted_steps.append(step._replace(outputs=adjusted_outputs))
+                    steps_changed = True
+                else:
+                    adjusted_steps.append(step)
 
-            execution_plan_snapshot = execution_plan_snapshot._replace(steps=adjusted_steps)
+            # Keep the original snapshot when nothing changed, so that its cached snapshot id
+            # (which hashes the whole plan) is reused across the many runs created from one plan.
+            if steps_changed:
+                execution_plan_snapshot = execution_plan_snapshot._replace(steps=adjusted_steps)
 
         execution_plan_snapshot_id = (
             self.ensure_persisted_execution_plan_snapshot(
@@ -722,27 +732,22 @@ class RunDomain:
         or if it was associated with an asset that will be re-executed.
         """
         from dagster._core.definitions.asset_checks.asset_check_spec import AssetCheckKey
-        from dagster._core.events import (
-            AssetCheckEvaluation,
-            DagsterEventType,
-            StepMaterializationData,
-        )
+        from dagster._core.events import AssetCheckEvaluation, DagsterEventType
 
         # figure out the set of assets that were materialized and checks that successfully executed
+        executed_keys: set[AssetOrCheckKey] = set(
+            self._instance.get_asset_keys_for_run(
+                run_id, of_type=DagsterEventType.ASSET_MATERIALIZATION
+            )
+        )
+        blocking_failure_keys: set[AssetKey] = set()
         logs = self._instance.all_logs(
             run_id=run_id,
-            of_type={
-                DagsterEventType.ASSET_MATERIALIZATION,
-                DagsterEventType.ASSET_CHECK_EVALUATION,
-            },
+            of_type=DagsterEventType.ASSET_CHECK_EVALUATION,
         )
-        executed_keys: set[AssetOrCheckKey] = set()
-        blocking_failure_keys: set[AssetKey] = set()
         for log in logs:
             event_data = log.dagster_event.event_specific_data if log.dagster_event else None
-            if isinstance(event_data, StepMaterializationData):
-                executed_keys.add(event_data.materialization.asset_key)
-            elif isinstance(event_data, AssetCheckEvaluation):
+            if isinstance(event_data, AssetCheckEvaluation):
                 # blocking asset checks did not "successfully execute", so we keep track
                 # of them and their associated assets
                 if event_data.blocking and not event_data.passed:

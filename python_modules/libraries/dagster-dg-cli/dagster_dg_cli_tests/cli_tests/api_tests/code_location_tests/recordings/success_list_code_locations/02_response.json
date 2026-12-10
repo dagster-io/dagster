@@ -5,5 +5,12 @@
       {"name": "loc-a", "loadStatus": "LOADED"},
       {"name": "loc-b", "loadStatus": "LOADING"}
     ]
+  },
+  "workspaceOrError": {
+    "__typename": "Workspace",
+    "locationEntries": [
+      {"name": "loc-a", "locationOrLoadError": {"__typename": "RepositoryLocation"}},
+      {"name": "loc-b", "locationOrLoadError": null}
+    ]
   }
 }

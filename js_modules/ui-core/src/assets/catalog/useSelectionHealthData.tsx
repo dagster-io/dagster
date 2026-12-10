@@ -16,6 +16,8 @@ type SelectionHealthData = {
 type SelectionFilterData = {
   assets: ReturnType<typeof useAllAssets>['assets'];
   loading: boolean;
+  // Assets without definitions may still be arriving; see `useAllAssets`.
+  assetRecordsLoading: boolean;
 };
 
 export const SelectionHealthDataContext = React.createContext<{
@@ -29,7 +31,8 @@ export const SelectionHealthDataContext = React.createContext<{
 });
 
 export const SelectionHealthDataProvider = ({children}: {children: React.ReactNode}) => {
-  const [selections, setSelections] = React.useState<Set<string>>(() => new Set());
+  // Watcher count per selection. An observer is rendered only while its count is above zero.
+  const watcherCounts: Map<string, number> = useMemo(() => new Map(), []);
 
   /**
    * Whenever new listeners are added to a registry, we need to force a re-render of the SelectionHealthDataObserver
@@ -51,25 +54,29 @@ export const SelectionHealthDataProvider = ({children}: {children: React.ReactNo
       setHealthData?: (data: SelectionHealthData) => void;
       setFilterData?: (data: SelectionFilterData) => void;
     }) => {
-      setSelections((selections) => {
-        const newSelections = new Set(selections);
-        newSelections.add(selection);
-        return newSelections;
-      });
+      watcherCounts.set(selection, (watcherCounts.get(selection) ?? 0) + 1);
       const registry = getSelectionRegistry(selection, registries);
       const unwatch = registry.watchSelection(setHealthData, setFilterData);
       forceRerender();
       return () => {
         unwatch();
+        const count = (watcherCounts.get(selection) ?? 1) - 1;
+        if (count > 0) {
+          watcherCounts.set(selection, count);
+        } else {
+          // Drop the registry too, so a later watcher isn't handed the unmounted observer's data.
+          watcherCounts.delete(selection);
+          delete registries[selection];
+        }
         forceRerender();
       };
     },
-    [registries],
+    [registries, watcherCounts],
   );
 
   return (
     <SelectionHealthDataContext.Provider value={{watchSelection}}>
-      {Array.from(selections).map((selection) => {
+      {Array.from(watcherCounts.keys()).map((selection) => {
         const registry = getSelectionRegistry(selection, registries);
         return (
           <SelectionHealthDataObserver
@@ -101,12 +108,12 @@ const SelectionHealthDataObserver = React.memo(
     const skipFilters = !filterListeners.size && !healthListeners.size;
     const skipHealth = !healthListeners.size;
 
-    const {assets, loading} = useAllAssets();
+    const {assets, assetsLoading, assetRecordsLoading} = useAllAssets();
 
     const {filtered, loading: filterLoading} = useAssetSelectionFiltering<(typeof assets)[number]>({
       assets,
       assetSelection: selection,
-      loading,
+      loading: assetsLoading,
       includeExternalAssets: true,
       skip: skipFilters,
     });
@@ -118,7 +125,10 @@ const SelectionHealthDataObserver = React.memo(
       loading: filterLoading || skipFilters,
     });
 
-    const isLoading = loading || filtered.length !== Object.keys(liveDataByNode).length;
+    const isLoading =
+      assetsLoading ||
+      assetRecordsLoading ||
+      filtered.length !== Object.keys(liveDataByNode).length;
 
     const healthData: SelectionHealthData = useMemo(
       () => ({
@@ -130,8 +140,8 @@ const SelectionHealthDataObserver = React.memo(
     );
 
     const filterData: SelectionFilterData = useMemo(
-      () => ({assets: filtered, loading: filterLoading}),
-      [filtered, filterLoading],
+      () => ({assets: filtered, loading: filterLoading, assetRecordsLoading}),
+      [filtered, filterLoading, assetRecordsLoading],
     );
 
     const dataRef = useUpdatingRef({filterData, healthData});
@@ -185,6 +195,7 @@ export const useSelectionFilterData = ({selection, skip}: {selection: string; sk
   const [filterData, setFilterData] = React.useState<SelectionFilterData>(() => ({
     assets: [],
     loading: false,
+    assetRecordsLoading: false,
   }));
 
   useLayoutEffect(() => {

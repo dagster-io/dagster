@@ -1,0 +1,148 @@
+mutation LaunchBackfill($backfillParams: LaunchBackfillParams!) {
+  launchPartitionBackfill(backfillParams: $backfillParams) {
+    __typename
+    ... on LaunchBackfillSuccess {
+      backfillId
+    }
+    ... on PartitionSetNotFoundError {
+      message
+    }
+    ... on PartitionKeysNotFoundError {
+      message
+    }
+    ... on InvalidStepError {
+      invalidStepKey
+    }
+    ... on InvalidOutputError {
+      stepKey
+      invalidOutputName
+    }
+    ... on RunConfigValidationInvalid {
+      errors {
+        message
+      }
+    }
+    ... on PipelineNotFoundError {
+      message
+    }
+    ... on RunConflict {
+      message
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+    ... on InvalidSubsetError {
+      message
+    }
+    ... on PresetNotFoundError {
+      message
+    }
+    ... on ConflictingExecutionParamsError {
+      message
+    }
+    ... on NoModeProvidedError {
+      message
+    }
+  }
+}
+
+query ListJobPartitionSets($repositorySelector: RepositorySelector!, $jobName: String!) {
+  partitionSetsOrError(repositorySelector: $repositorySelector, pipelineName: $jobName) {
+    __typename
+    ... on PartitionSets {
+      results {
+        name
+      }
+    }
+    ... on PipelineNotFoundError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+query GetBackfill($backfillId: String!) {
+  partitionBackfillOrError(backfillId: $backfillId) {
+    __typename
+    ... on PartitionBackfill {
+      id
+      status
+      isAssetBackfill
+      jobName
+      creationTime
+      endTimestamp
+      numPartitions
+      numCancelable
+      error {
+        message
+      }
+      partitionStatusCounts {
+        runStatus
+        count
+      }
+      assetBackfillData {
+        assetBackfillStatuses {
+          __typename
+          ... on AssetPartitionsStatusCounts {
+            assetKey {
+              path
+            }
+            numPartitionsTargeted
+            numPartitionsInProgress
+            numPartitionsMaterialized
+            numPartitionsFailed
+          }
+          ... on UnpartitionedAssetStatus {
+            assetKey {
+              path
+            }
+            inProgress
+            materialized
+            failed
+          }
+        }
+      }
+    }
+    ... on BackfillNotFoundError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+query GetBackfillStatus($backfillId: String!) {
+  partitionBackfillOrError(backfillId: $backfillId) {
+    __typename
+    ... on PartitionBackfill {
+      status
+    }
+    ... on BackfillNotFoundError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+
+mutation CancelBackfill($backfillId: String!) {
+  cancelPartitionBackfill(backfillId: $backfillId) {
+    __typename
+    ... on CancelBackfillSuccess {
+      backfillId
+    }
+    ... on UnauthorizedError {
+      message
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}

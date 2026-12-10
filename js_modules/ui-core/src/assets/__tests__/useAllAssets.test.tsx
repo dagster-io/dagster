@@ -1,25 +1,32 @@
 import {MockedProvider} from '@apollo/client/testing';
-import {renderHook, waitFor} from '@testing-library/react';
+import {act, renderHook, waitFor} from '@testing-library/react';
 
+import {AppContext} from '../../app/AppContext';
 import {
   buildAssetKey,
   buildAssetNode,
   buildAssetRecord,
   buildAssetRecordConnection,
   buildDefinitionTag,
+  buildPythonError,
   buildRepository,
   buildRepositoryLocation,
   buildTeamAssetOwner,
+  buildTimeWindowFreshnessPolicy,
   buildUserAssetOwner,
   buildWorkspaceLocationEntry,
 } from '../../graphql/builders';
-import {buildQueryMock} from '../../testing/mocking';
+import {buildQueryMock, getMockResultFn} from '../../testing/mocking';
 import {cache as mockedCache} from '../../util/idb-lru-cache';
 import {WorkspaceProvider} from '../../workspace/WorkspaceContext/WorkspaceContext';
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
 import {useAllAssets} from '../AssetsCatalogTable';
 import {AssetCatalogTableQueryVersion} from '../types/AssetsCatalogTable.types';
-import {AssetRecordsQuery, AssetRecordsQueryVariables} from '../types/useAllAssets.types';
+import {
+  AssetRecordsQuery,
+  AssetRecordsQueryVariables,
+  AssetRecordsQueryVersion,
+} from '../types/useAllAssets.types';
 import {ASSET_RECORDS_QUERY, AssetRecord} from '../useAllAssets';
 
 interface MockCacheInstance {
@@ -44,6 +51,7 @@ jest.mock('../../util/idb-lru-cache', () => {
       mockedCacheInstance.constructorArgs = args;
       return mockedCacheInstance;
     },
+    deleteCache: jest.fn(),
   };
 });
 
@@ -103,11 +111,37 @@ describe('useAllAssets', () => {
       },
     });
 
-    expect(result.current.loading).toBe(true);
+    expect(result.current.assetRecordsLoading).toBe(true);
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(result.current.assetRecordsLoading).toBe(false);
     });
     expect(result.current.assets?.length).toBe(5);
+  });
+
+  it('clears assetsLoading once the workspace loads, before the records arrive', async () => {
+    const mock = createMock({nodes: [buildAssetRecord({id: 'asset-id-1'})], returnedCursor: null});
+
+    const {result} = renderHook(() => useAllAssets({batchLimit: 2}), {
+      wrapper(props) {
+        return (
+          <MockedProvider mocks={[mock, ...buildWorkspaceMocks([], {delay: 10})]}>
+            <WorkspaceProvider>{props.children}</WorkspaceProvider>
+          </MockedProvider>
+        );
+      },
+    });
+
+    expect(result.current.assetsLoading).toBe(true);
+    await waitFor(() => {
+      expect(result.current.assetsLoading).toBe(false);
+    });
+    expect(result.current.assetRecordsLoading).toBe(true);
+    expect(result.current.assets).toEqual([]);
+
+    await waitFor(() => {
+      expect(result.current.assetRecordsLoading).toBe(false);
+    });
+    expect(result.current.assets?.length).toBe(1);
   });
 
   it('Loads from Indexeddb cache and also requests latest data', async () => {
@@ -144,6 +178,470 @@ describe('useAllAssets', () => {
     });
   });
 
+  it('does not request asset records until skip is turned off', async () => {
+    const mock = createMock({nodes: [buildAssetRecord({id: 'asset-id-1'})], returnedCursor: null});
+    const mockResult = getMockResultFn(mock);
+
+    const {result, rerender} = renderHook(
+      ({skip}: {skip: boolean}) => useAllAssets({batchLimit: 2, skip}),
+      {
+        initialProps: {skip: true},
+        wrapper(props) {
+          return <MockedProvider mocks={[mock]}>{props.children}</MockedProvider>;
+        },
+      },
+    );
+
+    // Wait past the mock's delay so a request, if made, would have resolved.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(mockResult).not.toHaveBeenCalled();
+    expect(result.current.assets).toEqual([]);
+
+    rerender({skip: false});
+
+    await waitFor(() => {
+      expect(result.current.assets?.length).toBe(1);
+    });
+    expect(mockResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses fresh records for a new subscriber and refetches when asked', async () => {
+    const firstMock = createMock({
+      limit: 10,
+      nodes: [buildAssetRecord({id: 'asset-id-1'})],
+      returnedCursor: null,
+    });
+    const secondMock = createMock({
+      limit: 10,
+      nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],
+      returnedCursor: null,
+    });
+    const firstResult = getMockResultFn(firstMock);
+    const secondResult = getMockResultFn(secondMock);
+
+    const {result, rerender} = renderHook(
+      ({skip}: {skip: boolean}) => useAllAssets({batchLimit: 10, skip}),
+      {
+        initialProps: {skip: false},
+        wrapper(props) {
+          return <MockedProvider mocks={[firstMock, secondMock]}>{props.children}</MockedProvider>;
+        },
+      },
+    );
+
+    // Unsubscribe while the first fetch is in flight; its records are kept for the next subscriber.
+    rerender({skip: true});
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    rerender({skip: false});
+
+    await waitFor(() => {
+      expect(result.current.assets?.length).toBe(1);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(firstResult).toHaveBeenCalledTimes(1);
+    expect(secondResult).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.query();
+    });
+    expect(result.current.assets?.length).toBe(2);
+    expect(secondResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('only writes to IndexedDB when the records change', async () => {
+    const cacheInstance = getMockCacheInstance();
+    // The mock is shared, so ignore delayed writes left over from other tests.
+    const saved = () =>
+      cacheInstance.set.mock.calls
+        .map(([_key, {data}]) => data)
+        .filter((data) => data[0]?.id === 'written-asset-1')
+        .map((data) => data.length);
+    const before = [buildAssetRecord({id: 'written-asset-1'})];
+    const after = [...before, buildAssetRecord({id: 'written-asset-2'})];
+    const mocks = [before, before, after].map((nodes) =>
+      createMock({limit: 10, nodes, returnedCursor: null}),
+    );
+
+    const {result} = renderHook(() => useAllAssets({batchLimit: 10}), {
+      wrapper(props) {
+        return <MockedProvider mocks={mocks}>{props.children}</MockedProvider>;
+      },
+    });
+    const refresh = async () => {
+      await act(async () => {
+        await result.current.query();
+        // Wait past the delay before the IndexedDB write.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+    };
+
+    // The first refresh joins the fetch that subscribing started.
+    await refresh();
+    expect(saved()).toEqual([1]);
+
+    await refresh();
+    expect(saved()).toEqual([1]);
+
+    await refresh();
+    expect(saved()).toEqual([1, 2]);
+  });
+
+  it('keeps the fetched records when IndexedDB loads after the first fetch', async () => {
+    const cacheInstance = getMockCacheInstance();
+    let resolveGet: (entry: unknown) => void = () => {};
+    cacheInstance.get.mockReturnValueOnce(new Promise((resolve) => (resolveGet = resolve)));
+    cacheInstance.delete.mockClear();
+
+    const mock = createMock({
+      limit: 10,
+      nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],
+      returnedCursor: null,
+    });
+    const {result} = renderHook(() => useAllAssets({batchLimit: 10}), {
+      wrapper(props) {
+        return <MockedProvider mocks={[mock]}>{props.children}</MockedProvider>;
+      },
+    });
+    await waitFor(() => {
+      expect(result.current.assets?.length).toBe(2);
+    });
+
+    await act(async () => {
+      resolveGet({value: {data: [buildAssetRecord()], version: AssetRecordsQueryVersion}});
+    });
+    expect(result.current.assets?.length).toBe(2);
+    expect(cacheInstance.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps separate IndexedDB data for each deployment', async () => {
+    const cacheInstance = getMockCacheInstance();
+
+    renderHook(() => useAllAssets({skip: true}), {
+      wrapper(props) {
+        return (
+          <AppContext.Provider
+            value={{
+              basePath: '',
+              rootServerURI: '',
+              telemetryEnabled: false,
+              localCacheIdPrefix: '/staging',
+            }}
+          >
+            <MockedProvider>{props.children}</MockedProvider>
+          </AppContext.Provider>
+        );
+      },
+    });
+
+    expect(cacheInstance.constructorArgs).toEqual([
+      {dbName: '/staging/MaterializedAssets', maxCount: 1},
+    ]);
+  });
+
+  describe('with fake timers', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const advance = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+    const pythonErrorMock = (maxUsageCount: number) =>
+      buildQueryMock<AssetRecordsQuery, AssetRecordsQueryVariables>({
+        query: ASSET_RECORDS_QUERY,
+        variables: {limit: 10},
+        data: {assetRecordsOrError: buildPythonError()},
+        maxUsageCount,
+      });
+
+    const successMock = () =>
+      createMock({limit: 10, nodes: [buildAssetRecord({id: 'asset-id-1'})], returnedCursor: null});
+
+    it('backs off retries of a Python error until a fetch succeeds', async () => {
+      const errorMock = pythonErrorMock(3);
+      const errorResult = getMockResultFn(errorMock);
+      const success = successMock();
+      const successResult = getMockResultFn(success);
+
+      const {result, unmount} = renderHook(() => useAllAssets({batchLimit: 10}), {
+        wrapper(props) {
+          return <MockedProvider mocks={[errorMock, success]}>{props.children}</MockedProvider>;
+        },
+      });
+
+      await advance(500);
+      expect(result.current.error).not.toBeNull();
+      expect(errorResult).toHaveBeenCalledTimes(1);
+
+      await advance(1000);
+      expect(errorResult).toHaveBeenCalledTimes(2);
+
+      await advance(5000);
+      expect(errorResult).toHaveBeenCalledTimes(2);
+      await advance(5000);
+      expect(errorResult).toHaveBeenCalledTimes(3);
+
+      await advance(60_000);
+      expect(successResult).toHaveBeenCalledTimes(1);
+      expect(result.current.assets?.length).toBe(1);
+      expect(result.current.error).toBeNull();
+
+      await advance(10 * 60_000);
+      expect(successResult).toHaveBeenCalledTimes(1);
+      unmount();
+    });
+
+    it('retries a network error', async () => {
+      const networkErrorMock = {
+        request: {query: ASSET_RECORDS_QUERY, variables: {limit: 10}},
+        error: new Error('Network down'),
+      };
+      const success = successMock();
+
+      const {result, unmount} = renderHook(() => useAllAssets({batchLimit: 10}), {
+        wrapper(props) {
+          return (
+            <MockedProvider mocks={[networkErrorMock, success]}>{props.children}</MockedProvider>
+          );
+        },
+      });
+
+      expect(result.current.assetRecordsLoading).toBe(true);
+      await advance(500);
+      expect(result.current.assets?.length).toBe(0);
+      expect(result.current.assetRecordsLoading).toBe(false);
+
+      await advance(1000);
+      expect(result.current.assets?.length).toBe(1);
+      unmount();
+    });
+
+    it('does not report records loading for a hook that mounts during a retry backoff', async () => {
+      const networkErrorMock = {
+        request: {query: ASSET_RECORDS_QUERY, variables: {limit: 10}},
+        error: new Error('Network down'),
+      };
+
+      const {result, rerender, unmount} = renderHook(
+        ({mountSecond}: {mountSecond: boolean}) => ({
+          first: useAllAssets({batchLimit: 10}),
+          second: useAllAssets({batchLimit: 10, skip: !mountSecond}),
+        }),
+        {
+          initialProps: {mountSecond: false},
+          wrapper(props) {
+            return (
+              <MockedProvider mocks={[networkErrorMock, successMock()]}>
+                {props.children}
+              </MockedProvider>
+            );
+          },
+        },
+      );
+
+      await advance(500);
+      expect(result.current.first.assetRecordsLoading).toBe(false);
+
+      rerender({mountSecond: true});
+      await advance(0);
+      expect(result.current.second.assetRecordsLoading).toBe(false);
+
+      await advance(1000);
+      expect(result.current.second.assets?.length).toBe(1);
+      unmount();
+    });
+
+    it('clears the previous deployment error when switching to a deployment without records', async () => {
+      let localCacheIdPrefix = '/deployment-a';
+      const {result, rerender, unmount} = renderHook(() => useAllAssets({batchLimit: 10}), {
+        wrapper(props) {
+          return (
+            <MockedProvider mocks={[pythonErrorMock(1), successMock()]}>
+              <AppContext.Provider
+                value={{
+                  basePath: '',
+                  rootServerURI: '',
+                  telemetryEnabled: false,
+                  localCacheIdPrefix,
+                }}
+              >
+                {props.children}
+              </AppContext.Provider>
+            </MockedProvider>
+          );
+        },
+      });
+
+      await advance(500);
+      expect(result.current.error).not.toBeNull();
+
+      localCacheIdPrefix = '/deployment-b';
+      rerender();
+      expect(result.current.error).toBeNull();
+      expect(result.current.assetRecordsLoading).toBe(true);
+      unmount();
+    });
+
+    it('sends no extra requests when subscribers mount during a pending retry', async () => {
+      const errorMock = pythonErrorMock(10);
+      const errorResult = getMockResultFn(errorMock);
+
+      const {rerender, unmount} = renderHook(
+        ({skipSecond}: {skipSecond: boolean}) => {
+          useAllAssets({batchLimit: 10, skip: skipSecond});
+          return useAllAssets({batchLimit: 10});
+        },
+        {
+          initialProps: {skipSecond: true},
+          wrapper(props) {
+            return <MockedProvider mocks={[errorMock]}>{props.children}</MockedProvider>;
+          },
+        },
+      );
+
+      await advance(500);
+      expect(errorResult).toHaveBeenCalledTimes(1);
+
+      rerender({skipSecond: false});
+      await advance(500);
+      expect(errorResult).toHaveBeenCalledTimes(1);
+
+      await advance(1000);
+      expect(errorResult).toHaveBeenCalledTimes(2);
+      unmount();
+    });
+
+    it('retries when a manual refetch fails after the records loaded', async () => {
+      const first = successMock();
+      const errorMock = pythonErrorMock(1);
+      const second = successMock();
+      const secondResult = getMockResultFn(second);
+
+      const {result, unmount} = renderHook(() => useAllAssets({batchLimit: 10}), {
+        wrapper(props) {
+          return (
+            <MockedProvider mocks={[first, errorMock, second]}>{props.children}</MockedProvider>
+          );
+        },
+      });
+      await advance(500);
+      expect(result.current.assets?.length).toBe(1);
+
+      act(() => {
+        void result.current.query();
+      });
+      await advance(500);
+      expect(result.current.error).not.toBeNull();
+
+      await advance(1000);
+      expect(secondResult).toHaveBeenCalledTimes(1);
+      expect(result.current.error).toBeNull();
+      unmount();
+    });
+
+    it('restarts the backoff once every subscriber unmounts', async () => {
+      const errorMock = pythonErrorMock(10);
+      const errorResult = getMockResultFn(errorMock);
+
+      const {rerender, unmount} = renderHook(
+        ({skip}: {skip: boolean}) => useAllAssets({batchLimit: 10, skip}),
+        {
+          initialProps: {skip: false},
+          wrapper(props) {
+            return <MockedProvider mocks={[errorMock]}>{props.children}</MockedProvider>;
+          },
+        },
+      );
+      await advance(500);
+      await advance(1000);
+      await advance(10_000);
+      expect(errorResult).toHaveBeenCalledTimes(3);
+
+      rerender({skip: true});
+      await advance(60_000);
+      expect(errorResult).toHaveBeenCalledTimes(3);
+
+      rerender({skip: false});
+      await advance(500);
+      expect(errorResult).toHaveBeenCalledTimes(4);
+      await advance(1000);
+      expect(errorResult).toHaveBeenCalledTimes(5);
+      unmount();
+    });
+
+    it('refetches for a new subscriber once the records are 10 minutes old', async () => {
+      const first = successMock();
+      const second = successMock();
+      const secondResult = getMockResultFn(second);
+
+      const {rerender, unmount} = renderHook(
+        ({skip}: {skip: boolean}) => useAllAssets({batchLimit: 10, skip}),
+        {
+          initialProps: {skip: false},
+          wrapper(props) {
+            return <MockedProvider mocks={[first, second]}>{props.children}</MockedProvider>;
+          },
+        },
+      );
+      await advance(500);
+
+      rerender({skip: true});
+      await advance(9 * 60_000);
+      rerender({skip: false});
+      await advance(500);
+      expect(secondResult).not.toHaveBeenCalled();
+
+      rerender({skip: true});
+      await advance(60_000);
+      rerender({skip: false});
+      await advance(500);
+      expect(secondResult).toHaveBeenCalledTimes(1);
+      unmount();
+    });
+  });
+
+  it('refresh refetches the workspace and the records', async () => {
+    const first = createMock({
+      limit: 10,
+      nodes: [buildAssetRecord({id: 'asset-id-1'})],
+      returnedCursor: null,
+    });
+    const second = createMock({
+      limit: 10,
+      nodes: [buildAssetRecord({id: 'asset-id-1'}), buildAssetRecord({id: 'asset-id-2'})],
+      returnedCursor: null,
+    });
+    const [statusMock, ...locationMocks] = buildWorkspaceMocks([], {maxUsageCount: 2});
+    if (!statusMock) {
+      throw new Error('Expected a code location status mock');
+    }
+    const statusResult = getMockResultFn(statusMock);
+
+    const {result} = renderHook(() => useAllAssets({batchLimit: 10}), {
+      wrapper(props) {
+        return (
+          <MockedProvider mocks={[first, second, statusMock, ...locationMocks]}>
+            <WorkspaceProvider>{props.children}</WorkspaceProvider>
+          </MockedProvider>
+        );
+      },
+    });
+    await waitFor(() => {
+      expect(result.current.assets?.length).toBe(1);
+    });
+    await waitFor(() => {
+      expect(statusResult).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.assets?.length).toBe(2);
+    expect(statusResult).toHaveBeenCalledTimes(2);
+  });
+
   it('dedupes SDAs that are defined in multiple locations and combines their definitions', async () => {
     const assetNode1 = buildAssetNode({
       assetKey: buildAssetKey({path: ['asset_key']}),
@@ -160,6 +658,7 @@ describe('useAllAssets', () => {
       }),
       isMaterializable: true,
       isObservable: false,
+      internalFreshnessPolicy: null,
     });
 
     const assetNode2 = buildAssetNode({
@@ -174,6 +673,7 @@ describe('useAllAssets', () => {
       }),
       isMaterializable: false,
       isObservable: true,
+      internalFreshnessPolicy: buildTimeWindowFreshnessPolicy({failWindowSeconds: 3600}),
     });
 
     const workspaceWithDuplicateAssets = buildWorkspaceMocks([
@@ -227,7 +727,7 @@ describe('useAllAssets', () => {
     });
 
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(result.current.assetsLoading).toBe(false);
     });
 
     // Should have exactly 1 asset (deduplicated)
@@ -257,6 +757,11 @@ describe('useAllAssets', () => {
         expect.objectContaining({key: 'tag', value: 'value'}),
         expect.objectContaining({key: 'tag2', value: 'value2'}),
       ]),
+    );
+
+    // A freshness policy declared on only the non-representative definition still surfaces
+    expect(asset?.definition?.internalFreshnessPolicy).toEqual(
+      expect.objectContaining({failWindowSeconds: 3600}),
     );
   });
 });

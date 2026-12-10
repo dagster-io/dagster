@@ -10,6 +10,7 @@ import {
   buildRepositoryLocation,
   buildWorkspaceLocationEntry,
 } from '../../graphql/builders';
+import {__resetForJest} from '../../search/useIndexedDBCachedQuery';
 import {testId} from '../../testing/testId';
 import {WorkspaceProvider} from '../../workspace/WorkspaceContext/WorkspaceContext';
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
@@ -22,6 +23,10 @@ import {
 } from '../__fixtures__/useJobStateForNav.fixtures';
 
 describe('BaseFallthroughRoot', () => {
+  beforeEach(() => {
+    __resetForJest();
+  });
+
   const Test = () => (
     <MemoryRouter initialEntries={[{pathname: '/'}]}>
       <WorkspaceProvider>
