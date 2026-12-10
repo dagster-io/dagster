@@ -558,3 +558,42 @@ def test_skip_when_none_fields_round_trip():
         with_note,
         without_note,
     ]
+
+
+def test_sentinel_dict_value_round_trip():
+    """A genuine dict field value equal to the missing marker must round-trip
+    as data, not be dropped as an absent field (Greptile P1 on #34566)."""
+
+    @whitelist_for_serdes
+    class HasDict(NamedTuple):
+        name: str
+        data: dict = {}
+
+    sentinel = HasDict(name="a", data={"__columnar_missing__": True})
+    assert deserialize_deduped(serialize_deduped(sentinel)) == sentinel
+
+    # A value equal to the escape wrapper itself must also survive.
+    escaped = HasDict(name="b", data={"__columnar_escaped__": {"x": 1}})
+    assert deserialize_deduped(serialize_deduped(escaped)) == escaped
+
+
+def test_dedup_after_table_gains_field():
+    """A repeat of an earlier object must dedup even when a later object
+    extended the table with a new field (Greptile P2 on #34566)."""
+
+    @whitelist_for_serdes(skip_when_empty_fields={"tags"})
+    class DedupItem(NamedTuple):
+        name: str
+        tags: list = []
+
+    empty = DedupItem(name="a", tags=[])
+    populated = DedupItem(name="b", tags=["x"])
+
+    packed = serialize_deduped([empty, populated, empty])
+    parsed = json.loads(packed)
+    table = next(t for t in parsed["tables"] if t["c"] == "DedupItem")
+    assert len(table[_TABLE_ROWS_KEY]) == 2
+
+    result = deserialize_deduped(packed)
+    assert result == [empty, populated, empty]
+    assert result[0] is result[2]
