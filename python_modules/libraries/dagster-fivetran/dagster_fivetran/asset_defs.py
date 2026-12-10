@@ -36,6 +36,7 @@ from dagster_fivetran.resources import DEFAULT_POLL_INTERVAL, FivetranResource, 
 from dagster_fivetran.translator import (
     ConnectorSelectorFn,
     DagsterFivetranTranslator,
+    FivetranConnectorSetupStateType,
     FivetranConnectorTableProps,
     FivetranMetadataSet,
     FivetranSchemaConfig,
@@ -520,14 +521,31 @@ class FivetranInstanceCacheableAssetsDefinition(CacheableAssetsDefinition):
                 connector_name = connector["schema"]
 
                 setup_state = connector.get("status", {}).get("setup_state")
-                if setup_state and setup_state in ("incomplete", "broken"):
+                is_broken = setup_state == FivetranConnectorSetupStateType.BROKEN.value
+                if setup_state and not (
+                    is_broken or setup_state == FivetranConnectorSetupStateType.CONNECTED.value
+                ):
                     continue
 
                 connector_url = get_fivetran_connector_url(connector)
 
+                # A connector that broke before its first sync may have no schemas to load
                 schemas = self._fivetran_instance.make_request(
-                    "GET", f"connectors/{connector_id}/schemas"
+                    "GET",
+                    f"connectors/{connector_id}/schemas",
+                    raise_on_not_found_error=not is_broken,
                 )
+                if is_broken:
+                    if "schemas" not in schemas:
+                        logger.warning(
+                            f"Ignoring broken connector `{connector_name}`: its schema "
+                            "information is not available."
+                        )
+                        continue
+                    logger.warning(
+                        f"Connector `{connector_name}` is broken. Its assets are still loaded; "
+                        "the next successful sync will clear this state."
+                    )
 
                 output_connectors.append(
                     FivetranConnectionMetadata(

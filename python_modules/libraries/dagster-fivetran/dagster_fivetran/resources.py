@@ -165,7 +165,12 @@ class FivetranResource(ConfigurableResource):
         return self.make_request(method, urljoin(FIVETRAN_CONNECTOR_PATH, endpoint), data)
 
     def make_request(
-        self, method: str, endpoint: str, data: str | None = None
+        self,
+        method: str,
+        endpoint: str,
+        data: str | None = None,
+        *,
+        raise_on_not_found_error: bool = True,
     ) -> Mapping[str, Any]:
         """Creates and sends a request to the desired Fivetran Connector API endpoint.
 
@@ -173,6 +178,7 @@ class FivetranResource(ConfigurableResource):
             method (str): The http method to use for this request (e.g. "POST", "GET", "PATCH").
             endpoint (str): The Fivetran API endpoint to send this request to.
             data (Optional[str]): JSON-formatted data string to be included in the request.
+            raise_on_not_found_error (bool): If False, a 404 returns an empty dict without retrying.
 
         Returns:
             Dict[str, Any]: Parsed json data from the response to this request
@@ -198,6 +204,13 @@ class FivetranResource(ConfigurableResource):
                 resp_dict = response.json()
                 return resp_dict["data"] if "data" in resp_dict else resp_dict
             except RequestException as e:
+                if (
+                    not raise_on_not_found_error
+                    and e.response is not None
+                    and e.response.status_code == 404
+                ):
+                    self._log.warning(f"Fivetran API returned 404 for url: {url}.")
+                    return {}
                 self._log.error("Request to Fivetran API failed: %s", e)
                 if num_retries == self.request_max_retries:
                     break
@@ -220,17 +233,15 @@ class FivetranResource(ConfigurableResource):
 
     def _assert_syncable_connector(self, connector_id: str):
         """Confirms that a given connector is eligible to sync. Will raise a Failure in the event that
-        the connector is either paused or not fully setup.
+        the connector is either paused or not in a syncable setup state.
 
         Args:
             connector_id (str): The Fivetran Connector ID. You can retrieve this value from the
                 "Setup" tab of a given connector in the Fivetran UI.
         """
-        connector_details = self.get_connector_details(connector_id)
-        if connector_details["paused"]:
-            raise Failure(f"Connector '{connector_id}' cannot be synced as it is currently paused.")
-        if connector_details["status"]["setup_state"] != "connected":
-            raise Failure(f"Connector '{connector_id}' cannot be synced as it has not been setup")
+        FivetranConnector.from_connector_details(
+            self.get_connector_details(connector_id)
+        ).validate_syncable()
 
     def get_connector_sync_status(self, connector_id: str) -> tuple[datetime, bool, str]:
         """Gets details about the status of the most recent Fivetran sync operation for a given
@@ -1180,10 +1191,11 @@ class FivetranWorkspace(ConfigurableResource):
                 connector = FivetranConnector.from_connector_details(
                     connector_details=connector_details,
                 )
-                if not connector.is_connected:
+                # Broken is a transient state set by a failed sync, so those connectors are kept
+                if not (connector.is_connected or connector.is_broken):
                     self._log.warning(
-                        f"Ignoring incomplete or broken connector `{connector.name}`. "
-                        f"Dagster requires a connector to be connected before fetching its data."
+                        f"Ignoring connector `{connector.name}` with setup_state={connector.setup_state}. "
+                        f"Dagster requires a connector to be set up before fetching its data."
                     )
                     continue
 
@@ -1208,6 +1220,12 @@ class FivetranWorkspace(ConfigurableResource):
                         f"which is not available until this connector has been run for the first time."
                     )
                     continue
+
+                if connector.is_broken:
+                    self._log.warning(
+                        f"Connector `{connector.name}` is broken. Its assets are still loaded; "
+                        "the next successful sync will clear this state."
+                    )
 
                 connectors_by_id[connector.id] = connector
                 schema_configs_by_connector_id[connector.id] = schema_config

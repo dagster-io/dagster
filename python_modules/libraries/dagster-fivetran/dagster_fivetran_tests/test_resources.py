@@ -1,6 +1,6 @@
 import re
 import warnings
-from typing import cast
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -312,6 +312,57 @@ def test_sync_and_poll_client_methods_with_paused_connector(method, connector_id
             return test_method(connector_id, poll_interval=0.1)
 
     assert _mock_interaction() is None
+
+
+def test_start_sync_connector_setup_states(connector_id: str) -> None:
+    client = FivetranWorkspace(
+        account_id=TEST_ACCOUNT_ID,
+        api_key=TEST_API_KEY,
+        api_secret=TEST_API_SECRET,
+        disable_schedule_on_trigger=False,
+    ).get_client()
+    test_connector_api_url = get_fivetran_connector_api_url(connector_id)
+
+    def _connection_details(setup_state: str, paused: bool = False) -> dict[str, Any]:
+        details = dict(
+            get_sample_connection_details(
+                succeeded_at=MIN_TIME_STR, failed_at=MIN_TIME_STR, paused=paused
+            )
+        )
+        data = details["data"]
+        details["data"] = {**data, "status": {**data["status"], "setup_state": setup_state}}
+        return details
+
+    # A broken connector is force-synced, since a successful sync is what clears the broken state
+    with responses.RequestsMock() as response:
+        response.add(
+            responses.GET,
+            test_connector_api_url,
+            json=_connection_details(FivetranConnectorSetupStateType.BROKEN.value),
+        )
+        response.add(responses.POST, f"{test_connector_api_url}/force", json=SAMPLE_SUCCESS_MESSAGE)
+        client.start_sync(connector_id)
+        assert response.calls[-1].request.method == "POST"
+        assert response.calls[-1].request.url == f"{test_connector_api_url}/force"
+
+    # Paused connectors and any setup state other than connected or broken are refused,
+    # and the error reports the actual state
+    for details, match in [
+        (
+            _connection_details(FivetranConnectorSetupStateType.INCOMPLETE.value),
+            "setup_state=incomplete, sync_state=scheduled",
+        ),
+        (_connection_details("some_unknown_state"), "setup_state=some_unknown_state"),
+        (
+            _connection_details(FivetranConnectorSetupStateType.CONNECTED.value, paused=True),
+            "paused=True, setup_state=connected",
+        ),
+    ]:
+        with responses.RequestsMock() as response:
+            response.add(responses.GET, test_connector_api_url, json=details)
+            with pytest.raises(Failure, match=match):
+                client.start_sync(connector_id)
+            assert len(response.calls) == 1
 
 
 def test_fivetran_sync_and_poll_materialization_method(

@@ -12,7 +12,10 @@ from dagster_fivetran.asset_defs import (
     load_assets_from_fivetran_instance,
 )
 
-from dagster_fivetran_tests.deprecated.utils import mock_responses
+from dagster_fivetran_tests.deprecated.utils import (
+    get_complex_sample_connector_schema_config,
+    mock_responses,
+)
 
 
 class CustomDagsterFivetranTranslator(DagsterFivetranTranslator):
@@ -94,3 +97,83 @@ def test_load_from_instance_with_translator(
             ]
         ), str(ft_assets[0].group_names_by_key)
         assert len(ft_assets[0].op.output_defs) == len(tables)
+
+
+@responses.activate
+def test_load_from_instance_connector_setup_states() -> None:
+    ft_resource = FivetranResource(
+        api_key="some_key", api_secret="some_secret", request_retry_delay=0
+    )
+    mock_responses(ft_resource)
+    responses.replace(
+        responses.GET,
+        ft_resource.api_base_url + "groups/some_group/connectors",
+        json={
+            "items": [
+                {
+                    "id": "broken_connector",
+                    "service": "some_service",
+                    "schema": "some_service.some_name",
+                    "status": {"setup_state": "broken"},
+                },
+                {
+                    "id": "broken_no_schemas_connector",
+                    "service": "third_service",
+                    "schema": "third_service.third_name",
+                    "status": {"setup_state": "broken"},
+                },
+                {
+                    "id": "broken_not_found_connector",
+                    "service": "fourth_service",
+                    "schema": "fourth_service.fourth_name",
+                    "status": {"setup_state": "broken"},
+                },
+                {
+                    "id": "incomplete_connector",
+                    "service": "other_service",
+                    "schema": "other_service.other_name",
+                    "status": {"setup_state": "incomplete"},
+                },
+                {
+                    "id": "unknown_state_connector",
+                    "service": "fifth_service",
+                    "schema": "fifth_service.fifth_name",
+                    "status": {"setup_state": "some_unknown_state"},
+                },
+            ]
+        },
+    )
+    responses.add(
+        responses.GET,
+        f"{ft_resource.api_connector_url}broken_connector/schemas",
+        json=get_complex_sample_connector_schema_config(),
+    )
+
+    responses.add(
+        responses.GET,
+        f"{ft_resource.api_connector_url}broken_no_schemas_connector/schemas",
+        json={"data": {"enable_new_by_default": True}},
+    )
+    responses.add(
+        responses.GET,
+        f"{ft_resource.api_connector_url}broken_not_found_connector/schemas",
+        status=404,
+    )
+
+    ft_cacheable_assets = load_assets_from_fivetran_instance(ft_resource)
+    ft_assets = ft_cacheable_assets.build_definitions(ft_cacheable_assets.compute_cacheable_data())
+
+    # The broken connector with schemas is kept. Broken connectors whose schemas are missing or
+    # not found are skipped, and other setup states are skipped without fetching their schemas.
+    assert len(ft_assets) == 1
+    assert ft_assets[0].keys == {
+        AssetKey(["xyz1", "abc2"]),
+        AssetKey(["xyz1", "abc1"]),
+        AssetKey(["abc", "xyz"]),
+    }
+    urls = [call.request.url for call in responses.calls]
+    assert not any(
+        "incomplete_connector" in url or "unknown_state_connector" in url for url in urls
+    )
+    # A 404 on a broken connector's schemas is not retried
+    assert sum("broken_not_found_connector" in url for url in urls) == 1

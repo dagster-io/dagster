@@ -27,6 +27,9 @@ from dagster_fivetran.asset_defs import build_fivetran_assets_definitions
 from dagster_fivetran.translator import FivetranMetadataSet
 
 from dagster_fivetran_tests.conftest import (
+    FIVETRAN_API_BASE,
+    FIVETRAN_API_VERSION,
+    MISSING_SCHEMAS_SAMPLE_SCHEMA_CONFIG_FOR_CONNECTOR,
     TEST_ACCOUNT_ID,
     TEST_ANOTHER_ACCOUNT_ID,
     TEST_API_KEY,
@@ -35,6 +38,8 @@ from dagster_fivetran_tests.conftest import (
     TEST_CONNECTOR_NAME,
     TEST_DESTINATION_ID,
     TEST_DESTINATION_SERVICE,
+    get_fivetran_connector_api_url,
+    list_connectors_for_group_sample,
 )
 
 
@@ -121,16 +126,39 @@ def test_incomplete_connector_fivetran_workspace_data(
 
 
 def test_broken_connector_fivetran_workspace_data(
+    group_id: str,
     broken_connector_fetch_workspace_data_api_mocks: responses.RequestsMock,
 ) -> None:
-    resource = FivetranWorkspace(
-        account_id=TEST_ACCOUNT_ID, api_key=TEST_API_KEY, api_secret=TEST_API_SECRET
-    )
+    def _new_resource() -> FivetranWorkspace:
+        return FivetranWorkspace(
+            account_id=TEST_ACCOUNT_ID, api_key=TEST_API_KEY, api_secret=TEST_API_SECRET
+        )
 
+    resource = _new_resource()
     actual_workspace_data = resource.get_or_fetch_workspace_data()
-    # The connector is discarded because it's broken
-    assert len(actual_workspace_data.connectors_by_id) == 0
+    # A broken connector is kept, since one failed sync is enough to make it broken
+    assert list(actual_workspace_data.connectors_by_id) == [TEST_CONNECTOR_ID]
+    assert actual_workspace_data.connectors_by_id[TEST_CONNECTOR_ID].setup_state == "broken"
     assert len(actual_workspace_data.destinations_by_id) == 1
+    assert len(resource.load_asset_specs()) == 4
+
+    # A broken connector without schemas is still discarded
+    broken_connector_fetch_workspace_data_api_mocks.replace(
+        method_or_response=responses.GET,
+        url=f"{get_fivetran_connector_api_url(TEST_CONNECTOR_ID)}/schemas",
+        json=MISSING_SCHEMAS_SAMPLE_SCHEMA_CONFIG_FOR_CONNECTOR,
+        status=200,
+    )
+    assert len(_new_resource().get_or_fetch_workspace_data().connectors_by_id) == 0
+
+    # Setup states other than connected and broken are discarded
+    broken_connector_fetch_workspace_data_api_mocks.replace(
+        method_or_response=responses.GET,
+        url=f"{FIVETRAN_API_BASE}/{FIVETRAN_API_VERSION}/groups/{group_id}/connectors",
+        json=list_connectors_for_group_sample(setup_state="some_unknown_state"),
+        status=200,
+    )
+    assert len(_new_resource().get_or_fetch_workspace_data().connectors_by_id) == 0
 
 
 def test_not_found_schema_config_fivetran_workspace_data(

@@ -133,14 +133,20 @@ class FivetranConnector:
         rescheduled_at = parser.parse(self.rescheduled_for)
         return rescheduled_at > self.last_sync_completed_at
 
+    @property
+    def is_broken(self) -> bool:
+        return self.setup_state == FivetranConnectorSetupStateType.BROKEN.value
+
     def validate_syncable(self) -> bool:
-        """Confirms that the connector can be sync. Will raise a Failure in the event that
-        the connector is either paused or not fully set up.
+        """Raises a Failure unless the connector is unpaused and connected or broken.
+
+        Broken connectors are syncable: only a successful sync clears the broken state.
         """
-        if self.is_paused:
-            raise Failure(f"Connector '{self.id}' cannot be synced as it is currently paused.")
-        if not self.is_connected:
-            raise Failure(f"Connector '{self.id}' cannot be synced as it has not been setup")
+        if self.is_paused or not (self.is_connected or self.is_broken):
+            raise Failure(
+                f"Connector '{self.id}' cannot be synced: paused={self.paused}, "
+                f"setup_state={self.setup_state}, sync_state={self.sync_state}."
+            )
         return True
 
     @classmethod

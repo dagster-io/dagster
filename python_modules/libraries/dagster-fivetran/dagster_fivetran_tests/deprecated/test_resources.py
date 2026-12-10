@@ -185,6 +185,39 @@ def test_sync_and_poll(n_polls, succeed_at_end):
             _mock_interaction()
 
 
+def test_sync_and_poll_broken_connector():
+    ft_resource = fivetran_resource(
+        build_init_resource_context(
+            config={
+                "api_key": "some_key",
+                "api_secret": "some_secret",
+            }
+        )
+    )
+    api_prefix = f"{ft_resource.api_connector_url}{DEFAULT_CONNECTOR_ID}"
+    final_data = {"succeeded_at": "2021-01-01T02:00:00.0Z"}
+
+    with responses.RequestsMock() as rsps:
+        rsps.add(
+            rsps.GET,
+            f"{api_prefix}/schemas",
+            json=get_complex_sample_connector_schema_config(),
+        )
+        rsps.add(rsps.PATCH, api_prefix, json=get_sample_update_response())
+        rsps.add(rsps.POST, f"{api_prefix}/force", json=get_sample_sync_response())
+        # sync status check and syncability check both see the broken connector
+        for _ in range(2):
+            rsps.add(
+                rsps.GET,
+                api_prefix,
+                json=get_sample_connector_response(data={"status": {"setup_state": "broken"}}),
+            )
+        rsps.add(rsps.GET, api_prefix, json=get_sample_connector_response(data=final_data))
+        result = ft_resource.sync_and_poll(DEFAULT_CONNECTOR_ID, poll_interval=0.1)
+
+    assert result.connector_details["succeeded_at"] == final_data["succeeded_at"]
+
+
 def test_sync_and_poll_timeout():
     ft_resource = fivetran_resource(
         build_init_resource_context(
@@ -223,8 +256,9 @@ def test_sync_and_poll_timeout():
 @pytest.mark.parametrize(
     "data,match",
     [
-        ({"paused": True}, "paused"),
-        ({"status": {"setup_state": "foo"}}, "setup"),
+        ({"paused": True}, "paused=True"),
+        ({"status": {"setup_state": "incomplete"}}, "setup_state=incomplete, sync_state=scheduled"),
+        ({"status": {"setup_state": "foo"}}, "setup_state=foo"),
     ],
 )
 def test_sync_and_poll_invalid(data, match):

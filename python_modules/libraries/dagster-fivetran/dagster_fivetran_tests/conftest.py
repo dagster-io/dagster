@@ -653,10 +653,6 @@ def broken_connector_fetch_workspace_data_api_mocks_fixture(
         ),
         status=200,
     )
-    fetch_workspace_data_api_mocks.remove(
-        method_or_response=responses.GET,
-        url=f"{get_fivetran_connector_api_url(connector_id)}/schemas",
-    )
     yield fetch_workspace_data_api_mocks
 
 
