@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from dagster._core.events.log import EventLogEntry
     from dagster._core.instance.instance import DagsterInstance
     from dagster._core.instance.types import _EventListenerLogHandler
-    from dagster._core.storage.dagster_run import DagsterRun
+    from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
     from dagster._core.storage.event_log.base import (
         AssetEventSummaryRecord,
         EventLogConnection,
@@ -410,6 +410,60 @@ class EventMethods:
             dagster_event=dagster_event,
         )
         self.handle_new_event(event_record, batch_metadata=batch_metadata)
+
+    def report_dagster_event_if_status(
+        self,
+        dagster_event: "DagsterEvent",
+        run_id: str,
+        *,
+        expected_status: "DagsterRunStatus",
+        expected_tags: Mapping[str, str],
+    ) -> bool:
+        """Store a run status event only if the run is still in ``expected_status`` and has
+        ``expected_tags``; returns whether it was stored.
+
+        The storage checks the run and applies the event atomically, so if several processes call
+        this for the same run at once, at most one succeeds.
+        """
+        from dagster._core.events.log import EventLogEntry
+
+        event_record = EventLogEntry(
+            user_message="",
+            level=logging.INFO,
+            job_name=dagster_event.job_name,
+            run_id=run_id,
+            error_info=None,
+            timestamp=get_current_timestamp(),
+            step_key=dagster_event.step_key,
+            dagster_event=dagster_event,
+        )
+        if self._event_storage_impl.handles_run_events_in_store_event:
+            stored = self._event_storage_impl.store_run_events_if_status(
+                run_id, [event_record], expected_status=expected_status, expected_tags=expected_tags
+            )
+        else:
+            stored = self._run_storage_impl.handle_run_event_if_status(
+                run_id,
+                dagster_event,
+                expected_status=expected_status,
+                expected_tags=expected_tags,
+            )
+            if stored:
+                # The run's status is already updated, so other callers' checks now fail; return
+                # True even if storing the event fails, so this caller goes on with the run.
+                try:
+                    self._event_storage_impl.store_event(event_record)
+                except Exception:
+                    logging.getLogger("dagster").warning(
+                        f"Updated the status of run {run_id} for a"
+                        f" {dagster_event.event_type_value} event, but storing the event failed",
+                        exc_info=True,
+                    )
+
+        if stored:
+            for sub in self._subscribers_impl[run_id]:
+                sub(event_record)
+        return stored
 
     def report_run_canceling(self, run: "DagsterRun", message: str | None = None) -> None:
         """Report run canceling event."""

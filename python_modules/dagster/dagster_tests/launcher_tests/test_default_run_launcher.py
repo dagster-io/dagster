@@ -20,7 +20,7 @@ from dagster._core.execution.plan.objects import StepSuccessData
 from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.instance import DagsterInstance
 from dagster._core.storage.dagster_run import DagsterRunStatus
-from dagster._core.storage.tags import GRPC_INFO_TAG
+from dagster._core.storage.tags import GRPC_INFO_TAG, RESUME_ATTEMPT_NUMBER_TAG
 from dagster._core.test_utils import (
     environ,
     poll_for_event,
@@ -31,11 +31,13 @@ from dagster._core.utils import make_new_run_id
 from dagster._core.workspace.context import WorkspaceProcessContext, WorkspaceRequestContext
 from dagster._core.workspace.load_target import PythonFileTarget
 from dagster._grpc.client import DagsterGrpcClient
+from dagster._grpc.server import CLEANUP_TICK, _exited_on_purpose
 from dagster._grpc.types import (
     CanCancelExecutionRequest,
     CanCancelExecutionResult,
     CancelExecutionRequest,
     ExecuteExternalJobArgs,
+    GetCurrentRunsResult,
 )
 from dagster_shared import seven
 
@@ -167,11 +169,15 @@ def math_diamond():
 class SuspendConfig(dg.Config):
     # stands in for the external work: it is done once this file exists
     signal_file: str
+    # if set, a resumed attempt keeps running until this file exists
+    release_file: str | None = None
 
 
 @dg.multi_asset(specs=[dg.AssetSpec("external_table")])
 def suspending_asset(context: dg.AssetExecutionContext, config: SuspendConfig):
     if pathlib.Path(config.signal_file).exists():
+        while config.release_file and not pathlib.Path(config.release_file).exists():
+            time.sleep(0.1)
         yield dg.MaterializeResult(asset_key="external_table")
     else:
         context.get_step_execution_context().set_suspend_on_exit()
@@ -256,7 +262,20 @@ def test_successful_run(
     assert dagster_run.status == DagsterRunStatus.SUCCESS
 
 
-def test_resume_suspended_run(instance: DagsterInstance, workspace: WorkspaceRequestContext):
+@pytest.mark.parametrize(
+    "resume_attempt_number",
+    [
+        pytest.param(None, id="unnumbered"),
+        # As Dagster+ does: the run is moved to STARTING with the attempt number before the
+        # request, and the worker moves it to STARTED.
+        pytest.param(1, id="numbered-attempt"),
+    ],
+)
+def test_resume_suspended_run(
+    instance: DagsterInstance,
+    workspace: WorkspaceRequestContext,
+    resume_attempt_number: int | None,
+):
     code_location = workspace.get_code_location("test")
     remote_job = code_location.get_repository("nope").get_full_job("suspending_job")
     job_def = dg.Definitions(
@@ -292,10 +311,25 @@ def test_resume_suspended_run(instance: DagsterInstance, workspace: WorkspaceReq
         suspended_run = check.not_none(instance.get_run_by_id(run_id))
         assert suspended_run.status == DagsterRunStatus.SUSPENDED
 
+        if resume_attempt_number is not None:
+            instance.add_run_tags(run_id, {RESUME_ATTEMPT_NUMBER_TAG: str(resume_attempt_number)})
+            instance.run_storage.handle_run_event(
+                run_id,
+                dg.DagsterEvent(
+                    event_type_value=DagsterEventType.RUN_STARTING.value,
+                    job_name=suspended_run.job_name,
+                ),
+            )
+            suspended_run = check.not_none(instance.get_run_by_id(run_id))
+
         # The external work finishes; start a second worker for the same run.
         pathlib.Path(signal_file).touch()
         dg.DefaultRunLauncher.launch_run_from_grpc_client(
-            instance, suspended_run, client, resume_mode=ResumeMode.SUSPENSION
+            instance,
+            suspended_run,
+            client,
+            resume_mode=ResumeMode.SUSPENSION,
+            resume_attempt_number=resume_attempt_number,
         )
 
         finished_run = poll_for_finished_run(instance, run_id)
@@ -319,6 +353,216 @@ def test_resume_suspended_run(instance: DagsterInstance, workspace: WorkspaceReq
                 ("ENGINE_EVENT", "Started process for resuming run"),
             ],
         )
+
+
+def _suspended_run(instance: DagsterInstance, workspace: WorkspaceRequestContext, config: dict):
+    """A run of suspending_job that has suspended once, and its code location."""
+    code_location = workspace.get_code_location("test")
+    remote_job = code_location.get_repository("nope").get_full_job("suspending_job")
+    job_def = dg.Definitions(
+        assets=[suspending_asset, downstream_of_suspension], jobs=[suspending_job]
+    ).resolve_job_def("suspending_job")
+    run = instance.create_run_for_job(
+        job_def=job_def,
+        run_config={"ops": {"suspending_asset": {"config": config}}},
+        remote_job_origin=remote_job.get_remote_origin(),
+        job_code_origin=remote_job.get_python_origin(),
+    )
+    instance.launch_run(run_id=run.run_id, workspace=workspace)
+    poll_for_event(instance, run.run_id, event_type="RUN_SUSPENDED", message="Run suspended")
+    poll_for_event(
+        instance, run.run_id, event_type="ENGINE_EVENT", message="Process for run exited"
+    )
+    return check.not_none(instance.get_run_by_id(run.run_id)), code_location
+
+
+def _move_to_starting(instance: DagsterInstance, run: dg.DagsterRun, attempt: int) -> dg.DagsterRun:
+    """As the host does before a resume request: the attempt number, then STARTING."""
+    instance.add_run_tags(run.run_id, {RESUME_ATTEMPT_NUMBER_TAG: str(attempt)})
+    instance.run_storage.handle_run_event(
+        run.run_id,
+        dg.DagsterEvent(
+            event_type_value=DagsterEventType.RUN_STARTING.value, job_name=run.job_name
+        ),
+    )
+    return check.not_none(instance.get_run_by_id(run.run_id))
+
+
+def _resume_through_code_server(
+    instance: DagsterInstance, run: dg.DagsterRun, code_location, attempt: int
+) -> None:
+    dg.DefaultRunLauncher.launch_run_from_grpc_client(
+        instance,
+        run,
+        cast("GrpcServerCodeLocation", code_location).client,
+        resume_mode=ResumeMode.SUSPENSION,
+        resume_attempt_number=attempt,
+    )
+
+
+def test_a_resumed_worker_for_an_out_of_date_attempt_leaves_the_run_alone(
+    instance: DagsterInstance, workspace: WorkspaceRequestContext
+):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run, code_location = _suspended_run(
+            instance, workspace, {"signal_file": str(pathlib.Path(tmpdir) / "done")}
+        )
+        # The host has moved on to attempt 2 before attempt 1's worker starts.
+        run = _move_to_starting(instance, run, attempt=2)
+        _resume_through_code_server(instance, run, code_location, attempt=1)
+        poll_for_event(
+            instance, run.run_id, event_type="ENGINE_EVENT", message="Exiting without executing"
+        )
+        # Give the code server's orphaned-run check a chance to see the exited worker.
+        time.sleep(4 * CLEANUP_TICK + 1)
+
+        assert check.not_none(instance.get_run_by_id(run.run_id)).status == (
+            DagsterRunStatus.STARTING
+        )
+        assert not instance.all_logs(run.run_id, of_type=DagsterEventType.RUN_FAILURE)
+
+        # Attempt 2's worker then resumes the run as usual.
+        (pathlib.Path(tmpdir) / "done").touch()
+        _resume_through_code_server(instance, run, code_location, attempt=2)
+        assert poll_for_finished_run(instance, run.run_id).status == DagsterRunStatus.SUCCESS
+
+
+def test_a_late_worker_for_an_older_attempt_does_not_untrack_the_running_one(
+    instance: DagsterInstance, workspace: WorkspaceRequestContext
+):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        signal_file = pathlib.Path(tmpdir) / "done"
+        release_file = pathlib.Path(tmpdir) / "release"
+        run, code_location = _suspended_run(
+            instance,
+            workspace,
+            {"signal_file": str(signal_file), "release_file": str(release_file)},
+        )
+        # Attempt 2's worker resumes the run and keeps running until released.
+        signal_file.touch()
+        run = _move_to_starting(instance, run, attempt=2)
+        _resume_through_code_server(instance, run, code_location, attempt=2)
+        poll_for_event(instance, run.run_id, event_type="RUN_RESUMED", message=None)
+
+        # A late request for attempt 1 starts a worker that exits without executing.
+        _resume_through_code_server(instance, run, code_location, attempt=1)
+        poll_for_event(
+            instance, run.run_id, event_type="ENGINE_EVENT", message="Exiting without executing"
+        )
+        time.sleep(4 * CLEANUP_TICK + 1)
+
+        # The code server still tracks attempt 2's worker, so it can still cancel it.
+        current_runs = dg.deserialize_value(
+            cast("GrpcServerCodeLocation", code_location).client.get_current_runs(),
+            GetCurrentRunsResult,
+        ).current_runs
+        assert run.run_id in current_runs
+        assert check.not_none(instance.get_run_by_id(run.run_id)).status == (
+            DagsterRunStatus.STARTED
+        )
+
+        release_file.touch()
+        assert poll_for_finished_run(instance, run.run_id).status == DagsterRunStatus.SUCCESS
+
+
+def test_a_repeat_request_for_a_running_attempt_starts_no_second_worker(
+    instance: DagsterInstance, workspace: WorkspaceRequestContext
+):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        signal_file = pathlib.Path(tmpdir) / "done"
+        release_file = pathlib.Path(tmpdir) / "release"
+        run, code_location = _suspended_run(
+            instance,
+            workspace,
+            {"signal_file": str(signal_file), "release_file": str(release_file)},
+        )
+        signal_file.touch()
+        run = _move_to_starting(instance, run, attempt=2)
+        _resume_through_code_server(instance, run, code_location, attempt=2)
+        poll_for_event(instance, run.run_id, event_type="RUN_RESUMED", message=None)
+
+        # The same request again, as a retry would send it.
+        _resume_through_code_server(instance, run, code_location, attempt=2)
+        time.sleep(4 * CLEANUP_TICK + 1)
+        assert check.not_none(instance.get_run_by_id(run.run_id)).status == (
+            DagsterRunStatus.STARTED
+        )
+
+        release_file.touch()
+        assert poll_for_finished_run(instance, run.run_id).status == DagsterRunStatus.SUCCESS
+        resumed_workers = [
+            entry
+            for entry in instance.all_logs(run.run_id, of_type=DagsterEventType.ENGINE_EVENT)
+            if "Started process for resuming run" in entry.message
+        ]
+        assert len(resumed_workers) == 1
+
+
+def test_a_resume_before_the_code_server_sees_the_first_worker_exit_still_runs(
+    instance: DagsterInstance, workspace: WorkspaceRequestContext
+):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        signal_file = pathlib.Path(tmpdir) / "done"
+        run, code_location = _suspended_run(instance, workspace, {"signal_file": str(signal_file)})
+        signal_file.touch()
+        run = _move_to_starting(instance, run, attempt=1)
+        # The orphaned-run check sees the first worker's exit only now, with the run STARTING.
+        time.sleep(4 * CLEANUP_TICK + 1)
+        assert check.not_none(instance.get_run_by_id(run.run_id)).status == (
+            DagsterRunStatus.STARTING
+        )
+
+        _resume_through_code_server(instance, run, code_location, attempt=1)
+        assert poll_for_finished_run(instance, run.run_id).status == DagsterRunStatus.SUCCESS
+
+
+@pytest.mark.parametrize(
+    "status, attempt_tag, worker_attempt, suspended, expected",
+    [
+        pytest.param(
+            DagsterRunStatus.SUSPENDED, None, None, True, True, id="first_worker_suspended"
+        ),
+        pytest.param(
+            DagsterRunStatus.STARTED, None, None, False, False, id="first_worker_unfinished"
+        ),
+        pytest.param(
+            DagsterRunStatus.STARTING, "1", None, True, True, id="first_worker_after_resume"
+        ),
+        # attempt 1's worker may be running on another code server
+        pytest.param(
+            DagsterRunStatus.STARTED, "1", None, True, True, id="first_worker_after_resume_started"
+        ),
+        pytest.param(
+            DagsterRunStatus.STARTED,
+            None,
+            None,
+            True,
+            True,
+            id="first_worker_after_unnumbered_resume",
+        ),
+        pytest.param(DagsterRunStatus.STARTED, "2", 2, True, False, id="resumed_worker_unfinished"),
+        pytest.param(DagsterRunStatus.STARTED, "3", 2, True, True, id="resumed_worker_out_of_date"),
+        pytest.param(DagsterRunStatus.STARTING, "2", 2, True, True, id="resumed_worker_never_ran"),
+    ],
+)
+def test_which_clean_worker_exits_are_on_purpose(
+    status: DagsterRunStatus,
+    attempt_tag: str | None,
+    worker_attempt: int | None,
+    suspended: bool,
+    expected: bool,
+):
+    """``suspended``: the run's log has a RUN_SUSPENDED event."""
+    tags = {RESUME_ATTEMPT_NUMBER_TAG: attempt_tag} if attempt_tag is not None else {}
+    run = dg.DagsterRun(job_name="job", run_id=make_new_run_id(), status=status, tags=tags)
+    with dg.instance_for_test() as instance:
+        if suspended:
+            instance.add_run(run)
+            instance.report_dagster_event(
+                dg.DagsterEvent(DagsterEventType.RUN_SUSPENDED.value, job_name="job"),
+                run_id=run.run_id,
+            )
+        assert _exited_on_purpose(instance, run, worker_attempt) is expected
 
 
 def test_execute_external_job_args_resume_mode(workspace: WorkspaceRequestContext):

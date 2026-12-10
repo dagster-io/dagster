@@ -259,6 +259,53 @@ class SqlRunStorage(RunStorage):
                 )
             )
 
+    def handle_run_event_if_status(
+        self,
+        run_id: str,
+        event: DagsterEvent,
+        *,
+        expected_status: DagsterRunStatus,
+        expected_tags: Mapping[str, str],
+    ) -> bool:
+        check.str_param(run_id, "run_id")
+        check.inst_param(event, "event", DagsterEvent)
+        check.invariant(
+            event.event_type == DagsterEventType.RUN_RESUMED,
+            f"handle_run_event_if_status only applies RUN_RESUMED, not {event.event_type}",
+        )
+
+        run = self._get_run_by_id(run_id)
+        if not run:
+            raise DagsterRunNotFoundError(
+                f"Run {run_id} was not found in instance.", invalid_run_id=run_id
+            )
+        new_status = EVENT_TYPE_TO_PIPELINE_RUN_STATUS[event.event_type]
+
+        # Check the status and tags in the UPDATE's WHERE clause, so the check and the update are
+        # one statement: if another process changed either first, the UPDATE changes no rows.
+        conditions = [RunsTable.c.run_id == run_id, RunsTable.c.status == expected_status.value]
+        for key, value in expected_tags.items():
+            conditions.append(
+                db.exists().where(
+                    db.and_(
+                        RunTagsTable.c.run_id == run_id,
+                        RunTagsTable.c.key == key,
+                        RunTagsTable.c.value == value,
+                    )
+                )
+            )
+        with self.connect() as conn:
+            result = conn.execute(
+                RunsTable.update()
+                .where(db.and_(*conditions))
+                .values(
+                    run_body=serialize_value(run.with_status(new_status)),
+                    status=new_status.value,
+                    update_timestamp=get_current_datetime(),
+                )
+            )
+        return result.rowcount == 1
+
     def _row_to_run(self, row: dict) -> DagsterRun:
         run = deserialize_value(row["run_body"], DagsterRun)
         status = DagsterRunStatus(row["status"])

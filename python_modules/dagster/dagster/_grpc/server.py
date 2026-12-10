@@ -55,6 +55,8 @@ from dagster._core.remote_representation.external_data import (
     SensorExecutionErrorSnap,
 )
 from dagster._core.snap.execution_plan_snapshot import ExecutionPlanSnapshotErrorData
+from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
 from dagster._core.types.loadable_target_origin import (
     LoadableTargetOrigin,
     enter_loadable_target_origin_load_context,
@@ -393,6 +395,31 @@ def _get_code_pointer(
         check.failed("Invalid loadable target origin")
 
 
+def _exited_on_purpose(
+    instance: DagsterInstance, run: DagsterRun, resume_attempt_number: int | None
+) -> bool:
+    """Whether a worker that exited cleanly without finishing its run did so on purpose.
+
+    - A suspended run's worker exits and a later worker resumes it.
+    - A resumed worker exits without executing when the run is no longer STARTED on its attempt;
+      the newer attempt's worker, or the start timeout, then handles the run.
+    """
+    if run.status == DagsterRunStatus.SUSPENDED:
+        return True
+    if resume_attempt_number is None:
+        # The run's first worker, or an unnumbered resume: did the run suspend? The host may have
+        # resumed it already. It tags only suspended runs, so the tag answers without a log read.
+        return RESUME_ATTEMPT_NUMBER_TAG in run.tags or bool(
+            instance.get_records_for_run(
+                run.run_id, of_type=DagsterEventType.RUN_SUSPENDED, limit=1
+            ).records
+        )
+    return not (
+        run.status == DagsterRunStatus.STARTED
+        and run.tags.get(RESUME_ATTEMPT_NUMBER_TAG) == str(resume_attempt_number)
+    )
+
+
 class DagsterApiServer(DagsterApiServicer):
     # The loadable_target_origin is currently Noneable to support instaniating a server.
     # This helps us test the ping methods, and incrementally migrate each method to
@@ -441,7 +468,9 @@ class DagsterApiServer(DagsterApiServicer):
         # termination event once all current executions have finished, which will stop the server)
         self._shutdown_once_executions_finish_event = threading.Event()
 
-        self._executions: dict[str, tuple[multiprocessing.Process, InstanceRef]] = {}
+        # run id -> the worker process, its instance, and the resume attempt it was started for
+        # (None for a launch or an unnumbered resume)
+        self._executions: dict[str, tuple[multiprocessing.Process, InstanceRef, int | None]] = {}
         self._termination_events: dict[str, MPEvent] = {}
         self._termination_times: dict[str, float] = {}
         self._execution_lock = threading.Lock()
@@ -588,7 +617,7 @@ class DagsterApiServer(DagsterApiServicer):
     def _check_for_orphaned_runs(self) -> None:
         with self._execution_lock:
             runs_to_clear = []
-            for run_id, (process, instance_ref) in self._executions.items():
+            for run_id, (process, instance_ref, resume_attempt_number) in self._executions.items():
                 if not process.is_alive():
                     with DagsterInstance.from_ref(instance_ref) as instance:
                         runs_to_clear.append(run_id)
@@ -597,13 +626,8 @@ class DagsterApiServer(DagsterApiServicer):
                         if not run or run.is_finished:
                             continue
 
-                        # A suspended run's worker exits on purpose and a later worker resumes it.
-                        # The run may already be resumed, so this reads the log, not the status.
-                        if (
-                            process.exitcode == 0
-                            and instance.get_records_for_run(
-                                run_id, of_type=DagsterEventType.RUN_SUSPENDED, limit=1
-                            ).records
+                        if process.exitcode == 0 and _exited_on_purpose(
+                            instance, run, resume_attempt_number
                         ):
                             continue
 
@@ -623,6 +647,38 @@ class DagsterApiServer(DagsterApiServicer):
             if self._shutdown_once_executions_finish_event.is_set():
                 if len(self._executions) == 0:
                     self._server_termination_event.set()
+
+    # Assumes execution lock is being held
+    def _is_stale_resume_request(self, run_id: str, resume_attempt_number: int | None) -> bool:
+        """Whether a worker for a newer resume attempt of this run is tracked.
+
+        The older attempt's worker never executes, so the newer one keeps its record, even after it
+        exits, for cancellation and the orphaned-run check.
+        """
+        tracked = self._executions.get(run_id)
+        if tracked is None or resume_attempt_number is None or tracked[2] is None:
+            return False
+        return resume_attempt_number < tracked[2]
+
+    # Assumes execution lock is being held
+    def _is_running_resume_attempt(self, run_id: str, resume_attempt_number: int | None) -> bool:
+        """Whether the tracked worker for this run is for this resume attempt and still running."""
+        tracked = self._executions.get(run_id)
+        return (
+            tracked is not None
+            and resume_attempt_number is not None
+            and tracked[2] == resume_attempt_number
+            and tracked[0].is_alive()
+        )
+
+    # Assumes execution lock is being held
+    def _clear_run_started_by(self, run_id: str, process: object) -> None:
+        """Clear the run's record if it is for ``process``. A late request for an older resume
+        attempt was never recorded, and the newer worker's record must stay.
+        """
+        tracked = self._executions.get(run_id)
+        if tracked is not None and tracked[0] is process:
+            self._clear_run(run_id)
 
     # Assumes execution lock is being held
     def _clear_run(self, run_id: str) -> None:
@@ -1416,27 +1472,44 @@ class DagsterApiServer(DagsterApiServicer):
                 )
             )
 
-        event_queue = self._mp_ctx.Queue()
-        termination_event = self._mp_ctx.Event()
-        execution_process = self._mp_ctx.Process(
-            target=start_run_in_subprocess,
-            args=[
-                request.serialized_execute_run_args,
-                recon_job,
-                event_queue,
-                termination_event,
-            ],
-        )
-
+        resume_attempt_number = execute_external_job_args.resume_attempt_number
         with self._execution_lock:
-            execution_process.start()
-            self._executions[run_id] = (
-                # Cast here to convert `SpawnProcess` from event into regular `Process`-- not sure
-                # why not recognized as subclass, multiprocessing typing is a little rough.
-                cast("multiprocessing.Process", execution_process),
-                check.not_none(execute_external_job_args.instance_ref),
+            if self._is_running_resume_attempt(run_id, resume_attempt_number):
+                # A second worker would race this one for RUN_RESUMED, and the loser's clean exit
+                # would fail the run the winner is executing.
+                return dagster_api_pb2.StartRunReply(
+                    serialized_start_run_result=serialize_value(
+                        StartRunResult(
+                            success=True,
+                            message=(
+                                f"A worker for resume attempt {resume_attempt_number} of run"
+                                f" {run_id} is already running."
+                            ),
+                            serializable_error_info=None,
+                        )
+                    )
+                )
+            event_queue = self._mp_ctx.Queue()
+            termination_event = self._mp_ctx.Event()
+            execution_process = self._mp_ctx.Process(
+                target=start_run_in_subprocess,
+                args=[
+                    request.serialized_execute_run_args,
+                    recon_job,
+                    event_queue,
+                    termination_event,
+                ],
             )
-            self._termination_events[run_id] = termination_event
+            execution_process.start()
+            if not self._is_stale_resume_request(run_id, resume_attempt_number):
+                self._executions[run_id] = (
+                    # Cast here to convert `SpawnProcess` from event into regular `Process`-- not
+                    # sure why not recognized as subclass, multiprocessing typing is a little rough.
+                    cast("multiprocessing.Process", execution_process),
+                    check.not_none(execute_external_job_args.instance_ref),
+                    resume_attempt_number,
+                )
+                self._termination_events[run_id] = termination_event
 
         success = None
         message = None
@@ -1477,7 +1550,7 @@ class DagsterApiServer(DagsterApiServicer):
         # returning so that CanCancel will never return True
         if not success:
             with self._execution_lock:
-                self._clear_run(run_id)
+                self._clear_run_started_by(run_id, execution_process)
 
         return dagster_api_pb2.StartRunReply(
             serialized_start_run_result=serialize_value(

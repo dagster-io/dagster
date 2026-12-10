@@ -30,7 +30,7 @@ from dagster._core.storage.asset_check_execution_record import (
     AssetCheckExecutionRecordStatus,
     AssetCheckPartitionInfo,
 )
-from dagster._core.storage.dagster_run import DagsterRunStatsSnapshot
+from dagster._core.storage.dagster_run import DagsterRunStatsSnapshot, DagsterRunStatus
 from dagster._core.storage.event_log.base import (
     AssetCheckSummaryRecord,
     AssetEntry,
@@ -120,6 +120,7 @@ from dagster_cloud.storage.event_logs.queries import (
     SET_CONCURRENCY_SLOTS_MUTATION,
     STORE_EVENT_BATCH_MUTATION,
     STORE_EVENT_MUTATION,
+    STORE_RUN_EVENTS_IF_STATUS_MUTATION,
     UPGRADE_EVENT_LOG_STORAGE_MUTATION,
     WIPE_ASSET_CACHED_STATUS_DATA_MUTATION,
     WIPE_ASSET_MUTATION,
@@ -713,6 +714,34 @@ class GraphQLEventLogStorage(EventLogStorage, ConfigurableClass):
                 },
                 headers=headers,
             )
+
+    def store_run_events_if_status(
+        self,
+        run_id: str,
+        events: Sequence[EventLogEntry],
+        *,
+        expected_status: DagsterRunStatus,
+        expected_tags: Mapping[str, str],
+    ) -> bool:
+        check.sequence_param(events, "events", of_type=EventLogEntry)
+        # The client retries this request on a timeout or a 503. If the host stored the events
+        # but its response never reached this process, the host's idempotency middleware returns
+        # the response it stored for this key instead of running the mutation again, which would
+        # find the run already STARTED and return False. The middleware does not store the
+        # response when the mutation raises a database error, so a retry after a 503 runs the
+        # mutation again.
+        headers = {"Idempotency-Key": str(uuid4()), "X-Event-Write": "true"}
+        res = self._execute_query(
+            STORE_RUN_EVENTS_IF_STATUS_MUTATION,
+            variables={
+                "runId": check.str_param(run_id, "run_id"),
+                "eventRecords": [_input_for_event(truncate_event(event)) for event in events],
+                "expectedStatus": expected_status.value,
+                "jsonExpectedTags": json.dumps(dict(expected_tags)),
+            },
+            headers=headers,
+        )
+        return res["data"]["eventLogs"]["StoreRunEventsIfStatus"]["stored"]
 
     def delete_events(self, run_id: str):
         self._execute_query(

@@ -2,6 +2,7 @@
 
 import functools
 import json
+import logging
 import os
 import sys
 import threading
@@ -42,7 +43,7 @@ from dagster._core.errors import (
     SensorExecutionError,
     user_code_error_boundary,
 )
-from dagster._core.events import DagsterEvent, EngineEventData
+from dagster._core.events import DagsterEvent, DagsterEventType, EngineEventData
 from dagster._core.execution.api import create_execution_plan, execute_run_iterator
 from dagster._core.execution.build_resources import build_resources
 from dagster._core.execution.resume_mode import ResumeMode
@@ -118,20 +119,26 @@ def _report_run_failed_if_not_finished(
         yield instance.report_run_failed(dagster_run)
 
 
-def _stale_resume_reason(dagster_run: DagsterRun, resume_attempt_number: int) -> str | None:
-    """Why a worker started for this resume attempt should exit without executing, or None.
+def _resume_if_current_attempt(
+    instance: DagsterInstance, dagster_run: DagsterRun, resume_attempt_number: int
+) -> DagsterEvent | None:
+    """Store RUN_RESUMED, which sets the run to STARTED, only if the run is still STARTING on
+    ``resume_attempt_number``; returns the event if it was stored, else None.
 
-    Before requesting a resume, the host moves the run to STARTING and writes the attempt number
-    to its tags. If the run is no longer STARTING (for example, the start timeout moved it back to
-    SUSPENDED) or its tag has a newer number, the host has given up on this attempt, and executing
-    could give the run a second worker.
+    The storage checks the run and stores the event atomically, so at most one worker runs.
     """
-    if dagster_run.status != DagsterRunStatus.STARTING:
-        return f"the run is {dagster_run.status.value}, not STARTING"
-    current = dagster_run.tags.get(RESUME_ATTEMPT_NUMBER_TAG)
-    if current != str(resume_attempt_number):
-        return f"this worker is resume attempt {resume_attempt_number} but the run is on attempt {current}"
-    return None
+    run_resumed = DagsterEvent(
+        event_type_value=DagsterEventType.RUN_RESUMED.value,
+        job_name=dagster_run.job_name,
+        message=f'Resumed execution of run for "{dagster_run.job_name}".',
+    )
+    stored = instance.report_dagster_event_if_status(
+        run_resumed,
+        dagster_run.run_id,
+        expected_status=DagsterRunStatus.STARTING,
+        expected_tags={RESUME_ATTEMPT_NUMBER_TAG: str(resume_attempt_number)},
+    )
+    return run_resumed if stored else None
 
 
 def core_execute_run(
@@ -148,13 +155,44 @@ def core_execute_run(
     check.inst_param(instance, "instance", DagsterInstance)
 
     if resume_mode == ResumeMode.SUSPENSION and resume_attempt_number is not None:
-        stale = _stale_resume_reason(dagster_run, resume_attempt_number)
-        if stale:
+        try:
+            run_resumed = _resume_if_current_attempt(instance, dagster_run, resume_attempt_number)
+        except Exception:
+            # Exit 0 without executing: a non-zero exit can make the launcher's health check fail
+            # the run. If the host did not store the event, the start timeout sets the run back to
+            # SUSPENDED; if it did, the run is STARTED with no worker and a health check fails it.
+            # Executing is unsafe either way, since this worker cannot tell whose write won.
+            message = (
+                f"Exiting without executing: storing the RUN_RESUMED event for resume attempt"
+                f" {resume_attempt_number} failed."
+            )
+            error = serializable_error_info_from_exc_info(sys.exc_info())
+            # If the host can't be reached, storing this engine event raises too. Log the message to
+            # this process's log instead, so the worker still exits with code 0.
+            try:
+                event = instance.report_engine_event(
+                    message, dagster_run, EngineEventData.engine_error(error)
+                )
+            except Exception:
+                logging.getLogger("dagster").warning(message, exc_info=True)
+            else:
+                yield event
+            return
+        if run_resumed is None:
+            current = instance.get_run_by_id(dagster_run.run_id)
+            state_message = (
+                f"its status is {current.status.value} and its resume attempt number is"
+                f" {current.tags.get(RESUME_ATTEMPT_NUMBER_TAG)}"
+                if current
+                else "it no longer exists"
+            )
             yield instance.report_engine_event(
-                f"Exiting without executing this resume attempt: {stale}.",
+                f"Exiting without executing: this worker is for resume attempt"
+                f" {resume_attempt_number}, but the run is not STARTING on that attempt; {state_message}.",
                 dagster_run,
             )
             return
+        yield run_resumed
 
     set_snowflake_partner_env_var()
 

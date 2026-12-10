@@ -14,6 +14,7 @@ from dagster._core.snap import ExecutionPlanSnapshot, JobSnap
 from dagster._core.storage.daemon_cursor import DaemonCursorStorage
 from dagster._core.storage.dagster_run import (
     DagsterRun,
+    DagsterRunStatus,
     JobBucket,
     RunPartitionData,
     RunRecord,
@@ -73,6 +74,22 @@ class RunStorage(ABC, MayHaveInstanceWeakref[T_DagsterInstance], DaemonCursorSto
             run_id (str)
             event (DagsterEvent)
         """
+
+    def handle_run_event_if_status(
+        self,
+        run_id: str,
+        event: DagsterEvent,
+        *,
+        expected_status: DagsterRunStatus,
+        expected_tags: Mapping[str, str],
+    ) -> bool:
+        """Apply a RUN_RESUMED event only if the run is still in ``expected_status`` and has
+        ``expected_tags``; returns whether the run changed.
+
+        The check and the update are atomic, so if several processes call this for the same run
+        at once, at most one succeeds.
+        """
+        raise NotImplementedError()
 
     @abstractmethod
     def get_runs(

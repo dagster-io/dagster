@@ -458,6 +458,26 @@ STORE_EVENT_BATCH_MUTATION = """
     }
 """
 
+STORE_RUN_EVENTS_IF_STATUS_MUTATION = """
+    mutation StoreRunEventsIfStatus(
+        $runId: String!
+        $eventRecords: [EventLogEntryInput!]!
+        $expectedStatus: String!
+        $jsonExpectedTags: JSONString!
+    ) {
+        eventLogs {
+            StoreRunEventsIfStatus(
+                runId: $runId
+                eventRecords: $eventRecords
+                expectedStatus: $expectedStatus
+                jsonExpectedTags: $jsonExpectedTags
+            ) {
+                stored
+            }
+        }
+    }
+"""
+
 DELETE_EVENTS_MUTATION = """
     mutation DeleteEvents($runId: String!) {
         eventLogs {

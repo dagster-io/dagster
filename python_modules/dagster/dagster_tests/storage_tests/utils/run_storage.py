@@ -1901,6 +1901,48 @@ class TestRunStorage:
         _report(DagsterEventType.RUN_SUCCESS)
         assert _record().dagster_run.status == DagsterRunStatus.SUCCESS
 
+    def test_report_dagster_event_if_status(self, storage, instance):
+        run_id = make_new_run_id()
+        storage.add_run(
+            create_dagster_run(
+                job_name="pipeline_name",
+                run_id=run_id,
+                status=DagsterRunStatus.STARTING,
+                tags={"attempt": "2"},
+            )
+        )
+
+        def _resume_if(status: DagsterRunStatus, tags: dict[str, str]) -> bool:
+            return instance.report_dagster_event_if_status(
+                DagsterEvent(
+                    event_type_value=DagsterEventType.RUN_RESUMED.value,
+                    job_name="pipeline_name",
+                ),
+                run_id,
+                expected_status=status,
+                expected_tags=tags,
+            )
+
+        def _resumed_count() -> int:
+            return len(
+                instance.get_records_for_run(run_id, of_type=DagsterEventType.RUN_RESUMED).records
+            )
+
+        assert not _resume_if(DagsterRunStatus.SUSPENDED, {"attempt": "2"})
+        assert not _resume_if(DagsterRunStatus.STARTING, {"attempt": "1"})
+        assert not _resume_if(DagsterRunStatus.STARTING, {"other": "2"})
+        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTING  # ty: ignore[unresolved-attribute]
+        assert _resumed_count() == 0
+
+        assert _resume_if(DagsterRunStatus.STARTING, {"attempt": "2"})
+        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTED  # ty: ignore[unresolved-attribute]
+        assert _resumed_count() == 1
+
+        # The first write moved the run to STARTED, so a second one with the same conditions
+        # writes nothing.
+        assert not _resume_if(DagsterRunStatus.STARTING, {"attempt": "2"})
+        assert _resumed_count() == 1
+
     def test_run_record_stats(self, storage, instance):
         assert storage
 

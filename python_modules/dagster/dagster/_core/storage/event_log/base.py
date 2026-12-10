@@ -41,7 +41,7 @@ from dagster._core.storage.asset_check_execution_record import (
     AssetCheckExecutionRecordStatus,
     AssetCheckPartitionInfo,
 )
-from dagster._core.storage.dagster_run import DagsterRunStatsSnapshot
+from dagster._core.storage.dagster_run import DagsterRunStatsSnapshot, DagsterRunStatus
 from dagster._core.storage.partition_status_cache import get_and_update_asset_status_cache_value
 from dagster._core.storage.sql import AlembicVersion
 from dagster._core.storage.tags import MULTIDIMENSIONAL_PARTITION_PREFIX
@@ -442,6 +442,23 @@ class EventLogStorage(ABC, MayHaveInstanceWeakref[T_DagsterInstance]):
     def store_event_batch(self, events: Sequence["EventLogEntry"]) -> None:
         for event in events:
             self.store_event(event)
+
+    def store_run_events_if_status(
+        self,
+        run_id: str,
+        events: Sequence["EventLogEntry"],
+        *,
+        expected_status: DagsterRunStatus,
+        expected_tags: Mapping[str, str],
+    ) -> bool:
+        """Store ``events`` only if the run is still in ``expected_status`` and has
+        ``expected_tags``; returns whether they were stored.
+
+        For storages that set ``handles_run_events_in_store_event``. Several processes can change
+        the same run at once, for example a resumed worker and the host's start timeout, so the
+        check and storing ``events`` must be atomic for at most one of them to succeed.
+        """
+        raise NotImplementedError()
 
     @abstractmethod
     def delete_events(self, run_id: str) -> None:

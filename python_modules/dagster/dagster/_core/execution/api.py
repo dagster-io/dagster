@@ -762,7 +762,10 @@ def job_execution_iterator(
         execution_plan (ExecutionPlan):
     """
     if job_context.resume_mode == ResumeMode.SUSPENSION:
-        yield DagsterEvent.job_resumed(job_context)
+        # If core_execute_run was called with a resume_attempt_number, it stored this run's
+        # RUN_RESUMED event before calling this, and storing it set the run's status to STARTED.
+        if job_context.dagster_run.status != DagsterRunStatus.STARTED:
+            yield DagsterEvent.job_resumed(job_context)
     elif not job_context.resuming:
         yield DagsterEvent.job_start(job_context)
 
