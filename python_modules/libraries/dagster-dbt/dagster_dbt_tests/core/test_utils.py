@@ -5,8 +5,10 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from dagster_dbt.compat import DBT_PYTHON_VERSION
 from dagster_dbt.errors import DagsterDbtCoreNotInstalledError
 from dagster_dbt.utils import select_unique_ids
+from packaging import version
 
 CLOUD_MANIFEST_PATH = Path(__file__).parents[1] / "cloud_v2" / "manifest.json"
 
@@ -91,10 +93,9 @@ def test_select_all_on_fusion_keeps_isolated_nodes() -> None:
     from_cli.assert_not_called()
 
 
+@pytest.mark.skipif(DBT_PYTHON_VERSION is None, reason="requires dbt-core")
 def test_select_unique_ids_by_node_class(test_dbt_model_versions_manifest: dict[str, Any]) -> None:
     """`access:`, `version:` and `test_type:` match on the class of the dbt node."""
-    pytest.importorskip("dbt.version")
-
     manifest = test_dbt_model_versions_manifest
     models = {
         unique_id: node
@@ -116,8 +117,16 @@ def test_select_unique_ids_by_node_class(test_dbt_model_versions_manifest: dict[
     def _models(selected: AbstractSet[str]) -> AbstractSet[str]:
         return {unique_id for unique_id in selected if unique_id in models}
 
+    def _assert_selects_nothing(select: str) -> None:
+        # dbt-core 1.7 raises when a selection criterion matches no nodes.
+        if DBT_PYTHON_VERSION is not None and DBT_PYTHON_VERSION < version.parse("1.8.0"):
+            with pytest.raises(Exception, match="does not match any nodes"):
+                _select(select)
+        else:
+            assert _select(select) == set()
+
     assert _models(_select("access:protected")) == models.keys()
-    assert _models(_select("access:public")) == set()
+    _assert_selects_nothing("access:public")
     assert _models(_select("version:latest")) == {
         unique_id
         for unique_id, node in models.items()
@@ -134,13 +143,15 @@ def test_select_unique_ids_by_node_class(test_dbt_model_versions_manifest: dict[
     assert _select("version:latest") and _select("version:old")
 
     assert _select("test_type:generic") == generic_tests
-    assert _select("test_type:singular") == set()
+    _assert_selects_nothing("test_type:singular")
 
 
+@pytest.mark.skipif(
+    DBT_PYTHON_VERSION is None or DBT_PYTHON_VERSION < version.parse("1.11.0"),
+    reason="requires dbt-core>=1.11.0, the first version with dbt udf support",
+)
 def test_select_unique_ids_by_test_type(test_dbt_functions_manifest: dict[str, Any]) -> None:
     """`test_type:` tells generic tests from singular ones in a project that has both."""
-    pytest.importorskip("dbt.version")
-
     manifest = test_dbt_functions_manifest
     tests = {
         unique_id: node
