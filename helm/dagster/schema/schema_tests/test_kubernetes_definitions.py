@@ -54,7 +54,7 @@ def _chart_values(chart_dir: Path) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("model, chart_dir", CHARTS, ids=CHART_IDS)
-def test_generated_schema_refs_all_resolve_locally(model, chart_dir):
+def test_generated_schema_refs_all_resolve_locally(model: type[BaseModel], chart_dir: Path) -> None:
     schema = _generated_schema(model)
     refs = _refs(schema)
     assert any(ref.startswith("#/$defs/io.k8s.") for ref in refs)
@@ -63,7 +63,7 @@ def test_generated_schema_refs_all_resolve_locally(model, chart_dir):
 
 
 @pytest.mark.parametrize("model, chart_dir", CHARTS, ids=CHART_IDS)
-def test_released_schema_refs_all_resolve_locally(model, chart_dir):
+def test_released_schema_refs_all_resolve_locally(model: type[BaseModel], chart_dir: Path) -> None:
     # The checked-in values.schema.json is what Helm loads.
     with open(chart_dir / "values.schema.json", encoding="utf8") as f:
         schema = json.load(f)
@@ -73,20 +73,20 @@ def test_released_schema_refs_all_resolve_locally(model, chart_dir):
 
 
 @pytest.mark.parametrize("model, chart_dir", CHARTS, ids=CHART_IDS)
-def test_released_schema_matches_generated(model, chart_dir):
+def test_released_schema_matches_generated(model: type[BaseModel], chart_dir: Path) -> None:
     # The tests that validate values use the generated schema, so the shipped file must match it.
     with open(chart_dir / "values.schema.json", encoding="utf8") as f:
         assert json.load(f) == _generated_schema(model)
 
 
 @pytest.mark.parametrize("model, chart_dir", CHARTS, ids=CHART_IDS)
-def test_chart_default_values_are_valid(model, chart_dir):
+def test_chart_default_values_are_valid(model: type[BaseModel], chart_dir: Path) -> None:
     validator = Draft202012Validator(_generated_schema(model))
     errors = [error.message for error in validator.iter_errors(_chart_values(chart_dir))]
     assert errors == []
 
 
-def test_invalid_nested_kubernetes_value_is_rejected_dagster():
+def test_invalid_nested_kubernetes_value_is_rejected_dagster() -> None:
     validator = Draft202012Validator(_generated_schema(DagsterHelmValues))
     values = _chart_values(HELM_DIR)
 
@@ -108,7 +108,7 @@ def test_invalid_nested_kubernetes_value_is_rejected_dagster():
     assert not validator.is_valid(bad_affinity)
 
 
-def test_invalid_nested_kubernetes_value_is_rejected_user_deployments():
+def test_invalid_nested_kubernetes_value_is_rejected_user_deployments() -> None:
     validator = Draft202012Validator(_generated_schema(DagsterUserDeploymentsHelmValues))
     values = _chart_values(HELM_DIR / "charts" / "dagster-user-deployments")
     assert validator.is_valid(values)
@@ -123,7 +123,7 @@ def test_invalid_nested_kubernetes_value_is_rejected_user_deployments():
     assert not validator.is_valid(bad)
 
 
-def test_nested_pointer_maps_to_flat_defs_key():
+def test_nested_pointer_maps_to_flat_defs_key() -> None:
     schema = {
         "properties": {
             "labels": {
@@ -139,7 +139,7 @@ def test_nested_pointer_maps_to_flat_defs_key():
     assert key in schema["$defs"]
 
 
-def test_inlines_transitive_closure_only():
+def test_inlines_transitive_closure_only() -> None:
     schema = {
         "properties": {"affinity": {"$ref": create_definition_ref("io.k8s.api.core.v1.Affinity")}}
     }
@@ -152,7 +152,7 @@ def test_inlines_transitive_closure_only():
         _resolve(schema, ref)
 
 
-def test_existing_defs_are_kept():
+def test_existing_defs_are_kept() -> None:
     schema = {
         "$defs": {"Local": {"type": "string"}},
         "properties": {
@@ -165,7 +165,7 @@ def test_existing_defs_are_kept():
     assert schema["properties"]["local"]["$ref"] == "#/$defs/Local"
 
 
-def test_missing_vendored_definition_raises():
+def test_missing_vendored_definition_raises() -> None:
     schema = {
         "properties": {"x": {"$ref": create_definition_ref("io.k8s.api.core.v1.DoesNotExist")}}
     }
@@ -173,13 +173,15 @@ def test_missing_vendored_definition_raises():
         inline_kubernetes_definitions(schema)
 
 
-def test_other_remote_ref_raises():
+def test_other_remote_ref_raises() -> None:
     schema = {"properties": {"x": {"$ref": "https://example.com/schema.json#/definitions/Thing"}}}
     with pytest.raises(ValueError, match="Unexpected remote ref"):
         inline_kubernetes_definitions(schema)
 
 
-def test_unresolvable_ref_inside_vendored_definitions_raises(monkeypatch):
+def test_unresolvable_ref_inside_vendored_definitions_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     definitions = {"io.k8s.api.core.v1.Broken": {"$ref": "#/$defs/io.k8s.api.core.v1.Missing"}}
     monkeypatch.setattr(utils, "_load_kubernetes_definitions", lambda: definitions)
     schema = {"properties": {"x": {"$ref": create_definition_ref("io.k8s.api.core.v1.Broken")}}}
