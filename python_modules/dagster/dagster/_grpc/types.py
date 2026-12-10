@@ -101,7 +101,7 @@ class ExecuteRunArgs(IHaveNew):
         "job_origin": "pipeline_origin",
         "run_id": "pipeline_run_id",
     },
-    skip_when_none_fields={"resume_mode"},
+    skip_when_none_fields={"resume_mode", "resume_attempt_number"},
 )
 @record_custom
 class ResumeRunArgs(IHaveNew):
@@ -112,6 +112,7 @@ class ResumeRunArgs(IHaveNew):
     set_exit_code_on_failure: bool | None
     # None means ResumeMode.FAILURE, what every resume meant before runs could suspend
     resume_mode: ResumeMode | None
+    resume_attempt_number: int | None
 
     def __new__(
         cls,
@@ -121,6 +122,7 @@ class ResumeRunArgs(IHaveNew):
         instance_ref: InstanceRef | None,
         set_exit_code_on_failure: bool | None = None,
         resume_mode: ResumeMode | None = None,
+        resume_attempt_number: int | None = None,
     ):
         return super().__new__(
             cls,
@@ -130,6 +132,7 @@ class ResumeRunArgs(IHaveNew):
             # for back-compat: only True or None allowed
             set_exit_code_on_failure=True if set_exit_code_on_failure is True else None,
             resume_mode=resume_mode,
+            resume_attempt_number=resume_attempt_number,
         )
 
     def get_command_args(self) -> Sequence[str]:
@@ -147,7 +150,7 @@ class ResumeRunArgs(IHaveNew):
         "job_origin": "pipeline_origin",
         "run_id": "pipeline_run_id",
     },
-    skip_when_none_fields={"resume_mode"},
+    skip_when_none_fields={"resume_mode", "resume_attempt_number"},
 )
 @record
 class ExecuteExternalJobArgs:
@@ -155,6 +158,7 @@ class ExecuteExternalJobArgs:
     run_id: str
     instance_ref: InstanceRef | None
     resume_mode: ResumeMode | None = None
+    resume_attempt_number: int | None = None
 
 
 @whitelist_for_serdes(

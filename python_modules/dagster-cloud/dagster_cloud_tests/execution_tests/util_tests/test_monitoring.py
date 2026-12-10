@@ -4,6 +4,7 @@ from unittest import mock
 
 from dagster import DagsterRun, DagsterRunStatus
 from dagster._core.launcher import CheckRunHealthResult, WorkerStatus
+from dagster._core.storage.dagster_run import ACTIVE_RUN_STATUSES
 from dagster._serdes import deserialize_value, serialize_value
 from dagster._utils.typed_dict import init_optional_typeddict
 from dagster_cloud.execution.cloud_run_launcher.process import CloudProcessRunLauncher
@@ -119,6 +120,25 @@ def test_monitoring(
         assert len(statuses_dict["foo"]) == 1
         assert statuses_dict["foo"][0].run_id == "bar"
         assert statuses_dict["foo"][0].status_type == WorkerStatus.FAILED
+
+
+def test_monitoring_only_checks_runs_that_should_have_a_worker(agent_instance):
+    """A suspended run has no worker on purpose, so the heartbeat never asks about it."""
+    with mock.patch.object(DagsterCloudAgentInstance, "get_runs") as mock_get_runs:
+        mock_get_runs.return_value = []
+        statuses_dict = {}
+        run_worker_monitoring_thread_iteration(
+            agent_instance,
+            {"foo"},
+            statuses_dict,
+            threading.Lock(),
+            logging.getLogger("dagster_cloud"),
+        )
+        [call] = mock_get_runs.call_args_list
+        (runs_filter,) = call.args
+        assert runs_filter.statuses == ACTIVE_RUN_STATUSES
+        assert DagsterRunStatus.SUSPENDED not in runs_filter.statuses
+        assert statuses_dict["foo"] == []
 
 
 def test_monitoring_k8s_pod_debug_info(

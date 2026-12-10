@@ -340,6 +340,8 @@ class K8sRunLauncher(RunLauncher, ConfigurableClass):
             run_id=run.run_id,
             instance_ref=self._instance.get_ref(),
             set_exit_code_on_failure=self._fail_pod_on_run_failure,
+            resume_mode=context.resume_mode,
+            resume_attempt_number=context.resume_attempt_number,
         ).get_command_args()
 
         self._launch_k8s_job_with_args(job_name, args, run)

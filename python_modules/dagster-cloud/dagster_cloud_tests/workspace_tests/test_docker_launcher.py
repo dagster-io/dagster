@@ -11,6 +11,7 @@ import docker.models.containers
 import pytest
 import requests.exceptions
 from dagster._core.code_pointer import FileCodePointer
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.launcher.base import LaunchRunContext, ResumeRunContext
 from dagster._core.origin import JobPythonOrigin, RepositoryPythonOrigin
 from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
@@ -270,7 +271,12 @@ def test_resume_run():
 
         with _captured_launch_commands() as mock_launch:
             launcher.resume_run(
-                ResumeRunContext(dagster_run=run, workspace=None, resume_attempt_number=1)
+                ResumeRunContext(
+                    dagster_run=run,
+                    workspace=None,
+                    resume_attempt_number=1,
+                    resume_mode=ResumeMode.SUSPENSION,
+                )
             )
         resume_command = _command_for(mock_launch)
 
@@ -281,6 +287,10 @@ def test_resume_run():
         assert resume_command[:3] == ["/usr/bin/python", "-m", "dagster"]
         assert resume_command[3:5] == ["api", "resume_run"]
         assert deserialize_value(resume_command[5], ResumeRunArgs).run_id == run.run_id
+        assert (
+            deserialize_value(resume_command[5], ResumeRunArgs).resume_mode == ResumeMode.SUSPENSION
+        )
+        assert deserialize_value(resume_command[5], ResumeRunArgs).resume_attempt_number == 1
 
 
 def test_launch_and_resume_pex_run():

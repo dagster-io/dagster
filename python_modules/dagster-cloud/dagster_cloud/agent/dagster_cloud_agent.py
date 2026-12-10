@@ -10,12 +10,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import dagster._check as check
+import grpc
 from dagster import DagsterInstance
-from dagster._core.launcher.base import LaunchRunContext
+from dagster._core.execution.resume_mode import ResumeMode
+from dagster._core.launcher.base import LaunchRunContext, ResumeRunContext
+from dagster._core.launcher.default_run_launcher import DefaultRunLauncher
 from dagster._core.remote_origin import CodeLocationOrigin, RegisteredCodeLocationOrigin
+from dagster._core.storage.dagster_run import DagsterRun
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
 from dagster._core.utils import FuturesAwareThreadPoolExecutor
 from dagster._grpc.client import DagsterGrpcClient
-from dagster._grpc.types import CancelExecutionRequest
+from dagster._grpc.types import CancelExecutionRequest, PollExternalRunsArgs
 from dagster._serdes import deserialize_value, serialize_value
 from dagster._time import get_current_datetime, get_current_timestamp
 from dagster._utils.cached_method import cached_method
@@ -95,6 +100,11 @@ DEPLOYMENT_INFO_QUERY = """
 
 AGENT_VERSION_LABEL = "version"
 AGENT_DEFAULT_MAX_THREADS_PER_CORE = 10
+# Polls of external runs get their own threads, so polls that hang on an engine cannot hold the
+# threads that launch and terminate runs.
+AGENT_MAX_POLL_THREADPOOL_WORKERS = int(
+    os.getenv("DAGSTER_CLOUD_AGENT_MAX_POLL_THREADPOOL_WORKERS", "2")
+)
 AGENT_MAX_THREADPOOL_WORKERS = int(
     os.getenv(
         "DAGSTER_CLOUD_AGENT_MAX_THREADPOOL_WORKERS",
@@ -105,6 +115,13 @@ AGENT_MAX_THREADPOOL_WORKERS = int(
 LIVENESS_CHECK_INTERVAL_SECONDS = float(
     os.getenv("DAGSTER_CLOUD_AGENT_LIVENESS_CHECK_INTERVAL", "15.0")
 )
+
+
+def _is_grpc_unimplemented(error: Exception) -> bool:
+    cause = error.__cause__
+    return isinstance(cause, grpc.RpcError) and (
+        cause.code() == grpc.StatusCode.UNIMPLEMENTED  # type: ignore  # (bad stubs)
+    )
 
 
 class DagsterCloudAgent:
@@ -132,6 +149,12 @@ class DagsterCloudAgent:
             FuturesAwareThreadPoolExecutor(
                 max_workers=AGENT_MAX_THREADPOOL_WORKERS,
                 thread_name_prefix="dagster_cloud_agent_worker",
+            )
+        )
+        self._poll_executor = self._exit_stack.enter_context(
+            FuturesAwareThreadPoolExecutor(
+                max_workers=AGENT_MAX_POLL_THREADPOOL_WORKERS,
+                thread_name_prefix="dagster_cloud_agent_poll_worker",
             )
         )
         self._request_ids_to_futures: dict[str, Future] = {}
@@ -880,8 +903,14 @@ class DagsterCloudAgent:
             DagsterCloudApi.GET_EXTERNAL_PARTITION_SET_EXECUTION_PARAM_DATA,
             DagsterCloudApi.GET_EXTERNAL_SCHEDULE_EXECUTION_DATA,
             DagsterCloudApi.GET_EXTERNAL_SENSOR_EXECUTION_DATA,
+            DagsterCloudApi.POLL_EXTERNAL_RUNS,
         }:
             return request.request_args.repository_origin.code_location_origin
+        elif api_name == DagsterCloudApi.RESUME_SUSPENDED_RUN:
+            # Resuming checks the location's code server, so the request waits for that server
+            # like the other requests here, and starts it if its TTL shut it down.
+            job_origin = request.request_args.dagster_run.remote_job_origin
+            return job_origin.repository_origin.code_location_origin if job_origin else None
         elif api_name == DagsterCloudApi.GET_EXTERNAL_NOTEBOOK_DATA:
             return request.request_args.code_location_origin
         elif api_name in {
@@ -1070,17 +1099,7 @@ class DagsterCloudAgent:
                     cls=self.__class__,
                 )
 
-                scoped_instance.add_run_tags(
-                    run.run_id,
-                    merge_dicts(
-                        (
-                            {"dagster/agent_label": self._instance.dagster_cloud_api_agent_label}
-                            if self._instance.dagster_cloud_api_agent_label
-                            else {}
-                        ),
-                        {"dagster/agent_id": self._instance.instance_uuid},
-                    ),
-                )
+                scoped_instance.add_run_tags(run.run_id, self._agent_identity_tags())
 
                 launcher = scoped_instance.get_run_launcher_for_run(run)  # type: ignore  # (instance subclass)
 
@@ -1116,7 +1135,6 @@ class DagsterCloudAgent:
             # Once min agent version is bumped, we can deprecate this command.
             # For backcompat, we use the run launcher to terminate unless the user opts in.
             run = request.request_args.dagster_run
-
             with DagsterInstance.from_ref(
                 self._instance.ref_for_deployment(deployment_name)
             ) as scoped_instance:
@@ -1151,6 +1169,36 @@ class DagsterCloudAgent:
                         client.cancel_execution(CancelExecutionRequest(run_id=run.run_id))
 
             return DagsterCloudApiSuccess()
+        elif api_name == DagsterCloudApi.POLL_EXTERNAL_RUNS:
+            client = self._get_grpc_client(
+                user_code_launcher, deployment_name, cast("str", location_name)
+            )
+            args = replace(
+                request.request_args,
+                instance_ref=self._get_user_code_instance_ref(deployment_name),
+            )
+            try:
+                serialized_result = client.poll_external_runs(args)
+            except Exception as e:
+                if _is_grpc_unimplemented(e):
+                    raise Exception(
+                        f"Code location {location_name} runs a version of dagster that cannot poll"
+                        " external runs. Redeploy it with a newer version."
+                    ) from e
+                raise
+            return DagsterCloudApiGrpcResponse(serialized_response_or_error=serialized_result)
+        elif api_name == DagsterCloudApi.RESUME_SUSPENDED_RUN:
+            run = request.request_args.dagster_run
+            with DagsterInstance.from_ref(
+                self._get_user_code_instance_ref(deployment_name)
+            ) as scoped_instance:
+                self._resume_suspended_run(
+                    scoped_instance=scoped_instance,
+                    run=run,
+                    deployment_name=deployment_name,
+                    user_code_launcher=user_code_launcher,
+                )
+            return DagsterCloudApiSuccess()
         elif api_name in (
             DagsterCloudApi.CHECK_STEP_HEALTH,
             DagsterCloudApi.TERMINATE_STEP,
@@ -1161,6 +1209,126 @@ class DagsterCloudAgent:
             check.failed(f"Unexpected deprecated request type {api_name}")
         else:
             check.assert_never(api_name)
+
+    def _agent_identity_tags(self) -> dict[str, str]:
+        """Tags that show on the run page which agent started its current worker."""
+        tags = {"dagster/agent_id": self._instance.instance_uuid}
+        if self._instance.dagster_cloud_api_agent_label:
+            tags["dagster/agent_label"] = self._instance.dagster_cloud_api_agent_label
+        return tags
+
+    def _resume_suspended_run(
+        self,
+        *,
+        scoped_instance: DagsterInstance,
+        run: DagsterRun,
+        deployment_name: str,
+        user_code_launcher: DagsterCloudUserCodeLauncher,
+    ) -> None:
+        """Start a worker in resume mode for a SUSPENDED run, the same way a launch starts one.
+
+        The host writes the resume attempt number to the run's tags and moves the run to STARTING
+        before it sends this request.
+        """
+        # The worker exits without executing if the run's tag has moved past this number by the
+        # time it starts.
+        attempt_tag = run.tags.get(RESUME_ATTEMPT_NUMBER_TAG)
+        if attempt_tag is None:
+            raise Exception(
+                f"Cannot resume run {run.run_id}: the run carries no {RESUME_ATTEMPT_NUMBER_TAG}"
+                " tag, which the host writes before each resume request."
+            )
+        attempt = int(attempt_tag)
+
+        scoped_instance.report_engine_event(
+            f"{self._instance.agent_display_name} is resuming run {run.run_id}",
+            run,
+            cls=self.__class__,
+        )
+
+        run_location_name = check.not_none(
+            run.remote_job_origin
+        ).repository_origin.code_location_origin.location_name
+        # A code server too old for resume mode starts a worker that runs every step again, so
+        # resume only after checking its version; an isolated run's worker uses the server's
+        # image. Raising fails this resume attempt, and the host tries again on a later tick.
+        server = user_code_launcher.get_grpc_server(deployment_name, run_location_name)
+        client = server.server_endpoint.create_client()
+        self._check_code_server_can_resume(
+            client=client,
+            run=run,
+            location_name=run_location_name,
+            deployment_name=deployment_name,
+        )
+
+        if is_isolated_run(run):
+            launcher = scoped_instance.get_run_launcher_for_run(run)  # type: ignore  # (instance subclass)
+            if not launcher.supports_resume_run:
+                raise Exception(
+                    f"Cannot resume a suspended run: {type(launcher).__name__} does not"
+                    " support resume_run."
+                )
+            # The agent tags a launch writes. This agent may not be the one that launched the run.
+            scoped_instance.add_run_tags(run.run_id, self._agent_identity_tags())
+            launcher.resume_run(
+                ResumeRunContext(
+                    dagster_run=run,
+                    workspace=None,
+                    resume_attempt_number=attempt,
+                    resume_mode=ResumeMode.SUSPENSION,
+                )
+            )
+            return
+
+        # The agent's heartbeat fails a non-isolated run if the code server in this tag no longer
+        # exists. The server may have been replaced while the run was suspended, so write the
+        # current one, along with the agent tags a launch writes.
+        scoped_instance.add_run_tags(
+            run.run_id,
+            new_tags={**self._agent_identity_tags(), SERVER_HANDLE_TAG: str(server.server_handle)},
+        )
+        DefaultRunLauncher.launch_run_from_grpc_client(
+            scoped_instance,
+            run,
+            client,
+            resume_mode=ResumeMode.SUSPENSION,
+            resume_attempt_number=attempt,
+        )
+
+    def _check_code_server_can_resume(
+        self,
+        *,
+        client: DagsterGrpcClient,
+        run: DagsterRun,
+        location_name: str,
+        deployment_name: str,
+    ) -> None:
+        """Raise unless the code server confirms its dagster version can resume a run.
+
+        No RPC returns the version, so this sends an empty poll, which an older server answers with
+        UNIMPLEMENTED. It relies on the poll RPC shipping in the same release as resume mode.
+        """
+        empty_poll = PollExternalRunsArgs(
+            repository_origin=check.not_none(run.remote_job_origin).repository_origin,
+            instance_ref=self._get_user_code_instance_ref(deployment_name),
+            items=[],
+            timeout=1,
+        )
+        try:
+            client.poll_external_runs(empty_poll)
+        except Exception as e:
+            if _is_grpc_unimplemented(e):
+                raise Exception(
+                    f"Cannot resume run {run.run_id}: code location {location_name} runs a"
+                    " version of dagster that cannot resume suspended runs. Redeploy it with a"
+                    " newer version."
+                ) from e
+            raise
+
+    def _executor_for(self, request_api: str) -> ThreadPoolExecutor:
+        if request_api == DagsterCloudApi.POLL_EXTERNAL_RUNS.value:
+            return self._poll_executor
+        return self._executor
 
     def _process_api_request(
         self,
@@ -1192,6 +1360,17 @@ class DagsterCloudAgent:
             try:
                 request = deserialize_value(request_body, DagsterCloudApiRequest)
                 self._logger.info(f"Received request {request}.")
+                waited = thread_start_run_timestamp - submitted_to_executor_timestamp
+                if (
+                    request.request_api == DagsterCloudApi.POLL_EXTERNAL_RUNS
+                    and waited > request.request_args.grpc_timeout
+                ):
+                    # The host stops waiting for a poll after about this long, so polling now
+                    # would only add to a backlog behind polls that hang.
+                    raise Exception(
+                        f"Skipped a poll that waited {waited:.0f}s for a poll thread; the next"
+                        " tick polls again."
+                    )
                 api_result = self._handle_api_request(
                     request, deployment_name, is_branch_deployment, user_code_launcher
                 )
@@ -1323,7 +1502,7 @@ class DagsterCloudAgent:
         for json_request in self._ready_requests:
             request_id = json_request["requestId"]
             submitted_to_executor_timestamp = get_current_timestamp()
-            future = self._executor.submit(
+            future = self._executor_for(json_request["requestApi"]).submit(
                 self._process_api_request,
                 json_request,
                 user_code_launcher,

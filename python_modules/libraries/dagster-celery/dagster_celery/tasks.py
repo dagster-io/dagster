@@ -10,6 +10,7 @@ from dagster._cli.api import _execute_run_command_body, _resume_run_command_body
 from dagster._core.definitions.reconstruct import ReconstructableJob
 from dagster._core.events import EngineEventData
 from dagster._core.execution.api import create_execution_plan, execute_plan_iterator
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._grpc.types import ExecuteRunArgs, ExecuteStepArgs, ResumeRunArgs
 from dagster._serdes import serialize_value, unpack_value
 from dagster_shared.serdes.serdes import JsonSerializableValue
@@ -137,6 +138,8 @@ def create_resume_job_task(celery: Celery, **task_kwargs: dict) -> celery.Task:
                     if args.set_exit_code_on_failure is not None
                     else True
                 ),
+                resume_mode=args.resume_mode or ResumeMode.FAILURE,
+                resume_attempt_number=args.resume_attempt_number,
             )
 
     return cast("celery.Task", _resume_job)

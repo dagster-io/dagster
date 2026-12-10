@@ -411,26 +411,35 @@ class DockerUserCodeLauncher(
 
 class CloudDockerRunLauncher(DockerRunLauncher):
     def launch_run(self, context: LaunchRunContext) -> None:
-        self._launch_run_container(context, ExecuteRunArgs)
+        self._launch_run_container(context)
 
     def resume_run(self, context: ResumeRunContext) -> None:
-        self._launch_run_container(context, ResumeRunArgs)
+        self._launch_run_container(context)
 
     def _launch_run_container(
         self,
         context: LaunchRunContext | ResumeRunContext,
-        args_cls: type[ExecuteRunArgs] | type[ResumeRunArgs],
     ) -> None:
         run = context.dagster_run
         job_origin = check.not_none(run.job_code_origin)
 
         docker_image = self._get_docker_image(job_origin)
 
-        run_args = args_cls(
-            job_origin=job_origin,
-            run_id=run.run_id,
-            instance_ref=self._instance.get_ref(),
-        )
+        run_args: ExecuteRunArgs | ResumeRunArgs
+        if isinstance(context, ResumeRunContext):
+            run_args = ResumeRunArgs(
+                job_origin=job_origin,
+                run_id=run.run_id,
+                instance_ref=self._instance.get_ref(),
+                resume_mode=context.resume_mode,
+                resume_attempt_number=context.resume_attempt_number,
+            )
+        else:
+            run_args = ExecuteRunArgs(
+                job_origin=job_origin,
+                run_id=run.run_id,
+                instance_ref=self._instance.get_ref(),
+            )
 
         serialized_pex_metadata = run.tags.get(PEX_METADATA_TAG)
         if serialized_pex_metadata:

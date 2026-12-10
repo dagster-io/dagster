@@ -6,7 +6,12 @@ from dagster._core.errors import DagsterInvalidSubsetError
 from dagster._core.events import DagsterEventType
 from dagster._core.execution.plan.resume_retry import ReexecutionStrategy
 from dagster._core.storage.dagster_run import DagsterRunStatus
-from dagster._core.storage.tags import ASSET_RESUME_RETRY_TAG, RESUME_RETRY_TAG, SYSTEM_TAG_PREFIX
+from dagster._core.storage.tags import (
+    ASSET_RESUME_RETRY_TAG,
+    RESUME_ATTEMPT_NUMBER_TAG,
+    RESUME_RETRY_TAG,
+    SYSTEM_TAG_PREFIX,
+)
 from dagster._core.test_utils import (
     environ,
     poll_for_finished_run,
@@ -358,6 +363,29 @@ def test_create_reexecuted_run_from_failure_tags(
     assert run.tags["foo"] == "not bar!"
     assert run.tags["fizz"] == "not buzz!!"
     assert f"{SYSTEM_TAG_PREFIX}run_metrics" not in run.tags
+
+
+def test_create_reexecuted_run_drops_the_resume_attempt_number(
+    instance: dg.DagsterInstance,
+    workspace,
+    code_location,
+    remote_job,
+    failed_run,
+):
+    instance.add_run_tags(failed_run.run_id, {RESUME_ATTEMPT_NUMBER_TAG: "2"})
+    parent = instance.get_run_by_id(failed_run.run_id)
+    assert parent and parent.tags[RESUME_ATTEMPT_NUMBER_TAG] == "2"
+
+    run = instance.create_reexecuted_run(
+        parent_run=parent,
+        request_context=workspace,
+        code_location=code_location,
+        remote_job=remote_job,
+        strategy=ReexecutionStrategy.FROM_FAILURE,
+        use_parent_run_tags=True,
+    )
+
+    assert RESUME_ATTEMPT_NUMBER_TAG not in run.tags
 
 
 def test_create_reexecuted_run_all_steps(

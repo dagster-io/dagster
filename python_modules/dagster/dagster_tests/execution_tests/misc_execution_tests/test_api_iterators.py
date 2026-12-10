@@ -1,4 +1,5 @@
 import os
+from unittest import mock
 
 import dagster as dg
 import pytest
@@ -22,6 +23,8 @@ from dagster._core.snowflake_partner import (
     SNOWFLAKE_PARTNER_ENV_VAR,
 )
 from dagster._core.storage.dagster_run import DagsterRunStatus
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
+from dagster._core.test_utils import create_run_for_test
 from dagster._grpc.impl import core_execute_run
 
 
@@ -390,3 +393,43 @@ def test_run_fails_while_loading_code():
 
         # Execution is stopped, stays in failure state
         assert instance.get_run_by_id(run.run_id).status == DagsterRunStatus.FAILURE  # ty: ignore[unresolved-attribute]
+
+
+@pytest.mark.parametrize(
+    ("status", "tagged_attempt", "stale"),
+    [
+        pytest.param(DagsterRunStatus.STARTING, "1", False, id="current"),
+        pytest.param(DagsterRunStatus.SUSPENDED, "1", True, id="moved-back-to-suspended"),
+        pytest.param(DagsterRunStatus.STARTING, "2", True, id="newer-attempt"),
+    ],
+)
+def test_resume_worker_exits_when_its_attempt_is_out_of_date(status, tagged_attempt, stale):
+    """A worker for resume attempt N executes only if the run is STARTING with attempt N in its tags."""
+    with dg.instance_for_test() as instance:
+        run = create_run_for_test(
+            instance,
+            job_name=simple_job.name,
+            status=status,
+            tags={RESUME_ATTEMPT_NUMBER_TAG: tagged_attempt},
+        )
+        with mock.patch(
+            "dagster._grpc.impl.execute_run_iterator", return_value=iter([])
+        ) as execute:
+            events = list(
+                core_execute_run(
+                    dg.reconstructable(simple_job),
+                    run,
+                    instance,
+                    inject_env_vars=False,
+                    resume_mode=ResumeMode.SUSPENSION,
+                    resume_attempt_number=1,
+                )
+            )
+    if stale:
+        execute.assert_not_called()
+        [event] = events
+        assert event.is_engine_event
+        assert event.message is not None and "Exiting without executing" in event.message
+    else:
+        execute.assert_called_once()
+        assert execute.call_args.kwargs["resume_mode"] == ResumeMode.SUSPENSION

@@ -496,7 +496,7 @@ class EcsRunLauncher(RunLauncher[T_DagsterInstance], ConfigurableClass):
 
     def launch_run(self, context: LaunchRunContext) -> None:
         """Launch a run in an ECS task."""
-        self._start_task_for_run(context, ExecuteRunArgs)
+        self._start_task_for_run(context)
 
     @property
     def supports_resume_run(self) -> bool:
@@ -508,9 +508,9 @@ class EcsRunLauncher(RunLauncher[T_DagsterInstance], ConfigurableClass):
         The new task's ARN and run worker id overwrite the ones on the run, so health checks
         and termination target it instead of the worker it replaces.
         """
-        self._start_task_for_run(context, ResumeRunArgs)
+        self._start_task_for_run(context)
 
-    def _start_task_for_run(self, context: RunContext, args_cls: type[RunArgs]) -> None:
+    def _start_task_for_run(self, context: RunContext) -> None:
         run = context.dagster_run
         container_context = EcsContainerContext.create_for_run(run, self)
 
@@ -527,11 +527,21 @@ class EcsRunLauncher(RunLauncher[T_DagsterInstance], ConfigurableClass):
         stripped_repository_origin = repository_origin._replace(container_context={})
         stripped_job_origin = job_origin._replace(repository_origin=stripped_repository_origin)
 
-        args = args_cls(
-            job_origin=stripped_job_origin,
-            run_id=run.run_id,
-            instance_ref=self._instance.get_ref(),
-        )
+        args: RunArgs
+        if isinstance(context, ResumeRunContext):
+            args = ResumeRunArgs(
+                job_origin=stripped_job_origin,
+                run_id=run.run_id,
+                instance_ref=self._instance.get_ref(),
+                resume_mode=context.resume_mode,
+                resume_attempt_number=context.resume_attempt_number,
+            )
+        else:
+            args = ExecuteRunArgs(
+                job_origin=stripped_job_origin,
+                run_id=run.run_id,
+                instance_ref=self._instance.get_ref(),
+            )
         command = self._get_command_args(args, context)
         image = self.get_image_for_run(context)
 

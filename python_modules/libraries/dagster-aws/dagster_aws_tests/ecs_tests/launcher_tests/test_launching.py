@@ -9,11 +9,14 @@ from botocore.exceptions import ClientError
 from dagster._check import CheckError
 from dagster._core.code_pointer import FileCodePointer
 from dagster._core.definitions.metadata import MetadataValue
-from dagster._core.launcher import LaunchRunContext
+from dagster._core.execution.resume_mode import ResumeMode
+from dagster._core.launcher import LaunchRunContext, ResumeRunContext
 from dagster._core.launcher.base import WorkerStatus
 from dagster._core.origin import JobPythonOrigin, RepositoryPythonOrigin
 from dagster._core.storage.dagster_run import DagsterRunStatus
 from dagster._core.storage.tags import HIDDEN_TAG_PREFIX, RUN_WORKER_ID_TAG
+from dagster._grpc.types import ResumeRunArgs
+from dagster._serdes import deserialize_value
 
 import dagster_aws.ecs.tasks
 from dagster_aws.ecs import EcsEventualConsistencyTimeout
@@ -116,6 +119,30 @@ def test_default_launcher(
     # check status and stop task
     assert instance.run_launcher.check_run_worker_health(run).status == WorkerStatus.RUNNING
     ecs.stop_task(task=task_arn)
+
+
+@pytest.mark.parametrize("resume_mode", [None, ResumeMode.SUSPENSION])
+def test_resume_run_tells_the_worker_why(ecs, instance, workspace, run, resume_mode):
+    instance.launch_run(run.run_id, workspace)
+    tasks_after_launch = ecs.list_tasks()["taskArns"]
+
+    instance.run_launcher.resume_run(
+        ResumeRunContext(
+            dagster_run=instance.get_run_by_id(run.run_id),
+            workspace=workspace,
+            resume_attempt_number=1,
+            resume_mode=resume_mode,
+        )
+    )
+
+    [resume_task_arn] = set(ecs.list_tasks()["taskArns"]) - set(tasks_after_launch)
+    task = ecs.describe_tasks(tasks=[resume_task_arn])["tasks"][0]
+    [override] = task["overrides"]["containerOverrides"]
+    assert override["command"][:3] == ["dagster", "api", "resume_run"]
+    args = deserialize_value(override["command"][-1], ResumeRunArgs)
+    assert args.run_id == run.run_id
+    assert args.resume_mode == resume_mode
+    assert args.resume_attempt_number == 1
 
 
 def test_resume_run(ecs, instance, workspace, run):

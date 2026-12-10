@@ -127,6 +127,8 @@ class CeleryRunLauncher(RunLauncher, ConfigurableClass):
             run_id=run.run_id,
             instance_ref=self._instance.get_ref(),
             set_exit_code_on_failure=True,
+            resume_mode=context.resume_mode,
+            resume_attempt_number=context.resume_attempt_number,
         )
 
         task = create_resume_job_task(self.celery)

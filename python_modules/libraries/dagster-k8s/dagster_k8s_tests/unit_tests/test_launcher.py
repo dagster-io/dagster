@@ -4,7 +4,8 @@ from unittest import mock
 import kubernetes.client.rest
 import pytest
 from dagster import DagsterRunStatus, job, reconstructable
-from dagster._core.launcher import LaunchRunContext
+from dagster._core.execution.resume_mode import ResumeMode
+from dagster._core.launcher import LaunchRunContext, ResumeRunContext
 from dagster._core.launcher.base import WorkerStatus
 from dagster._core.remote_representation.handle import RepositoryHandle
 from dagster._core.storage.tags import DOCKER_IMAGE_TAG
@@ -14,7 +15,7 @@ from dagster._core.test_utils import (
     instance_for_test,
 )
 from dagster._core.types.loadable_target_origin import LoadableTargetOrigin
-from dagster._grpc.types import ExecuteRunArgs
+from dagster._grpc.types import ExecuteRunArgs, ResumeRunArgs
 from dagster._utils.hosted_user_process import remote_job_from_recon_job
 from dagster._utils.merger import merge_dicts
 from dagster_k8s import K8sRunLauncher
@@ -826,3 +827,48 @@ def test_get_run_worker_debug_info(kubeconfig_file):
             assert f"Debug information for job {running_job_name}" in debug_info  # ty: ignore[unsupported-operator]
             assert "Job status:" in debug_info  # ty: ignore[unsupported-operator]
             assert "Testing: test message" in debug_info  # ty: ignore[unsupported-operator]
+
+
+@pytest.mark.parametrize("resume_mode", [None, ResumeMode.SUSPENSION])
+def test_resume_run_tells_the_worker_why(kubeconfig_file, resume_mode):
+    mock_k8s_client_batch_api = mock.MagicMock()
+    k8s_run_launcher = K8sRunLauncher(
+        service_account_name="webserver-admin",
+        instance_config_map="dagster-instance",
+        postgres_password_secret="dagster-postgresql-secret",
+        dagster_home="/opt/dagster/dagster_home",
+        job_image="fake_job_image",
+        load_incluster_config=False,
+        kubeconfig_file=kubeconfig_file,
+        k8s_client_batch_api=mock_k8s_client_batch_api,
+    )
+    python_origin = reconstructable(fake_job).get_python_origin()
+
+    with instance_for_test() as instance:
+        run = create_run_for_test(instance, job_name="demo_job", job_code_origin=python_origin)
+        k8s_run_launcher.register_instance(instance)
+        k8s_run_launcher.resume_run(
+            ResumeRunContext(
+                dagster_run=run,
+                workspace=None,
+                resume_attempt_number=1,
+                resume_mode=resume_mode,
+            )
+        )
+
+        method_name, _args, kwargs = mock_k8s_client_batch_api.method_calls[-1]
+        assert method_name == "create_namespaced_job"
+        assert kwargs["body"].metadata.name == get_job_name_from_run_id(
+            run.run_id, resume_attempt_number=1
+        )
+        assert (
+            kwargs["body"].spec.template.spec.containers[0].args
+            == ResumeRunArgs(
+                job_origin=python_origin,
+                run_id=run.run_id,
+                instance_ref=instance.get_ref(),
+                set_exit_code_on_failure=None,
+                resume_mode=resume_mode,
+                resume_attempt_number=1,
+            ).get_command_args()
+        )

@@ -1033,14 +1033,14 @@ def test_execute_step_with_both_inputs_fails():
 
 
 @pytest.mark.parametrize(
-    "resume_mode, expected",
+    "resume_mode, resume_attempt_number, expected",
     [
-        pytest.param(ResumeMode.SUSPENSION, ResumeMode.SUSPENSION, id="suspended"),
-        pytest.param(ResumeMode.FAILURE, ResumeMode.FAILURE, id="crashed"),
-        pytest.param(None, ResumeMode.FAILURE, id="caller_sends_no_mode"),
+        pytest.param(ResumeMode.SUSPENSION, 2, ResumeMode.SUSPENSION, id="suspended"),
+        pytest.param(ResumeMode.FAILURE, None, ResumeMode.FAILURE, id="crashed"),
+        pytest.param(None, None, ResumeMode.FAILURE, id="caller_sends_no_mode"),
     ],
 )
-def test_resume_run_forwards_the_resume_mode(resume_mode, expected):
+def test_resume_run_forwards_the_resume_mode(resume_mode, resume_attempt_number, expected):
     """The resume command hands the worker whichever kind of resume the launcher asked for."""
     with dg.instance_for_test() as instance:
         with get_foo_job_handle(instance) as job_handle:
@@ -1055,10 +1055,12 @@ def test_resume_run_forwards_the_resume_mode(resume_mode, expected):
                 run_id=run.run_id,
                 instance_ref=instance.get_ref(),
                 resume_mode=resume_mode,
+                resume_attempt_number=resume_attempt_number,
             )
             input_json = dg.serialize_value(args)
             # A crash-recovery payload is unchanged from before runs could suspend.
             assert ("resume_mode" in input_json) == (resume_mode is not None)
+            assert ("resume_attempt_number" in input_json) == (resume_attempt_number is not None)
 
             with mock.patch("dagster._cli.api.core_execute_run", return_value=iter([])) as fake:
                 result = CliRunner().invoke(api.resume_run_command, [input_json])
@@ -1066,3 +1068,4 @@ def test_resume_run_forwards_the_resume_mode(resume_mode, expected):
             assert result.exit_code == 0, result.output
             kwargs = fake.call_args.kwargs
             assert kwargs["resume_mode"] == expected
+            assert kwargs["resume_attempt_number"] == resume_attempt_number

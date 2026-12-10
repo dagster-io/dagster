@@ -183,6 +183,8 @@ class DockerRunLauncher(RunLauncher, ConfigurableClass):
             job_origin=job_code_origin,
             run_id=run.run_id,
             instance_ref=self._instance.get_ref(),
+            resume_mode=context.resume_mode,
+            resume_attempt_number=context.resume_attempt_number,
         ).get_command_args()
 
         self._launch_container_with_command(run, docker_image, command)

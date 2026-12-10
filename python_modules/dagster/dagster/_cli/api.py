@@ -266,6 +266,7 @@ def resume_run_command(input_json: str) -> None:
                 send_to_buffer,
                 set_exit_code_on_failure=args.set_exit_code_on_failure or False,
                 resume_mode=args.resume_mode or ResumeMode.FAILURE,
+                resume_attempt_number=args.resume_attempt_number,
             )
 
             if return_code != 0:
@@ -279,6 +280,7 @@ def _resume_run_command_body(
     *,
     set_exit_code_on_failure: bool,
     resume_mode: ResumeMode = ResumeMode.FAILURE,
+    resume_attempt_number: int | None = None,
 ) -> int:
     if instance.should_start_background_run_thread:
         cancellation_thread, cancellation_thread_shutdown_event = start_run_cancellation_thread(
@@ -325,6 +327,7 @@ def _resume_run_command_body(
             dagster_run,
             instance,
             resume_mode=resume_mode,
+            resume_attempt_number=resume_attempt_number,
             inject_env_vars=True,
         ):
             write_stream_fn(event)

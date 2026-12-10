@@ -3,6 +3,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
 from dagster._annotations import public
+from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.instance import MayHaveInstanceWeakref, T_DagsterInstance
 from dagster._core.origin import JobPythonOrigin
 from dagster._core.storage.dagster_run import DagsterRun
@@ -29,6 +30,8 @@ class ResumeRunContext(NamedTuple):
     dagster_run: DagsterRun
     workspace: Optional["BaseWorkspaceRequestContext"]
     resume_attempt_number: int | None = None
+    # None means ResumeMode.FAILURE, as on ResumeRunArgs: the run's worker died and is replaced
+    resume_mode: ResumeMode | None = None
 
     @property
     def job_code_origin(self) -> JobPythonOrigin | None:

@@ -64,7 +64,8 @@ from dagster._core.remote_representation.external_data import (
 )
 from dagster._core.snap.execution_plan_snapshot import snapshot_from_execution_plan
 from dagster._core.snowflake_partner import set_snowflake_partner_env_var
-from dagster._core.storage.dagster_run import DagsterRun
+from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
 from dagster._grpc.types import (
     MAX_CONCURRENT_POLLS,
     MAX_POLL_ITEMS,
@@ -117,6 +118,22 @@ def _report_run_failed_if_not_finished(
         yield instance.report_run_failed(dagster_run)
 
 
+def _stale_resume_reason(dagster_run: DagsterRun, resume_attempt_number: int) -> str | None:
+    """Why a worker started for this resume attempt should exit without executing, or None.
+
+    Before requesting a resume, the host moves the run to STARTING and writes the attempt number
+    to its tags. If the run is no longer STARTING (for example, the start timeout moved it back to
+    SUSPENDED) or its tag has a newer number, the host has given up on this attempt, and executing
+    could give the run a second worker.
+    """
+    if dagster_run.status != DagsterRunStatus.STARTING:
+        return f"the run is {dagster_run.status.value}, not STARTING"
+    current = dagster_run.tags.get(RESUME_ATTEMPT_NUMBER_TAG)
+    if current != str(resume_attempt_number):
+        return f"this worker is resume attempt {resume_attempt_number} but the run is on attempt {current}"
+    return None
+
+
 def core_execute_run(
     recon_job: ReconstructableJob,
     dagster_run: DagsterRun,
@@ -124,10 +141,20 @@ def core_execute_run(
     *,
     inject_env_vars: bool,
     resume_mode: ResumeMode | None = None,
+    resume_attempt_number: int | None = None,
 ) -> Generator[DagsterEvent, None, None]:
     check.inst_param(recon_job, "recon_job", ReconstructableJob)
     check.inst_param(dagster_run, "dagster_run", DagsterRun)
     check.inst_param(instance, "instance", DagsterInstance)
+
+    if resume_mode == ResumeMode.SUSPENSION and resume_attempt_number is not None:
+        stale = _stale_resume_reason(dagster_run, resume_attempt_number)
+        if stale:
+            yield instance.report_engine_event(
+                f"Exiting without executing this resume attempt: {stale}.",
+                dagster_run,
+            )
+            return
 
     set_snowflake_partner_env_var()
 
@@ -277,6 +304,7 @@ def _run_in_subprocess(
             instance,
             inject_env_vars=False,
             resume_mode=execute_run_args.resume_mode,
+            resume_attempt_number=execute_run_args.resume_attempt_number,
         ):
             run_event_handler(event)
     except GeneratorExit:

@@ -99,6 +99,9 @@ class DagsterCloudApi(Enum):
 
     LAUNCH_RUN = "LAUNCH_RUN"
     TERMINATE_RUN = "TERMINATE_RUN"
+    # Start a worker in resume mode for a SUSPENDED run
+    RESUME_SUSPENDED_RUN = "RESUME_SUSPENDED_RUN"
+    POLL_EXTERNAL_RUNS = "POLL_EXTERNAL_RUNS"
 
     PING_LOCATION = "PING_LOCATION"  # Signal that a location is in use and should keep servers up
     REFRESH_COMPONENT_STATE = (
@@ -221,6 +224,12 @@ class LaunchRunArgs:
 @whitelist_for_serdes(storage_field_names={"dagster_run": "pipeline_run"})
 @record
 class TerminateRunArgs:
+    dagster_run: DagsterRun
+
+
+@whitelist_for_serdes
+@record
+class ResumeSuspendedRunArgs:
     dagster_run: DagsterRun
 
 

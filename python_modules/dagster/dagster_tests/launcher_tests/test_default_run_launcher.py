@@ -328,7 +328,9 @@ def test_execute_external_job_args_resume_mode(workspace: WorkspaceRequestContex
     )
     assert args.resume_mode is None
     # An ordinary launch sends the same payload as before runs could suspend.
-    assert "resume_mode" not in json.loads(dg.serialize_value(args))
+    assert (
+        not {"resume_mode", "resume_attempt_number"} & json.loads(dg.serialize_value(args)).keys()
+    )
     assert dg.deserialize_value(dg.serialize_value(args), ExecuteExternalJobArgs) == args
 
     resumed = ExecuteExternalJobArgs(

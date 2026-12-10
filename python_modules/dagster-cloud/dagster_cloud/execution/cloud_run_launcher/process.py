@@ -1,11 +1,13 @@
 import os
 import time
+from collections.abc import Sequence
 
 import dagster._check as check
 from dagster._core.launcher import RunLauncher
-from dagster._core.launcher.base import LaunchRunContext
+from dagster._core.launcher.base import LaunchRunContext, ResumeRunContext
+from dagster._core.storage.dagster_run import DagsterRun
 from dagster._core.utils import parse_env_var
-from dagster._grpc.types import ExecuteRunArgs
+from dagster._grpc.types import ExecuteRunArgs, ResumeRunArgs
 from dagster_shared.ipc import open_ipc_subprocess
 
 from dagster_cloud.execution.utils import TaskStatus
@@ -29,8 +31,27 @@ class CloudProcessRunLauncher(RunLauncher):
             run_id=run.run_id,
             instance_ref=get_instance_ref_for_user_code(self._instance.get_ref()),
         )
-        args = run_args.get_command_args()
+        self._start_worker(run, run_args.get_command_args())
 
+    @property
+    def supports_resume_run(self) -> bool:
+        # The run monitoring daemon also reads this flag, to decide whether to replace a crashed
+        # worker, but that daemon does not run in the agent. So returning True only lets the agent
+        # resume SUSPENDED runs.
+        return True
+
+    def resume_run(self, context: ResumeRunContext) -> None:
+        run = context.dagster_run
+        run_args = ResumeRunArgs(
+            job_origin=check.not_none(context.job_code_origin),
+            run_id=run.run_id,
+            instance_ref=get_instance_ref_for_user_code(self._instance.get_ref()),
+            resume_mode=context.resume_mode,
+            resume_attempt_number=context.resume_attempt_number,
+        )
+        self._start_worker(run, run_args.get_command_args())
+
+    def _start_worker(self, run: DagsterRun, args: Sequence[str]) -> None:
         kwargs = {}
         if (
             run.job_code_origin
