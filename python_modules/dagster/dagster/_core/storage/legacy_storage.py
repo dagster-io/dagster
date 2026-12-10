@@ -348,6 +348,9 @@ class LegacyRunStorage(RunStorage, ConfigurableClass):
     def get_backfill(self, backfill_id: str) -> Optional["PartitionBackfill"]:
         return self._storage.run_storage.get_backfill(backfill_id)
 
+    def get_backfill_status(self, backfill_id: str) -> Optional["BulkActionStatus"]:
+        return self._storage.run_storage.get_backfill_status(backfill_id)
+
     def add_backfill(self, partition_backfill: "PartitionBackfill") -> None:
         return self._storage.run_storage.add_backfill(partition_backfill)
 

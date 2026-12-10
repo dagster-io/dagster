@@ -329,6 +329,10 @@ class SchedulingMethods:
         """Get backfill - moved from DagsterInstance.get_backfill()."""
         return self._run_storage_impl.get_backfill(backfill_id)
 
+    def get_backfill_status(self, backfill_id: str) -> Optional["BulkActionStatus"]:
+        """Status of the backfill, without loading the whole backfill. None if it doesn't exist."""
+        return self._run_storage_impl.get_backfill_status(backfill_id)
+
     def add_backfill(self, partition_backfill: "PartitionBackfill") -> None:
         """Add backfill - moved from DagsterInstance.add_backfill()."""
         self._run_storage_impl.add_backfill(partition_backfill)

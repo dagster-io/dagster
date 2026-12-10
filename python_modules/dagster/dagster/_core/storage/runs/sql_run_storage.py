@@ -1070,6 +1070,12 @@ class SqlRunStorage(RunStorage):
         row = self.fetchone(query)
         return deserialize_value(row["body"], PartitionBackfill) if row else None
 
+    def get_backfill_status(self, backfill_id: str) -> BulkActionStatus | None:
+        check.str_param(backfill_id, "backfill_id")
+        query = db_select([BulkActionsTable.c.status]).where(BulkActionsTable.c.key == backfill_id)
+        row = self.fetchone(query)
+        return BulkActionStatus(row["status"]) if row else None
+
     def add_backfill(self, partition_backfill: PartitionBackfill) -> None:
         check.inst_param(partition_backfill, "partition_backfill", PartitionBackfill)
         values: dict[str, Any] = dict(

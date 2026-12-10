@@ -561,6 +561,11 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
         backfill = res["data"]["runs"]["getBackfill"]
         return deserialize_value(backfill, PartitionBackfill)
 
+    def get_backfill_status(self, backfill_id: str) -> BulkActionStatus | None:
+        res = self._execute_query(GET_BACKFILL_QUERY, variables={"backfillId": backfill_id})
+        backfill = deserialize_value(res["data"]["runs"]["getBackfill"])
+        return backfill.status if isinstance(backfill, PartitionBackfill) else None
+
     def add_backfill(self, partition_backfill: PartitionBackfill):
         """Add partition backfill to run storage."""
         self._execute_query(

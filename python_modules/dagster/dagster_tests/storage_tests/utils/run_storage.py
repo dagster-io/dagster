@@ -1431,6 +1431,32 @@ class TestRunStorage:
         assert len(storage.get_backfills()) == 1
         assert len(storage.get_backfills(status=BulkActionStatus.REQUESTED)) == 0
 
+    def test_get_backfill_status(self, storage: RunStorage):
+        origin = self.fake_partition_set_origin("fake_partition_set")
+        assert storage.get_backfill_status("missing") is None
+
+        one = PartitionBackfill(
+            "one",
+            partition_set_origin=origin,
+            status=BulkActionStatus.REQUESTED,
+            partition_names=["a", "b", "c"],
+            from_failure=False,
+            tags={},
+            backfill_timestamp=time.time(),
+        )
+
+        def assert_status(status: BulkActionStatus) -> None:
+            assert storage.get_backfill_status(one.backfill_id) == status
+            backfill = storage.get_backfill(one.backfill_id)
+            assert backfill and backfill.status == status
+
+        storage.add_backfill(one)
+        assert_status(BulkActionStatus.REQUESTED)
+
+        for status in [BulkActionStatus.CANCELING, BulkActionStatus.COMPLETED_SUCCESS]:
+            storage.update_backfill(one.with_status(status=status))
+            assert_status(status)
+
     def test_backfill_status_filtering(self, storage: RunStorage):
         origin = self.fake_partition_set_origin("fake_partition_set")
         backfills = storage.get_backfills()

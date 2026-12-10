@@ -391,6 +391,11 @@ class RunStorage(ABC, MayHaveInstanceWeakref[T_DagsterInstance], DaemonCursorSto
     def get_backfill(self, backfill_id: str) -> PartitionBackfill | None:
         """Get the partition backfill of the given backfill id."""
 
+    def get_backfill_status(self, backfill_id: str) -> BulkActionStatus | None:
+        """Get the status of the given backfill without loading the whole backfill."""
+        backfill = self.get_backfill(backfill_id)
+        return backfill.status if backfill else None
+
     @abstractmethod
     def add_backfill(self, partition_backfill: PartitionBackfill):
         """Add partition backfill to run storage."""
