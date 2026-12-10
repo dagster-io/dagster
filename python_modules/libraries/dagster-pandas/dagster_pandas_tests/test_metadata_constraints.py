@@ -1,3 +1,5 @@
+import numpy as np
+import pytest
 from dagster_pandas.constraints import (
     CONSTRAINT_METADATA_KEY,
     ColumnAggregateConstraintWithMetadata,
@@ -11,6 +13,7 @@ from dagster_pandas.constraints import (
     MultiColumnConstraintWithMetadata,
     MultiConstraintWithMetadata,
     StrictColumnsWithMetadata,
+    column_range_validation_factory,
 )
 from pandas import DataFrame
 
@@ -188,6 +191,29 @@ def test_multi_agg_constraint():
         "bar": {"column_val_2": "a violation"},
         "foo": {"column_val_1": "a violation"},
     }
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (5, True),
+        (5.5, True),
+        (np.int64(5), True),
+        (np.float64(5.5), True),
+        (10.5, False),
+        (-0.5, False),
+        ("5", False),
+    ],
+)
+def test_range_validation_compares_values_across_numeric_types(value, expected):
+    assert column_range_validation_factory(0, 10)(value)[0] is expected
+
+
+def test_range_constraint_accepts_float_column_with_integer_bounds():
+    range_val = ColumnRangeConstraintWithMetadata(0, 10, raise_or_typecheck=False)
+
+    assert range_val.validate(DataFrame({"foo": [0.5, 9.5]})).success
+    assert not range_val.validate(DataFrame({"foo": [10.5]})).success
 
 
 def test_range_constraint():
