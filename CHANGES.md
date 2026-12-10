@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.13.33 (core) / 0.29.33 (libraries)
+
+### New
+
+- Improved the performance of asset backfill ticks and run submission, which now make fewer database queries per run.
+- Dagster no longer reloads a run from the database after most run status changes. (Thanks, [@HynekBlaha](https://github.com/HynekBlaha)!)
+- [dg] `dg list components` now lists the components from `dagster-census`, `dagster-databricks`, `dagster-omni`, `dagster-polytomic`, `dagster-sigma` and `dagster-tableau`.
+- [ui] The asset catalog no longer polls for asset records that have no current definition. They now refresh when the page reloads, or every 10 minutes.
+- [helm] Deployments in the Dagster Helm chart now accept a `priorityClassName`. (Thanks, [@adam-bloom](https://github.com/adam-bloom)!)
+
+### Bugfixes
+
+- Fixed a spurious version mismatch warning when a Dagster library was installed at a pre-release or post-release version.
+- [ui] Fixed the asset catalog showing an error even after a later refresh succeeded.
+- [dagster-dbt] `build_dbt_asset_selection` and `build_schedule_from_dbt_selection` now raise a descriptive error, instead of `StopIteration`, when given a `@dbt_assets` definition whose selection matched no dbt nodes.
+- [dagster-fivetran] Fixed `FivetranWorkspace` API requests crashing with `UnboundLocalError` when every retry failed with a connection error. Requests also no longer retry non-retryable 4xx responses, and now honor `Retry-After` on 429 responses.
+
+### Documentation
+
+- Every docs page is now also available as Markdown at its URL with `.md` appended, and `llms-full.txt` now includes the hand-written guides and the REST API reference.
+
+### Dagster Plus
+
+- [ui] Idle browser tabs now check code location status every 30 seconds instead of every 5 seconds. Any activity, or a code location that is loading, keeps the 5-second interval.
+- [ui] Fixed a bug where cached asset records were shared between deployments.
+
 ## 1.13.32 (core) / 0.29.32 (libraries)
 
 ### Breaking Changes
