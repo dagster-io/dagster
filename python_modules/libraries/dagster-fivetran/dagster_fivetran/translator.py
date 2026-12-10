@@ -360,6 +360,9 @@ class FivetranMetadataSet(NamespacedMetadataSet):
     destination_id: str | None = None
     destination_schema_name: str | None = None
     destination_table_name: str | None = None
+    # Keys of the schema config mappings; differ from destination names for renamed tables.
+    source_schema_name: str | None = None
+    source_table_name: str | None = None
     # Sync schedule metadata
     sync_frequency_minutes: int | None = None
     schedule_type: str | None = None  # "auto" or "manual"

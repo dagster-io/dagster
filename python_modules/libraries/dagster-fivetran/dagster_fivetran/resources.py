@@ -10,7 +10,7 @@ from email.utils import parsedate_to_datetime
 from functools import cached_property, partial
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 import requests
 from dagster import (
@@ -842,7 +842,7 @@ class FivetranClient:
         """
         return self._make_connector_request(
             method="GET",
-            endpoint=f"{connector_id}/schemas/{schema_name}/tables/{table_name}/columns",
+            endpoint=f"{connector_id}/schemas/{quote(schema_name, safe='')}/tables/{quote(table_name, safe='')}/columns",
         )
 
     def start_sync(self, connector_id: str) -> None:
@@ -1343,11 +1343,11 @@ class FivetranWorkspace(ConfigurableResource):
             schema_config_details=fivetran_output.schema_config
         )
 
-        for schema in schema_config.schemas.values():
+        for schema_source_name, schema in schema_config.schemas.items():
             if not schema.enabled:
                 continue
 
-            for table in schema.tables.values():
+            for table_source_name, table in schema.tables.items():
                 if not table.enabled:
                     continue
 
@@ -1388,6 +1388,8 @@ class FivetranWorkspace(ConfigurableResource):
                             destination_id=connector.destination_id,
                             destination_schema_name=schema.name_in_destination,
                             destination_table_name=table.name_in_destination,
+                            source_schema_name=schema_source_name,
+                            source_table_name=table_source_name,
                             sync_completed_at=sync_completed_at,
                         ),
                     },

@@ -33,15 +33,14 @@ def _fetch_column_metadata(
 ) -> dict[str, Any]:
     """Subroutine to fetch column metadata for a given table from the Fivetran API."""
     materialization_metadata = check.not_none(materialization.metadata)
-    connector_id = check.not_none(
-        FivetranMetadataSet.extract(materialization_metadata).connector_id
-    )
-    schema_name = check.not_none(
-        FivetranMetadataSet.extract(materialization_metadata).destination_schema_name
-    )
-    table_name = check.not_none(
-        FivetranMetadataSet.extract(materialization_metadata).destination_table_name
-    )
+    metadata_set = FivetranMetadataSet.extract(materialization_metadata)
+    connector_id = check.not_none(metadata_set.connector_id)
+    schema_name = check.not_none(metadata_set.destination_schema_name)
+    table_name = check.not_none(metadata_set.destination_table_name)
+    # The columns endpoint is keyed by source names. Events built without them (e.g. by user
+    # code) fall back to destination names, which only match for un-renamed tables.
+    source_schema_name = metadata_set.source_schema_name or schema_name
+    source_table_name = metadata_set.source_table_name or table_name
 
     client = fivetran_workspace.get_client()
 
@@ -49,8 +48,8 @@ def _fetch_column_metadata(
     try:
         table_conn_data = client.get_columns_config_for_table(
             connector_id=connector_id,
-            schema_name=schema_name,
-            table_name=table_name,
+            schema_name=source_schema_name,
+            table_name=source_table_name,
         )
 
         columns = check.dict_elem(table_conn_data, "columns")
@@ -58,7 +57,8 @@ def _fetch_column_metadata(
     except Exception as e:
         client._log.warning(  # noqa
             f"An error occurred while fetching column metadata for table "
-            f"{get_fivetran_connector_table_name(schema_name=schema_name, table_name=table_name)}."
+            f"{get_fivetran_connector_table_name(schema_name=schema_name, table_name=table_name)} "
+            f"(source name: {source_schema_name}.{source_table_name}). "
             "Column metadata will not be included in the event.\n\n"
             f"Exception: {e}",
             exc_info=True,

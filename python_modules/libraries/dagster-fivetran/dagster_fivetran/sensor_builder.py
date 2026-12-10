@@ -178,10 +178,10 @@ def check_connector_sync(
 
     asset_events: list[AssetMaterialization] = []
 
-    for schema in schema_config.schemas.values():
+    for schema_source_name, schema in schema_config.schemas.items():
         if not schema.enabled:
             continue
-        for table in schema.tables.values():
+        for table_source_name, table in schema.tables.items():
             if not table.enabled:
                 continue
 
@@ -220,6 +220,8 @@ def check_connector_sync(
                             destination_id=fresh_connector.destination_id,
                             destination_schema_name=schema.name_in_destination,
                             destination_table_name=table.name_in_destination,
+                            source_schema_name=schema_source_name,
+                            source_table_name=table_source_name,
                             sync_frequency_minutes=fresh_connector.sync_frequency,
                             schedule_type=fresh_connector.schedule_type,
                             daily_sync_time=fresh_connector.daily_sync_time,

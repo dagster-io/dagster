@@ -27,7 +27,6 @@ from dagster_shared.yaml_utils import safe_load_yaml
 from dagster_fivetran_tests.conftest import (
     EXTRA_TEST_CONNECTOR_ID,
     EXTRA_TEST_CONNECTOR_NAME,
-    SAMPLE_SOURCE_TABLE_COLUMNS_CONFIG,
     TEST_ACCOUNT_ID,
     TEST_API_KEY,
     TEST_API_SECRET,
@@ -35,10 +34,8 @@ from dagster_fivetran_tests.conftest import (
     TEST_CONNECTOR_NAME,
     TEST_GROUP_ID,
     TEST_SCHEMA_NAME,
-    TEST_SECOND_SCHEMA_NAME,
-    TEST_SECOND_TABLE_NAME,
     TEST_TABLE_NAME,
-    get_fivetran_connector_api_url,
+    add_columns_config_mocks,
 )
 
 
@@ -518,19 +515,8 @@ def test_component_materialize_with_column_metadata(
     sync_and_poll: MagicMock,
 ) -> None:
     """Materializing the component with include_metadata=['column_metadata'] attaches column_schema metadata."""
-    test_connector_api_url = get_fivetran_connector_api_url(TEST_CONNECTOR_ID)
-    for schema_name, table_name in [
-        (TEST_SCHEMA_NAME, TEST_TABLE_NAME),
-        (TEST_SCHEMA_NAME, TEST_SECOND_TABLE_NAME),
-        (TEST_SECOND_SCHEMA_NAME, TEST_TABLE_NAME),
-        (TEST_SECOND_SCHEMA_NAME, TEST_SECOND_TABLE_NAME),
-    ]:
-        fetch_workspace_data_api_mocks.add(
-            method=responses.GET,
-            url=f"{test_connector_api_url}/schemas/{schema_name}/tables/{table_name}/columns",
-            json=SAMPLE_SOURCE_TABLE_COLUMNS_CONFIG,
-            status=200,
-        )
+    # Only source-name URLs are mocked, so this covers renamed schemas/tables.
+    add_columns_config_mocks(fetch_workspace_data_api_mocks, TEST_CONNECTOR_ID)
 
     with (
         environ(

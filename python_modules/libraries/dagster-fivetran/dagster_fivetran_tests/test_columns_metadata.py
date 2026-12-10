@@ -3,13 +3,15 @@ from unittest.mock import MagicMock
 
 import pytest
 import responses
-from dagster import AssetExecutionContext, AssetKey, TableColumn, TableSchema
+from dagster import AssetExecutionContext, AssetKey, AssetMaterialization, TableColumn, TableSchema
 from dagster._config.field_utils import EnvVar
 from dagster._core.definitions.materialize import materialize
 from dagster._core.definitions.metadata import TableMetadataSet
 from dagster._core.definitions.metadata.table import TableColumnConstraints, TableConstraints
 from dagster._core.test_utils import environ
 from dagster_fivetran import FivetranWorkspace, fivetran_assets
+from dagster_fivetran.fivetran_event_iterator import _fetch_column_metadata
+from dagster_fivetran.translator import FivetranMetadataSet
 
 from dagster_fivetran_tests.conftest import (
     SAMPLE_SOURCE_TABLE_COLUMNS_CONFIG,
@@ -20,6 +22,7 @@ from dagster_fivetran_tests.conftest import (
     TEST_SECOND_SCHEMA_NAME,
     TEST_SECOND_TABLE_NAME,
     TEST_TABLE_NAME,
+    add_columns_config_mocks,
     get_fivetran_connector_api_url,
 )
 
@@ -31,19 +34,8 @@ def test_column_schema(
     capsys: pytest.CaptureFixture,
 ) -> None:
     with environ({"FIVETRAN_API_KEY": TEST_API_KEY, "FIVETRAN_API_SECRET": TEST_API_SECRET}):
-        test_connector_api_url = get_fivetran_connector_api_url(connector_id)
-        for schema_name, table_name in [
-            (TEST_SCHEMA_NAME, TEST_TABLE_NAME),
-            (TEST_SCHEMA_NAME, TEST_SECOND_TABLE_NAME),
-            (TEST_SECOND_SCHEMA_NAME, TEST_TABLE_NAME),
-            (TEST_SECOND_SCHEMA_NAME, TEST_SECOND_TABLE_NAME),
-        ]:
-            fetch_workspace_data_api_mocks.add(
-                method=responses.GET,
-                url=f"{test_connector_api_url}/schemas/{schema_name}/tables/{table_name}/columns",
-                json=SAMPLE_SOURCE_TABLE_COLUMNS_CONFIG,
-                status=200,
-            )
+        # Only source-name URLs are mocked, so this covers renamed schemas/tables.
+        add_columns_config_mocks(fetch_workspace_data_api_mocks, connector_id)
 
         workspace = FivetranWorkspace(
             account_id=TEST_ACCOUNT_ID,
@@ -141,4 +133,58 @@ def test_column_schema(
         assert not re.search(
             r"dagster - WARNING - (?s:.)+ - An error occurred while fetching column metadata for table",
             captured.err,
+        )
+
+
+@pytest.mark.parametrize(
+    "source_names, expected_path",
+    [
+        # Distinct schema/table values catch a swap; "/" and "#" must be percent-encoded.
+        (
+            {"source_schema_name": "src_schema", "source_table_name": "Sheet 1/Q#2"},
+            "/schemas/src_schema/tables/Sheet%201%2FQ%232/columns",
+        ),
+        ({}, f"/schemas/{TEST_SCHEMA_NAME}/tables/{TEST_TABLE_NAME}/columns"),
+    ],
+    ids=["source_names_present", "source_names_absent"],
+)
+def test_fetch_column_metadata_request_url(
+    connector_id: str, source_names: dict[str, str], expected_path: str
+) -> None:
+    with environ({"FIVETRAN_API_KEY": TEST_API_KEY, "FIVETRAN_API_SECRET": TEST_API_SECRET}):
+        workspace = FivetranWorkspace(
+            account_id=TEST_ACCOUNT_ID,
+            api_key=EnvVar("FIVETRAN_API_KEY"),
+            api_secret=EnvVar("FIVETRAN_API_SECRET"),
+        )
+        materialization = AssetMaterialization(
+            asset_key=AssetKey([TEST_SCHEMA_NAME, TEST_TABLE_NAME]),
+            metadata={
+                **FivetranMetadataSet(
+                    connector_id=connector_id,
+                    destination_schema_name=TEST_SCHEMA_NAME,
+                    destination_table_name=TEST_TABLE_NAME,
+                    **source_names,
+                )
+            },
+        )
+        expected_url = f"{get_fivetran_connector_api_url(connector_id)}{expected_path}"
+
+        with responses.RequestsMock() as rsps:
+            rsps.add(
+                method=responses.GET,
+                url=expected_url,
+                json=SAMPLE_SOURCE_TABLE_COLUMNS_CONFIG,
+                status=200,
+            )
+            metadata = _fetch_column_metadata(
+                materialization=materialization, fivetran_workspace=workspace
+            )
+            assert [call.request.url for call in rsps.calls] == [expected_url]
+
+        assert TableMetadataSet.extract(metadata).column_schema == TableSchema(
+            columns=[
+                TableColumn("column_name_in_destination_1", type=""),
+                TableColumn("column_name_in_destination_2", type=""),
+            ]
         )

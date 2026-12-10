@@ -39,6 +39,13 @@ TEST_SECOND_SCHEMA_NAME = "schema_name_in_destination_2"
 TEST_SECOND_TABLE_NAME = "table_name_in_destination_2"
 TEST_ANOTHER_TABLE_NAME = "another_table_name_in_destination_1"
 
+# Keys of the schemas/tables mappings in the sample schema config; distinct from each other
+# and from the destination names so a swapped or wrong name hits an unmocked URL.
+TEST_SCHEMA_SOURCE_NAME = "schema_source_1"
+TEST_SECOND_SCHEMA_SOURCE_NAME = "schema_source_2"
+TEST_TABLE_SOURCE_NAME = "table_source_1"
+TEST_SECOND_TABLE_SOURCE_NAME = "table_source_2"
+
 # Taken from Fivetran API documentation
 # https://fivetran.com/docs/rest-api/api-reference/groups/list-all-groups
 SAMPLE_GROUPS = {
@@ -290,11 +297,11 @@ def get_sample_schema_config_for_connector(
     table_name: str, include_schemas: bool = True, table_name_suffix: str = ""
 ) -> Mapping[str, Any]:
     schemas = {
-        "property1": {
+        TEST_SCHEMA_SOURCE_NAME: {
             "name_in_destination": "schema_name_in_destination_1",
             "enabled": True,
             "tables": {
-                "property1": {
+                TEST_TABLE_SOURCE_NAME: {
                     "sync_mode": "SOFT_DELETE",
                     "name_in_destination": table_name + table_name_suffix,
                     "enabled": True,
@@ -329,7 +336,7 @@ def get_sample_schema_config_for_connector(
                     },
                     "supports_columns_config": True,
                 },
-                "property2": {
+                TEST_SECOND_TABLE_SOURCE_NAME: {
                     "sync_mode": "SOFT_DELETE",
                     "name_in_destination": "table_name_in_destination_2" + table_name_suffix,
                     "enabled": True,
@@ -366,11 +373,11 @@ def get_sample_schema_config_for_connector(
                 },
             },
         },
-        "property2": {
+        TEST_SECOND_SCHEMA_SOURCE_NAME: {
             "name_in_destination": "schema_name_in_destination_2",
             "enabled": True,
             "tables": {
-                "property1": {
+                TEST_TABLE_SOURCE_NAME: {
                     "sync_mode": "SOFT_DELETE",
                     "name_in_destination": "table_name_in_destination_1" + table_name_suffix,
                     "enabled": True,
@@ -405,7 +412,7 @@ def get_sample_schema_config_for_connector(
                     },
                     "supports_columns_config": True,
                 },
-                "property2": {
+                TEST_SECOND_TABLE_SOURCE_NAME: {
                     "sync_mode": "SOFT_DELETE",
                     "name_in_destination": "table_name_in_destination_2" + table_name_suffix,
                     "enabled": True,
@@ -516,6 +523,19 @@ def get_fivetran_connector_api_url(connector_id: str) -> str:
     return (
         f"{FIVETRAN_API_BASE}/{FIVETRAN_API_VERSION}/{FIVETRAN_CONNECTOR_ENDPOINT}/{connector_id}"
     )
+
+
+def add_columns_config_mocks(rsps: responses.RequestsMock, connector_id: str) -> None:
+    """Mock the columns endpoint for every table in the sample schema config, by source name."""
+    connector_api_url = get_fivetran_connector_api_url(connector_id)
+    for schema_source_name in (TEST_SCHEMA_SOURCE_NAME, TEST_SECOND_SCHEMA_SOURCE_NAME):
+        for table_source_name in (TEST_TABLE_SOURCE_NAME, TEST_SECOND_TABLE_SOURCE_NAME):
+            rsps.add(
+                method=responses.GET,
+                url=f"{connector_api_url}/schemas/{schema_source_name}/tables/{table_source_name}/columns",
+                json=SAMPLE_SOURCE_TABLE_COLUMNS_CONFIG,
+                status=200,
+            )
 
 
 @pytest.fixture(name="connector_id")
