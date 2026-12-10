@@ -528,11 +528,14 @@ def test_dedup_keeps_bool_int_float_distinct():
         [1.0, 1],
         [0, False, 0.0],
         [True, 1, 1.0, True, 1],
+        [0.0, -0.0],
+        [-0.0, 0.0],
     ):
         rows = [Reading(value=v) for v in values]
         result = deserialize_deduped(serialize_deduped(rows))
         assert [type(r.value) for r in result] == [type(v) for v in values]
         assert result == rows
+        assert [repr(r.value) for r in result] == [repr(v) for v in values]
 
     # identical values of the same type still dedup to a single table row
     packed = json.loads(serialize_deduped([Reading(value=True), Reading(value=True)]))
