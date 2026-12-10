@@ -864,6 +864,20 @@ def test_select_model_with_tests(
     }
 
 
+def test_failed_test_is_named_in_error(test_asset_checks_manifest: dict[str, Any]) -> None:
+    dbt = DbtCliResource(project_dir=os.fspath(test_asset_checks_path))
+    invocation = dbt.cli(
+        ["build", "--select", "fail_tests_model"],
+        manifest=test_asset_checks_manifest,
+        raise_on_error=False,
+    ).wait()
+
+    error = invocation.get_error()
+    assert error is not None
+    assert "Errors parsed from dbt logs:" in str(error)
+    assert "accepted_values_fail_tests_model_first_name__foo__bar__baz" in str(error)
+
+
 def test_dbt_with_dotted_dependency_names(test_dbt_alias_manifest: dict[str, Any]) -> None:
     @dbt_assets(
         manifest=test_dbt_alias_manifest, dagster_dbt_translator=dagster_dbt_translator_with_checks
