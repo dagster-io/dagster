@@ -1232,11 +1232,17 @@ def test_dbt_with_unit_tests(test_dbt_unit_tests_manifest: dict[str, Any], selec
     ids=["full", "subset"],
 )
 def test_dbt_exclude_unit_tests(
-    test_dbt_unit_tests_manifest: dict[str, Any], selection: AssetSelection | None
+    test_dbt_unit_tests_manifest: dict[str, Any],
+    selection: AssetSelection | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Unit tests aren't asset checks, so the definition's exclude is what keeps them out of a run.
     # A subset builds its own --select, and dbt adds the selected models' unit tests back.
     unit_tests_run: list[str] = []
+    if selection is not None:
+        # Eager selection would also run the orders -> customers relationships test, which fails
+        # when `orders` isn't already in the DuckDB file.
+        monkeypatch.setenv("DBT_INDIRECT_SELECTION", "cautious")
 
     @dbt_assets(manifest=test_dbt_unit_tests_manifest, exclude="resource_type:unit_test")
     def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):

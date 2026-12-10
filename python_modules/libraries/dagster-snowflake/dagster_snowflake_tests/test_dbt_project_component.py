@@ -229,6 +229,77 @@ def _connection_returning(cursor: Any, component: SnowflakeDbtProjectComponent) 
     return conn
 
 
+def test_key_changes_propagate_to_deps():
+    """Key changes from a `get_asset_spec` override or `translation` must be reflected in the
+    deps of downstream models and in asset checks.
+    """
+
+    def _model(name: str, depends_on: list[str]) -> dict[str, Any]:
+        return {
+            "unique_id": f"model.proj.{name}",
+            "resource_type": "model",
+            "name": name,
+            "fqn": ["proj", name],
+            "schema": "analytics",
+            "config": {},
+            "meta": {},
+            "tags": [],
+            "depends_on": {"nodes": depends_on},
+        }
+
+    test_id = "test.proj.not_null_downstream_id"
+    manifest = {
+        "nodes": {
+            "model.proj.upstream": _model("upstream", []),
+            "model.proj.downstream": _model("downstream", ["model.proj.upstream"]),
+            test_id: {
+                **_model("not_null_downstream_id", ["model.proj.downstream"]),
+                "unique_id": test_id,
+                "resource_type": "test",
+                "attached_node": "model.proj.downstream",
+            },
+        },
+        "sources": {},
+        "parent_map": {test_id: ["model.proj.downstream"]},
+    }
+
+    # The positional super() call guards against get_asset_check_spec going keyword-only.
+    class PrefixedComponent(SnowflakeDbtProjectComponent):
+        def get_asset_spec(self, manifest, unique_id, project):
+            base_spec = super().get_asset_spec(manifest, unique_id, project)
+            return base_spec.replace_attributes(key=base_spec.key.with_prefix("custom"))
+
+        def get_asset_check_spec(self, asset_spec, manifest, unique_id, project):
+            return super().get_asset_check_spec(asset_spec, manifest, unique_id, project)
+
+    class TaggingComponent(SnowflakeDbtProjectComponent):
+        def get_asset_spec(self, manifest, unique_id, project):
+            base_spec = super().get_asset_spec(manifest, unique_id, project)
+            return base_spec.replace_attributes(tags={**base_spec.tags, "custom": "true"})
+
+        def get_asset_check_spec(self, asset_spec, manifest, unique_id, project):
+            return super().get_asset_check_spec(asset_spec, manifest, unique_id, project)
+
+    defaults: dict[str, Any] = dict(
+        snowflake=mock.MagicMock(name="snowflake"),
+        snowflake_dbt_project_name="analytics.dbt.jaffle_shop",
+    )
+    for component in [
+        PrefixedComponent(**defaults),
+        TaggingComponent(
+            **defaults,
+            translation=lambda spec, _: spec.replace_attributes(key=spec.key.with_prefix("custom")),
+        ),
+    ]:
+        spec = component.translator.get_asset_spec(manifest, "model.proj.downstream", None)
+        assert spec.key == AssetKey(["custom", "downstream"])
+        assert [dep.asset_key for dep in spec.deps] == [AssetKey(["custom", "upstream"])]
+
+        check_spec = component.translator.get_asset_check_spec(spec, manifest, test_id, None)
+        assert check_spec is not None
+        assert check_spec.asset_key == AssetKey(["custom", "downstream"])
+
+
 # ---------------------------------------------------------------------------
 # State refresh / feature detection
 # ---------------------------------------------------------------------------

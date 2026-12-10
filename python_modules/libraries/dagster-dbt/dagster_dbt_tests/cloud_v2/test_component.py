@@ -359,3 +359,88 @@ def test_dbt_cloud_component_subclass_get_asset_spec(tmp_path, mock_workspace, m
     assert isinstance(assets[0], AssetsDefinition)
     spec = next(iter(assets[0].specs))
     assert spec.tags.get("custom_tag") == "custom_value"
+
+
+def test_dbt_cloud_component_key_changes_propagate_to_deps(
+    tmp_path, mock_workspace, mock_workspace_data
+):
+    """Key changes from a `get_asset_spec` override or `translation` must be reflected in the
+    deps of downstream models and in asset checks.
+    """
+    manifest = mock_workspace_data.manifest
+    manifest["nodes"]["model.my_project.downstream"] = {
+        **manifest["nodes"]["model.my_project.my_model"],
+        "unique_id": "model.my_project.downstream",
+        "fqn": ["my_project", "downstream"],
+        "name": "downstream",
+        "path": "downstream.sql",
+        "original_file_path": "models/downstream.sql",
+        "depends_on": {"nodes": ["model.my_project.my_model"]},
+    }
+    test_id = "test.my_project.not_null_downstream_id"
+    manifest["nodes"][test_id] = {
+        **manifest["nodes"]["model.my_project.my_model"],
+        "unique_id": test_id,
+        "resource_type": "test",
+        "name": "not_null_downstream_id",
+        "depends_on": {"nodes": ["model.my_project.downstream"]},
+        "attached_node": "model.my_project.downstream",
+    }
+    manifest["child_map"] = {
+        "model.my_project.my_model": ["model.my_project.downstream"],
+        "model.my_project.downstream": [test_id],
+        test_id: [],
+    }
+    manifest["parent_map"] = {
+        "model.my_project.my_model": [],
+        "model.my_project.downstream": ["model.my_project.my_model"],
+        test_id: ["model.my_project.downstream"],
+    }
+
+    class PrefixedDbtCloudComponent(DbtCloudComponent):
+        def get_asset_spec(self, manifest, unique_id, project) -> dg.AssetSpec:
+            base_spec = super().get_asset_spec(manifest, unique_id, project)
+            return base_spec.replace_attributes(key=base_spec.key.with_prefix("custom"))
+
+        def get_asset_check_spec(self, asset_spec, manifest, unique_id, project):
+            return super().get_asset_check_spec(asset_spec, manifest, unique_id, project)
+
+    class TaggingDbtCloudComponent(DbtCloudComponent):
+        def get_asset_spec(self, manifest, unique_id, project) -> dg.AssetSpec:
+            base_spec = super().get_asset_spec(manifest, unique_id, project)
+            return base_spec.replace_attributes(tags={**base_spec.tags, "custom": "true"})
+
+        def get_asset_check_spec(self, asset_spec, manifest, unique_id, project):
+            return super().get_asset_check_spec(asset_spec, manifest, unique_id, project)
+
+    # The positional super() calls above guard against get_asset_check_spec going keyword-only.
+    for component in [
+        PrefixedDbtCloudComponent(
+            workspace=mock_workspace, defs_state=DefsStateConfigArgs.local_filesystem()
+        ),
+        TaggingDbtCloudComponent(
+            workspace=mock_workspace,
+            translation=lambda spec, _: spec.replace_attributes(key=spec.key.with_prefix("custom")),
+            defs_state=DefsStateConfigArgs.local_filesystem(),
+        ),
+    ]:
+        state_path = tmp_path / "state.json"
+        component.write_state_to_path(state_path)
+        defs = component.build_defs_from_state(MagicMock(), state_path)
+
+        specs_by_key = {
+            spec.key: spec
+            for a in defs.assets or []
+            if isinstance(a, AssetsDefinition)
+            for spec in a.specs
+        }
+        assert set(specs_by_key) == {
+            dg.AssetKey(["custom", "my_model"]),
+            dg.AssetKey(["custom", "downstream"]),
+        }
+        downstream = specs_by_key[dg.AssetKey(["custom", "downstream"])]
+        assert [dep.asset_key for dep in downstream.deps] == [dg.AssetKey(["custom", "my_model"])]
+
+        check_spec = component.translator.get_asset_check_spec(downstream, manifest, test_id, None)
+        assert check_spec is not None
+        assert check_spec.asset_key == dg.AssetKey(["custom", "downstream"])

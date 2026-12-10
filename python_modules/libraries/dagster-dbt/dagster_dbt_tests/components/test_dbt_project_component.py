@@ -615,8 +615,8 @@ def test_subclass_override_get_asset_spec(dbt_path: Path) -> None:
 def test_subclass_override_get_asset_spec_translator_metadata(dbt_path: Path) -> None:
     """Regression test: when get_asset_spec is overridden to change asset keys, the
     DAGSTER_DBT_TRANSLATOR_METADATA_KEY embedded in specs must point to
-    DbtProjectComponentTranslator, not _base_translator. If it points to _base_translator,
-    execution yields outputs with unprefixed names that don't match the prefixed spec keys.
+    DbtProjectComponentTranslator, not a plain DagsterDbtTranslator. Otherwise execution
+    yields outputs with unprefixed names that don't match the prefixed spec keys.
     """
     from dagster_dbt.asset_utils import DAGSTER_DBT_TRANSLATOR_METADATA_KEY
     from dagster_dbt.components.dbt_project.component import DbtProjectComponentTranslator
@@ -670,8 +670,8 @@ def test_subclass_override_get_asset_spec_translator_metadata(dbt_path: Path) ->
 
 
 def test_subclass_with_yaml_translation_translates_dep_keys(dbt_path: Path) -> None:
-    """Regression test for dagster-io/dagster#33632: YAML translation applied through a
-    subclass must translate both asset keys AND their upstream dependency keys.
+    """YAML translation applied through a subclass must translate both asset keys AND their
+    upstream dependency keys.
     """
 
     @dataclass
@@ -710,6 +710,68 @@ def test_subclass_with_yaml_translation_translates_dep_keys(dbt_path: Path) -> N
 
     # Verify custom tag was applied by the subclass
     assert spec.tags["custom"] == "true"
+
+
+def test_key_changes_propagate_to_deps_and_checks(dbt_path: Path) -> None:
+    """Per-node key changes from a `get_asset_spec` override or YAML `translation` must be
+    reflected in upstream deps and asset checks, so lineage stays connected.
+    """
+
+    @dataclass
+    class FqnKeyComponent(DbtProjectComponent):
+        def get_asset_spec(
+            self, manifest: Mapping[str, Any], unique_id: str, project: DbtProject | None
+        ) -> dg.AssetSpec:
+            base_spec = super().get_asset_spec(manifest, unique_id, project)
+            fqn = self.get_resource_props(manifest, unique_id)["fqn"]
+            return base_spec.replace_attributes(
+                key=dg.AssetKey(["custom_dbt", *fqn[1:-1], *base_spec.key.path])
+            )
+
+        # Overriding with a passthrough routes checks through the component's super() path.
+        def get_asset_check_spec(
+            self,
+            asset_spec: dg.AssetSpec,
+            manifest: Mapping[str, Any],
+            unique_id: str,
+            project: DbtProject | None,
+        ) -> dg.AssetCheckSpec | None:
+            return super().get_asset_check_spec(asset_spec, manifest, unique_id, project)
+
+    baseline_defs = build_component_defs_for_test(DbtProjectComponent, {"project": str(dbt_path)})
+    baseline_checks = _all_check_specs(baseline_defs)
+    assert baseline_checks
+
+    for defs, expected_key in [
+        (
+            build_component_defs_for_test(FqnKeyComponent, {"project": str(dbt_path)}),
+            AssetKey(["custom_dbt", "staging", "stg_customers"]),
+        ),
+        (
+            build_component_defs_for_test(
+                DbtProjectComponent,
+                {
+                    "project": str(dbt_path),
+                    "translation": {"key": "{{ node.resource_type }}/{{ node.name }}"},
+                },
+            ),
+            AssetKey(["model", "stg_customers"]),
+        ),
+    ]:
+        specs = [spec for a in _assets_defs(defs) for spec in a.specs]
+        spec_keys = {spec.key for spec in specs}
+        assert expected_key in spec_keys
+
+        dep_keys = {dep.asset_key for spec in specs for dep in spec.deps}
+        assert dep_keys
+        assert dep_keys <= spec_keys, f"Deps on missing assets: {dep_keys - spec_keys}"
+
+        check_specs = _all_check_specs(defs)
+        assert len(check_specs) == len(baseline_checks)
+        assert {c.asset_key for c in check_specs} <= spec_keys
+        check_dep_keys = {d.asset_key for c in check_specs for d in c.additional_deps}
+        assert check_dep_keys
+        assert check_dep_keys <= spec_keys
 
 
 def test_basic_component_dev_mode(tmp_dbt_path: Path) -> None:
@@ -1221,3 +1283,11 @@ def test_include_metadata_without_insights_does_not_call_with_insights(dbt_path:
         comp._get_dbt_event_iterator(context, mock_dbt)  # noqa: SLF001
     mock_iterator.with_insights.assert_not_called()
     mock_iterator.fetch_column_metadata.assert_called_once()
+
+
+def _assets_defs(defs: dg.Definitions) -> list[dg.AssetsDefinition]:
+    return [check.inst(a, dg.AssetsDefinition) for a in defs.assets or []]
+
+
+def _all_check_specs(defs: dg.Definitions) -> list[dg.AssetCheckSpec]:
+    return [check_spec for a in _assets_defs(defs) for check_spec in a.check_specs]

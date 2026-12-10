@@ -560,10 +560,6 @@ class SnowflakeDbtProjectComponent(StateBackedComponent, dg.Resolvable):
     def translator(self) -> "DagsterDbtTranslator":
         return SnowflakeDbtProjectComponentTranslator(self, self._settings)
 
-    @cached_property
-    def _base_translator(self) -> "DagsterDbtTranslator":
-        return DagsterDbtTranslator(self._settings)
-
     def get_resource_props(self, manifest: Mapping[str, Any], unique_id: str) -> Mapping[str, Any]:
         """Returns the dictionary of properties for a dbt resource from a parsed manifest.
 
@@ -582,17 +578,18 @@ class SnowflakeDbtProjectComponent(StateBackedComponent, dg.Resolvable):
         it delegates to the configured DagsterDbtTranslator. ``project`` is always ``None``
         (execution and introspection are remote).
         """
-        return self._base_translator.get_asset_spec(manifest, unique_id, project)
+        return DagsterDbtTranslator.get_asset_spec(self.translator, manifest, unique_id, project)
 
     def get_asset_check_spec(
         self,
         asset_spec: dg.AssetSpec,
-        *,
         manifest: Mapping[str, Any],
         unique_id: str,
         project: Any,
     ) -> dg.AssetCheckSpec | None:
-        return self._base_translator.get_asset_check_spec(asset_spec, manifest, unique_id, project)
+        return DagsterDbtTranslator.get_asset_check_spec(
+            self.translator, asset_spec, manifest, unique_id, project
+        )
 
     def _download_artifacts(self, cursor: Any, artifact_path: str, dest_dir: str) -> None:
         """Download a dbt run's artifacts from a ``snow://`` stage path to a local dir.

@@ -237,11 +237,6 @@ class DbtCloudComponent(StateBackedComponent, dg.Resolvable, dg.Model):
         key = f"DbtCloudComponent[{self.workspace.unique_id}]"
         return DefsStateConfig.from_args(self.defs_state, default_key=key)
 
-    @cached_property
-    def _base_translator(self) -> DagsterDbtTranslator:
-        settings = replace(self.translation_settings, enable_code_references=False)
-        return DagsterDbtTranslator(settings)
-
     @public
     def get_asset_spec(
         self, manifest: Mapping[str, Any], unique_id: str, project: Any
@@ -272,17 +267,18 @@ class DbtCloudComponent(StateBackedComponent, dg.Resolvable, dg.Model):
                             tags={**base_spec.tags, "custom_tag": "my_value"}
                         )
         """
-        return self._base_translator.get_asset_spec(manifest, unique_id, project)
+        return DagsterDbtTranslator.get_asset_spec(self.translator, manifest, unique_id, project)
 
     def get_asset_check_spec(
         self,
         asset_spec: dg.AssetSpec,
-        *,
         manifest: Mapping[str, Any],
         unique_id: str,
         project: Any,
     ) -> dg.AssetCheckSpec | None:
-        return self._base_translator.get_asset_check_spec(asset_spec, manifest, unique_id, project)
+        return DagsterDbtTranslator.get_asset_check_spec(
+            self.translator, asset_spec, manifest, unique_id, project
+        )
 
     @cached_property
     def translator(self) -> DagsterDbtTranslator:

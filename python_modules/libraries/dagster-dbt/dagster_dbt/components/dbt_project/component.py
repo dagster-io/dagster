@@ -275,10 +275,6 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
     def translator(self) -> "DagsterDbtTranslator":
         return DbtProjectComponentTranslator(self, self.translation_settings)
 
-    @cached_property
-    def _base_translator(self) -> "DagsterDbtTranslator":
-        return DagsterDbtTranslator(self.translation_settings)
-
     def get_resource_props(self, manifest: Mapping[str, Any], unique_id: str) -> Mapping[str, Any]:
         """Given a parsed manifest and a dbt unique_id, returns the dictionary of properties
         for the corresponding dbt resource (e.g. model, seed, snapshot, source) as defined
@@ -348,7 +344,9 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
         unique_id: str,
         project: Optional["DbtProject"],
     ) -> dg.AssetCheckSpec | None:
-        return self._base_translator.get_asset_check_spec(asset_spec, manifest, unique_id, project)
+        return DagsterDbtTranslator.get_asset_check_spec(
+            self.translator, asset_spec, manifest, unique_id, project
+        )
 
     @cached_property
     def _project_manager(self) -> DbtProjectManager:
