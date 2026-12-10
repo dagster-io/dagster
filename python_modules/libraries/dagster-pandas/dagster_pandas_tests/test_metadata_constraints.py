@@ -190,6 +190,27 @@ def test_multi_agg_constraint():
     }
 
 
+def test_range_constraint_checks_columns_of_each_dataframe():
+    range_val = ColumnRangeConstraintWithMetadata(1, 2.5, raise_or_typecheck=False)
+
+    assert range_val.validate(DataFrame({"foo": [1, 2]})).success
+    val = range_val.validate(DataFrame({"bar": [3]}))
+
+    assert not val.success
+    assert val.metadata[CONSTRAINT_METADATA_KEY].data["offending"] == {"bar": ["row 0"]}
+    assert range_val.columns is None
+
+
+def test_range_constraint_does_not_change_given_columns():
+    columns = ["foo"]
+    range_val = ColumnRangeConstraintWithMetadata(1, 2.5, columns=columns, raise_or_typecheck=False)
+    df = DataFrame({"foo": [1], "bar": [3]})
+
+    assert range_val.validate(df, "bar").success is False
+    assert range_val.validate(df).success
+    assert columns == ["foo"]
+
+
 def test_range_constraint():
     df = DataFrame({"foo": [1, 2], "bar": [3, 2], "baz": [1, 4]})
     range_val = ColumnRangeConstraintWithMetadata(1, 2.5, raise_or_typecheck=False)
