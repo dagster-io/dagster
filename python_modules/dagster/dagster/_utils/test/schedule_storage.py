@@ -1,5 +1,6 @@
 import sys
 import time
+from datetime import timedelta
 
 import pytest
 
@@ -25,9 +26,13 @@ from dagster._core.scheduler.instigation import (
     TickData,
     TickStatus,
 )
+from dagster._core.storage.schedules import SqlScheduleStorage
+from dagster._core.storage.schedules.base import ScheduleStorage
+from dagster._core.storage.schedules.schema import JobTickTable
+from dagster._core.storage.sqlalchemy_compat import db_select
 from dagster._core.test_utils import freeze_time
 from dagster._core.types.loadable_target_origin import LoadableTargetOrigin
-from dagster._time import get_current_datetime
+from dagster._time import get_current_datetime, get_current_timestamp, utc_datetime_from_naive
 from dagster._utils.error import SerializableErrorInfo
 from dagster._vendored.dateutil.relativedelta import relativedelta
 
@@ -597,6 +602,23 @@ class TestScheduleStorage:
         assert tick.status == TickStatus.SUCCESS
         assert tick.run_ids == ["1234"]
         assert tick.error is None
+
+    def test_update_tick_refreshes_update_timestamp(self, storage: ScheduleStorage) -> None:
+        if not isinstance(storage, SqlScheduleStorage):
+            pytest.skip("Requires SQL schedule storage")
+
+        tick = storage.create_tick(self.build_sensor_tick(get_current_timestamp()))
+        query = db_select([JobTickTable.c.update_timestamp]).where(
+            JobTickTable.c.id == tick.tick_id
+        )
+        [(original_update_timestamp,)] = storage.execute(query)
+        later = original_update_timestamp + timedelta(seconds=1)
+
+        with freeze_time(utc_datetime_from_naive(later)):
+            storage.update_tick(tick.with_status(TickStatus.SUCCESS))
+
+        [(update_timestamp,)] = storage.execute(query)
+        assert update_timestamp == later
 
     def test_update_sensor_tick_to_skip(self, storage):
         assert storage
