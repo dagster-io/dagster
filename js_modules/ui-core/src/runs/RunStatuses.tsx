@@ -17,6 +17,11 @@ export const successStatuses = new Set([RunStatus.SUCCESS]);
 
 export const failedStatuses = new Set([RunStatus.FAILURE, RunStatus.CANCELED]);
 
+// Canceled runs are part of failedStatuses for callers that group terminal
+// non-success outcomes, but views that report counts (e.g. the Timeline)
+// should count them separately from failures.
+export const canceledStatuses = new Set([RunStatus.CANCELED]);
+
 export const doneStatuses = new Set([RunStatus.FAILURE, RunStatus.SUCCESS, RunStatus.CANCELED]);
 
 export const cancelableStatuses = new Set([RunStatus.QUEUED, RunStatus.STARTED]);

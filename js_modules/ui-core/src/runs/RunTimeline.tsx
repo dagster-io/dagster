@@ -21,7 +21,7 @@ import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
 
 import {RunStatusDot} from './RunStatusDots';
-import {failedStatuses, inProgressStatuses, successStatuses} from './RunStatuses';
+import {canceledStatuses, failedStatuses, inProgressStatuses, successStatuses} from './RunStatuses';
 import {RunTimelineRowIcon} from './RunTimelineRowIcon';
 import {RowObjectType, TimelineRow, TimelineRun} from './RunTimelineTypes';
 import {TimeElapsed} from './TimeElapsed';
@@ -284,6 +284,7 @@ const RunStatusTags = React.memo(({rows}: {rows: TimelineRow[]}) => {
   const counts = React.useMemo(() => {
     let inProgressCount = 0;
     let failedCount = 0;
+    let canceledCount = 0;
     let succeededCount = 0;
     rows.forEach(({runs}) => {
       runs.forEach(({status}) => {
@@ -293,6 +294,8 @@ const RunStatusTags = React.memo(({rows}: {rows: TimelineRow[]}) => {
         }
         if (inProgressStatuses.has(status)) {
           inProgressCount++;
+        } else if (canceledStatuses.has(status)) {
+          canceledCount++;
         } else if (failedStatuses.has(status)) {
           failedCount++;
         } else if (successStatuses.has(status)) {
@@ -300,7 +303,7 @@ const RunStatusTags = React.memo(({rows}: {rows: TimelineRow[]}) => {
         }
       });
     });
-    return {inProgressCount, failedCount, succeededCount};
+    return {inProgressCount, failedCount, canceledCount, succeededCount};
   }, [rows]);
 
   return <RunStatusTagsWithCounts {...counts} />;
@@ -310,16 +313,19 @@ export const RunStatusTagsWithCounts = ({
   inProgressCount,
   succeededCount,
   failedCount,
+  canceledCount,
 }: {
   inProgressCount: number;
   succeededCount: number;
   failedCount: number;
+  canceledCount: number;
 }) => {
   const inProgressText =
     inProgressCount === 1 ? '1 run in progress' : `${inProgressCount} runs in progress`;
   const succeededText =
     succeededCount === 1 ? '1 run succeeded' : `${succeededCount} runs succeeded`;
   const failedText = failedCount === 1 ? '1 run failed' : `${failedCount} runs failed`;
+  const canceledText = canceledCount === 1 ? '1 run canceled' : `${canceledCount} runs canceled`;
 
   return (
     <Box flex={{direction: 'row', gap: 4, alignItems: 'center'}}>
@@ -342,6 +348,14 @@ export const RunStatusTagsWithCounts = ({
       {failedCount > 0 ? (
         <Tooltip content={<span className={styles.statusSpan}>{failedText}</span>} placement="top">
           <Tag intent="danger">{failedCount}</Tag>
+        </Tooltip>
+      ) : null}
+      {canceledCount > 0 ? (
+        <Tooltip
+          content={<span className={styles.statusSpan}>{canceledText}</span>}
+          placement="top"
+        >
+          <Tag intent="none">{canceledCount}</Tag>
         </Tooltip>
       ) : null}
     </Box>
