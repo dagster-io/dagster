@@ -1174,6 +1174,13 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
 
             if upstream_asset_partitions_def is not None:
                 partitions_def = self.entity_partitions_def if assets_def else None
+                if (
+                    assets_def is None
+                    and self.has_partitions
+                    and self.run_partitions_def == upstream_asset_partitions_def
+                ):
+                    partitions_def = upstream_asset_partitions_def
+
                 with partition_loading_context(dynamic_partitions_store=self.instance):
                     partitions_subset = (
                         partitions_def.empty_subset().with_partition_key_range(
