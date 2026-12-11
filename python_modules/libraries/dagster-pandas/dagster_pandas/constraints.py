@@ -726,7 +726,11 @@ def column_range_validation_factory(minim=None, maxim=None, ignore_missing_vals=
     def in_range_validation_fn(x):
         if ignore_missing_vals and pd.isnull(x):
             return True, {}
-        return (isinstance(x, (type(minim), type(maxim)))) and (x <= maxim) and (x >= minim), {}
+        # Compare values, not types: a float or NumPy value in an integer range is in range.
+        try:
+            return bool(minim <= x <= maxim), {}
+        except TypeError:
+            return False, {}
 
     in_range_validation_fn.__doc__ = f"checks whether values are between {minim} and {maxim}"
     if ignore_missing_vals:
