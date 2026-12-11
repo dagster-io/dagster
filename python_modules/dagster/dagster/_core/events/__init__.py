@@ -1332,7 +1332,7 @@ class DagsterEvent(
         )
 
     @staticmethod
-    def job_enqueue(run: DagsterRun) -> "DagsterEvent":
+    def job_enqueue(run: DagsterRun, message: str | None = None) -> "DagsterEvent":
         remote_job_origin = run.remote_job_origin
         if remote_job_origin:
             loc_name = remote_job_origin.location_name
@@ -1348,6 +1348,7 @@ class DagsterEvent(
         return DagsterEvent(
             event_type_value=DagsterEventType.RUN_ENQUEUED.value,
             job_name=run.job_name,
+            message=message,
             event_specific_data=event_data,
         )
 
