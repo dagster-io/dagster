@@ -15,8 +15,10 @@ export type Scalars = {
 };
 
 export type AssetBackfillPreviewParams = {
+  allPartitions?: InputMaybe<Scalars['Boolean']['input']>;
   assetSelection: Array<AssetKeyInput>;
-  partitionNames: Array<Scalars['String']['input']>;
+  includeMissingUpstream?: InputMaybe<Scalars['Boolean']['input']>;
+  partitionNames?: InputMaybe<Array<Scalars['String']['input']>>;
 };
 
 export enum AssetCheckCanExecuteIndividually {
@@ -316,6 +318,7 @@ export type LaunchBackfillParams = {
   description?: InputMaybe<Scalars['String']['input']>;
   forceSynchronousSubmission?: InputMaybe<Scalars['Boolean']['input']>;
   fromFailure?: InputMaybe<Scalars['Boolean']['input']>;
+  includeMissingUpstream?: InputMaybe<Scalars['Boolean']['input']>;
   partitionNames?: InputMaybe<Array<Scalars['String']['input']>>;
   partitionsByAssets?: InputMaybe<Array<InputMaybe<PartitionsByAssetSelector>>>;
   reexecutionSteps?: InputMaybe<Array<Scalars['String']['input']>>;

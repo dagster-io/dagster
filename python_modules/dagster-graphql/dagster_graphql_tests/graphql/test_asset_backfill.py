@@ -1,6 +1,27 @@
+from contextlib import nullcontext
 from unittest import mock
 
-from dagster import AssetKey, AssetOut, Definitions, asset, multi_asset
+import dagster._check as check
+import pytest
+from dagster import (
+    AssetDep,
+    AssetKey,
+    AssetMaterialization,
+    AssetOut,
+    AssetSpec,
+    DagsterInvariantViolationError,
+    Definitions,
+    Field,
+    MonthlyPartitionsDefinition,
+    TimeWindowPartitionMapping,
+    asset,
+    define_asset_job,
+    multi_asset,
+    repository,
+    resource,
+    static_partitioned_config,
+    with_resources,
+)
 from dagster._core.definitions.assets.graph.asset_graph_subset import AssetGraphSubset
 from dagster._core.definitions.partitions.definition import (
     DailyPartitionsDefinition,
@@ -11,6 +32,7 @@ from dagster._core.definitions.partitions.definition import (
 from dagster._core.definitions.repository_definition.repository_definition import (
     RepositoryDefinition,
 )
+from dagster._core.definitions.selector import JobSubsetSelector
 from dagster._core.execution.asset_backfill import AssetBackfillData
 from dagster._core.instance import DagsterInstance
 from dagster._core.test_utils import ensure_dagster_tests_import, instance_for_test
@@ -22,6 +44,7 @@ from dagster_graphql.test.utils import (
     define_out_of_process_context,
     execute_dagster_graphql,
     main_repo_location_name,
+    temp_workspace_file,
 )
 
 ensure_dagster_tests_import()
@@ -1236,6 +1259,74 @@ def test_asset_backfill_preview_time_partitioned():
             assert target_asset_partitions[2]["partitions"] is None
 
 
+def test_asset_backfill_preview_include_upstream():
+    with instance_for_test() as instance:
+        with define_out_of_process_context(
+            __file__, "get_daily_hourly_non_partitioned_repo", instance
+        ) as context:
+            backfill_preview_result = execute_dagster_graphql(
+                context,
+                ASSET_BACKFILL_PREVIEW_QUERY,
+                variables={
+                    "params": {
+                        "partitionNames": ["2020-01-02"],
+                        "assetSelection": [{"path": ["daily"]}],
+                        "includeMissingUpstream": True,
+                    }
+                },
+            )
+
+            target_asset_partitions = backfill_preview_result.data["assetBackfillPreview"]
+            assert len(target_asset_partitions) == 2
+
+            assert target_asset_partitions[0]["assetKey"] == {"path": ["hourly"]}
+            assert target_asset_partitions[0]["partitions"]["ranges"] == [
+                {"start": "2020-01-02-00:00", "end": "2020-01-02-23:00"}
+            ]
+
+            assert target_asset_partitions[1]["assetKey"] == {"path": ["daily"]}
+            assert target_asset_partitions[1]["partitions"]["ranges"] == [
+                {"start": "2020-01-02", "end": "2020-01-02"}
+            ]
+
+
+def test_launch_asset_backfill_include_upstream():
+    with instance_for_test() as instance:
+        with define_out_of_process_context(
+            __file__, "get_daily_hourly_non_partitioned_repo", instance
+        ) as context:
+            launch_backfill_result = execute_dagster_graphql(
+                context,
+                LAUNCH_PARTITION_BACKFILL_MUTATION,
+                variables={
+                    "backfillParams": {
+                        "partitionNames": ["2020-01-02"],
+                        "assetSelection": [{"path": ["daily"]}],
+                        "includeMissingUpstream": True,
+                    }
+                },
+            )
+            _, asset_backfill_data = _get_backfill_data(
+                launch_backfill_result,
+                instance,
+                get_daily_hourly_non_partitioned_repo(),
+            )
+
+            assert asset_backfill_data.target_subset.asset_keys == {
+                AssetKey("hourly"),
+                AssetKey("daily"),
+            }
+
+            hourly_partitions = set(
+                asset_backfill_data.target_subset.get_partitions_subset(
+                    AssetKey("hourly")
+                ).get_partition_keys()
+            )
+            assert len(hourly_partitions) == 24
+            assert "2020-01-02-00:00" in hourly_partitions
+            assert "2020-01-02-23:00" in hourly_partitions
+
+
 def test_asset_backfill_preview_static_partitioned():
     repo = get_repo()
     all_asset_keys = repo.asset_graph.materializable_asset_keys
@@ -1569,3 +1660,401 @@ def test_launch_asset_backfill_with_empty_run_config_data():
             backfill = instance.get_backfill(backfill_id)
             assert backfill is not None
             assert backfill.run_config == {}
+
+
+def get_portfolio_checkpoint_repo():
+    @asset(
+        partitions_def=MonthlyPartitionsDefinition("2023-01-01"),
+        deps=[
+            AssetDep(
+                "portfolio",
+                partition_mapping=TimeWindowPartitionMapping(
+                    start_offset=-1,
+                    end_offset=-1,
+                    allow_nonexistent_upstream_partitions=True,
+                ),
+            )
+        ],
+    )
+    def portfolio(): ...
+
+    return Definitions(assets=[portfolio]).get_repository_def()
+
+
+@pytest.mark.parametrize("already_built", [False, True])
+def test_missing_upstream_checkpoint_preview_matches_launch(already_built):
+    key = AssetKey("portfolio")
+    with instance_for_test() as instance:
+        instance.report_runless_asset_event(AssetMaterialization(key, partition="2023-04-01"))
+        if already_built:
+            instance.report_runless_asset_event(AssetMaterialization(key, partition="2023-06-01"))
+        with define_out_of_process_context(
+            __file__, "get_portfolio_checkpoint_repo", instance
+        ) as context:
+            params = {
+                "assetSelection": [{"path": ["portfolio"]}],
+                "partitionNames": ["2023-06-01"],
+                "includeMissingUpstream": True,
+            }
+            preview = execute_dagster_graphql(
+                context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": params}
+            )
+            assert preview.data["assetBackfillPreview"] == [
+                {
+                    "assetKey": {"path": ["portfolio"]},
+                    "partitions": {
+                        "ranges": [{"start": "2023-05-01", "end": "2023-06-01"}],
+                        "partitionKeys": None,
+                    },
+                }
+            ]
+            launch = execute_dagster_graphql(
+                context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+            )
+            _, data = _get_backfill_data(launch, instance, get_portfolio_checkpoint_repo())
+            assert set(data.target_subset.get_partitions_subset(key).get_partition_keys()) == {
+                "2023-05-01",
+                "2023-06-01",
+            }
+
+
+@pytest.mark.parametrize("per_asset", [False, True])
+def test_missing_upstream_launch_checks_expanded_permissions(per_asset):
+    params = (
+        {
+            "partitionsByAssets": [
+                {
+                    "assetKey": {"path": ["daily"]},
+                    "partitions": {"range": {"start": "2020-01-02", "end": "2020-01-02"}},
+                }
+            ]
+        }
+        if per_asset
+        else {"assetSelection": [{"path": ["daily"]}], "partitionNames": ["2020-01-02"]}
+    )
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(
+            __file__, "get_daily_hourly_non_partitioned_repo", instance
+        ) as context,
+        mock.patch(
+            "dagster_graphql.implementation.utils.has_permission_for_asset_graph",
+            side_effect=lambda info, graph, keys, perm: AssetKey("hourly") not in keys,
+        ),
+    ):
+        result = execute_dagster_graphql(
+            context,
+            LAUNCH_PARTITION_BACKFILL_MUTATION,
+            variables={"backfillParams": {**params, "includeMissingUpstream": True}},
+        )
+        assert result.data["launchPartitionBackfill"]["__typename"] == "UnauthorizedError"
+        assert not instance.get_backfills()
+
+
+def test_missing_upstream_all_partitions_preview_matches_launch():
+    key = AssetKey("asset1")
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(
+            __file__, "get_repo_with_non_partitioned_asset", instance
+        ) as context,
+    ):
+        instance.report_runless_asset_event(AssetMaterialization(key, partition="b"))
+        params = {
+            "assetSelection": [{"path": ["asset2"]}],
+            "allPartitions": True,
+            "includeMissingUpstream": True,
+        }
+        conflicting = {**params, "partitionNames": ["a"]}
+        with pytest.raises(check.CheckError, match="Can't provide both"):
+            execute_dagster_graphql(
+                context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": conflicting}
+            )
+        invalid_launch = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": conflicting}
+        )
+        assert "Can't provide both" in invalid_launch.data["launchPartitionBackfill"]["message"]
+        assert not instance.get_backfills()
+        preview = execute_dagster_graphql(
+            context,
+            ASSET_BACKFILL_PREVIEW_QUERY,
+            variables={"params": params},
+        )
+        parent, child = preview.data["assetBackfillPreview"]
+        assert parent["assetKey"] == key.to_graphql_input()
+        assert set(parent["partitions"]["partitionKeys"]) == {"a", "c"}
+        assert child["assetKey"] == {"path": ["asset2"]} and child["partitions"] is None
+        launch = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+        )
+        _, data = _get_backfill_data(launch, instance, get_repo_with_non_partitioned_asset())
+        assert set(data.target_subset.get_partitions_subset(key).get_partition_keys()) == {"a", "c"}
+        assert data.target_subset.non_partitioned_asset_keys == {AssetKey("asset2")}
+
+
+def get_named_backfill_repo():
+    @static_partitioned_config(["blue"])
+    def desk_config(key):
+        return {"ops": {"prices": {"config": {"desk": key}}}}
+
+    @asset(partitions_def=desk_config.partitions_def, config_schema={"desk": str})
+    def prices(): ...
+
+    job = define_asset_job("desk_job", selection=[prices], config=desk_config)
+    return Definitions(assets=[prices], jobs=[job]).get_repository_def()
+
+
+def test_missing_upstream_named_job_retains_partition_config():
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(__file__, "get_named_backfill_repo", instance) as context,
+    ):
+        params = {
+            "selector": {
+                "partitionSetName": "desk_job_partition_set",
+                "repositorySelector": {
+                    "repositoryLocationName": main_repo_location_name(),
+                    "repositoryName": get_named_backfill_repo().name,
+                },
+            },
+            "assetSelection": [{"path": ["prices"]}],
+            "partitionNames": ["blue"],
+            "forceSynchronousSubmission": True,
+        }
+        rejected = execute_dagster_graphql(
+            context,
+            LAUNCH_PARTITION_BACKFILL_MUTATION,
+            variables={"backfillParams": {**params, "includeMissingUpstream": True}},
+        )
+        assert "without a job selector" in rejected.data["launchPartitionBackfill"]["message"]
+        assert not instance.get_runs()
+        assert not instance.get_backfills()
+        with mock.patch.object(instance, "submit_run"):
+            launched = execute_dagster_graphql(
+                context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+            )
+        assert launched.data["launchPartitionBackfill"]["__typename"] == "LaunchBackfillSuccess", (
+            _get_error_message(launched)
+        )
+        (run,) = instance.get_runs()
+        assert run.job_name == "desk_job"
+        assert run.run_config["ops"]["prices"]["config"] == {"desk": "blue"}
+
+
+def test_missing_upstream_preview_reports_unschedulable_parent():
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(
+            __file__, "get_repo_with_missing_upstream_partition", instance
+        ) as context,
+    ):
+        params = {
+            "assetSelection": [{"path": ["child"]}],
+            "partitionNames": ["c"],
+            "includeMissingUpstream": True,
+        }
+        with pytest.raises(
+            DagsterInvariantViolationError, match=r"non-existent partitions in parent.*'c'"
+        ):
+            execute_dagster_graphql(
+                context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": params}
+            )
+        result = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+        )
+        assert (
+            "non-existent partitions in parent" in result.data["launchPartitionBackfill"]["message"]
+        )
+        assert not instance.get_backfills()
+
+
+def external_parent_defs():
+    external = AssetSpec("feed", partitions_def=StaticPartitionsDefinition(["a"]))
+
+    @asset(partitions_def=StaticPartitionsDefinition(["a", "b"]), deps=[external])
+    def report(): ...
+
+    return Definitions(assets=[external, report])
+
+
+def test_missing_upstream_external_parent():
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(__file__, "external_parent_defs", instance) as context,
+    ):
+        params = {
+            "assetSelection": [{"path": ["report"]}],
+            "partitionNames": ["b"],
+            "includeMissingUpstream": True,
+        }
+        with pytest.raises(
+            DagsterInvariantViolationError, match=r"non-existent partitions in feed.*'b'"
+        ):
+            execute_dagster_graphql(
+                context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": params}
+            )
+        result = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+        )
+        assert (
+            "non-existent partitions in feed" in result.data["launchPartitionBackfill"]["message"]
+        )
+        assert not instance.get_backfills()
+
+        params["partitionNames"] = ["a"]
+        preview = execute_dagster_graphql(
+            context, ASSET_BACKFILL_PREVIEW_QUERY, variables={"params": params}
+        )
+        assert [row["assetKey"] for row in preview.data["assetBackfillPreview"]] == [
+            {"path": ["report"]}
+        ]
+        launched = execute_dagster_graphql(
+            context, LAUNCH_PARTITION_BACKFILL_MUTATION, variables={"backfillParams": params}
+        )
+        backfill = instance.get_backfill(launched.data["launchPartitionBackfill"]["backfillId"])
+        assert backfill is not None
+        assert backfill.asset_selection == [AssetKey("report")]
+
+
+def same_repository_config_defs():
+    @asset
+    def prices(): ...
+
+    @resource(config_schema={"desk": str})
+    def warehouse(): ...
+
+    @asset(
+        deps=[prices],
+        partitions_def=StaticPartitionsDefinition(["a"]),
+        config_schema={"desk": str},
+        required_resource_keys={"warehouse"},
+    )
+    def portfolio(): ...
+
+    return Definitions(assets=[prices, portfolio], resources={"warehouse": warehouse})
+
+
+def test_missing_upstream_same_repository_subset_run_config():
+    config = {
+        "ops": {"portfolio": {"config": {"desk": "ny"}}},
+        "resources": {"warehouse": {"config": {"desk": "ny"}}},
+    }
+    with (
+        instance_for_test() as instance,
+        define_out_of_process_context(__file__, "same_repository_config_defs", instance) as context,
+    ):
+        result = execute_dagster_graphql(
+            context,
+            LAUNCH_PARTITION_BACKFILL_MUTATION,
+            variables={
+                "backfillParams": {
+                    "assetSelection": [{"path": ["portfolio"]}],
+                    "partitionNames": ["a"],
+                    "includeMissingUpstream": True,
+                    "runConfigData": config,
+                }
+            },
+        ).data["launchPartitionBackfill"]
+        backfill = instance.get_backfill(result["backfillId"])
+        assert backfill and backfill.asset_selection and backfill.run_config == config
+        assert set(backfill.asset_selection) == {AssetKey("prices"), AssetKey("portfolio")}
+        for key in backfill.asset_selection:
+            handle = context.asset_graph.get_repository_handle(key)
+            location = context.get_code_location(handle.location_name)
+            job = location.get_job(
+                JobSubsetSelector(
+                    location_name=handle.location_name,
+                    repository_name=handle.repository_name,
+                    job_name="__ASSET_JOB",
+                    op_selection=None,
+                    asset_selection={key},
+                )
+            )
+            plan = location.get_execution_plan(
+                job,
+                backfill.run_config,
+                step_keys_to_execute=None,
+                known_state=None,
+                instance=instance,
+            )
+            assert plan.step_keys_in_plan == [key.to_user_string()]
+
+
+@repository
+def feed_repo():
+    @resource(config_schema={"feed": Field(str, default_value="default")})
+    def warehouse(): ...
+
+    @asset(partitions_def=StaticPartitionsDefinition(["a"]), required_resource_keys={"warehouse"})
+    def prices(): ...
+
+    return with_resources([prices], {"warehouse": warehouse})
+
+
+@repository
+def portfolio_repo():
+    @resource(config_schema={"desk": Field(str, default_value="default")})
+    def warehouse(): ...
+
+    @asset(
+        partitions_def=StaticPartitionsDefinition(["a"]),
+        deps=["prices"],
+        required_resource_keys={"warehouse"},
+    )
+    def portfolio(): ...
+
+    return with_resources([portfolio], {"warehouse": warehouse})
+
+
+@pytest.mark.parametrize("per_asset", [False, True])
+@pytest.mark.parametrize("shared_location", [False, True])
+def test_missing_upstream_config_cross_repository(per_asset, shared_location):
+    key = {"path": ["portfolio"]}
+    selection = (
+        {
+            "partitionsByAssets": [
+                {"assetKey": key, "partitions": {"range": {"start": "a", "end": "a"}}}
+            ]
+        }
+        if per_asset
+        else {"assetSelection": [key], "partitionNames": ["a"]}
+    )
+    config = {"resources": {"warehouse": {"config": {"desk": "ny"}}}}
+    params = {**selection, "includeMissingUpstream": True}
+    with (
+        instance_for_test() as instance,
+        (
+            nullcontext(__file__)
+            if shared_location
+            else temp_workspace_file(
+                [("feed", __file__, "feed_repo"), ("strategy", __file__, "portfolio_repo")]
+            )
+        ) as workspace,
+        define_out_of_process_context(workspace, None, instance) as context,
+    ):
+
+        def launch(run_config):
+            return execute_dagster_graphql(
+                context,
+                LAUNCH_PARTITION_BACKFILL_MUTATION,
+                variables={"backfillParams": {**params, "runConfigData": run_config}},
+            ).data["launchPartitionBackfill"]
+
+        rejected = launch(config)
+        location = main_repo_location_name() if shared_location else "feed"
+        assert f"additional repositories: feed_repo@{location}" in rejected["message"]
+        assert not instance.get_backfills()
+        expanded = launch({})
+        expanded_backfill = instance.get_backfill(expanded["backfillId"])
+        assert expanded_backfill and expanded_backfill.asset_selection
+        assert set(expanded_backfill.asset_selection) == {
+            AssetKey("prices"),
+            AssetKey("portfolio"),
+        }
+
+        instance.report_runless_asset_event(AssetMaterialization(AssetKey("prices"), partition="a"))
+        configured = launch(config)
+        backfill = instance.get_backfill(configured["backfillId"])
+        assert backfill is not None
+        assert backfill.asset_selection == [AssetKey("portfolio")]
+        assert backfill.run_config == config

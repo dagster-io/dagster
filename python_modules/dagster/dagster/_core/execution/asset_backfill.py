@@ -3,6 +3,7 @@ import logging
 import os
 import sys
 import time
+from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from datetime import datetime
 from enum import Enum
@@ -130,6 +131,58 @@ class UnpartitionedAssetBackfillStatus(
                 asset_backfill_status, "asset_backfill_status", AssetBackfillStatus
             ),
         )
+
+
+def _include_missing_upstream(
+    target_subset: AssetGraphSubset, view: AssetGraphView
+) -> AssetGraphSubset:
+    """Expand explicit targets until each mapped input is materialized or has no parents."""
+    targets = {
+        key: view.get_entity_subset_from_asset_graph_subset(target_subset, key)
+        for key in target_subset.asset_keys
+    }
+    pending = deque(targets.values())
+    queryer = view.get_inner_queryer_for_back_compat()
+
+    def add(subset: EntitySubset[AssetKey]) -> None:
+        existing = targets.get(subset.key, view.get_empty_subset(key=subset.key))
+        delta = subset.compute_difference(existing)
+        if not delta.is_empty:
+            targets[subset.key] = existing.compute_union(delta)
+            pending.append(delta)
+
+    while pending:
+        delta = pending.popleft()
+        node = view.asset_graph.get(delta.key)
+        # Outputs of an indivisible execution share every targeted partition. Their inputs
+        # must be visited even if the sibling output was previously materialized.
+        for sibling in node.execution_set_asset_keys - {delta.key}:
+            add(
+                check.not_none(
+                    view.get_subset_from_serializable_subset(
+                        SerializableEntitySubset(key=sibling, value=delta.get_internal_value())
+                    )
+                )
+            )
+        for parent in node.parent_keys:
+            required, nonexistent = view.compute_parent_subset_and_required_but_nonexistent_subset(
+                parent, delta
+            )
+            if not nonexistent.is_empty:
+                raise DagsterInvariantViolationError(
+                    f"{delta.key.to_user_string()} depends on non-existent partitions in "
+                    f"{parent.to_user_string()}: {sorted(nonexistent.expensively_compute_partition_keys())}"
+                )
+            if not view.asset_graph.get(parent).is_materializable:
+                continue
+            materialized = check.not_none(
+                view.get_subset_from_serializable_subset(
+                    queryer.get_materialized_asset_subset(asset_key=parent)
+                )
+            )
+            add(required.compute_difference(materialized))
+
+    return AssetGraphSubset.from_entity_subsets(targets.values())
 
 
 @whitelist_for_serdes
@@ -489,6 +542,7 @@ class AssetBackfillData(NamedTuple):
         dynamic_partitions_store: DynamicPartitionsStore,
         backfill_start_timestamp: float,
         partitions_by_assets: Sequence[PartitionsByAssetSelector],
+        upstream_graph_view: AssetGraphView | None = None,
     ) -> "AssetBackfillData":
         """Create an AssetBackfillData object from a list of PartitionsByAssetSelector objects.
         Accepts a list of asset partitions selections, used to determine the target partitions to backfill.
@@ -496,36 +550,41 @@ class AssetBackfillData(NamedTuple):
         """
         check.sequence_param(partitions_by_assets, "partitions_by_asset", PartitionsByAssetSelector)
 
-        non_partitioned_asset_keys = set()
-        partitions_subsets_by_asset_key = dict()
-        for partitions_by_asset_selector in partitions_by_assets:
-            asset_key = partitions_by_asset_selector.asset_key
-            partitions = partitions_by_asset_selector.partitions
-            partitions_def = asset_graph.get(asset_key).partitions_def
-            if partitions and partitions_def:
-                partitions_subset = partitions_def.empty_subset()
-                for partition_range in partitions.ranges:
-                    partitions_subset = partitions_subset.with_partition_key_range(
-                        partitions_def=partitions_def,
-                        partition_key_range=PartitionKeyRange(
-                            start=partition_range.start,
-                            end=partition_range.end,
-                        ),
-                    )
-                    partitions_subsets_by_asset_key[asset_key] = partitions_subset
-            elif partitions_def:
-                # no partitions selected for partitioned asset, we will select all partitions
-                all_partitions = partitions_def.subset_with_all_partitions()
-                partitions_subsets_by_asset_key[asset_key] = all_partitions
-            else:
-                # asset is not partitioned
-                non_partitioned_asset_keys.add(asset_key)
+        with partition_loading_context(
+            datetime_from_timestamp(backfill_start_timestamp), dynamic_partitions_store
+        ):
+            non_partitioned_asset_keys = set()
+            partitions_subsets_by_asset_key = dict()
+            for partitions_by_asset_selector in partitions_by_assets:
+                asset_key = partitions_by_asset_selector.asset_key
+                partitions = partitions_by_asset_selector.partitions
+                partitions_def = asset_graph.get(asset_key).partitions_def
+                if partitions and partitions_def:
+                    partitions_subset = partitions_def.empty_subset()
+                    for partition_range in partitions.ranges:
+                        partitions_subset = partitions_subset.with_partition_key_range(
+                            partitions_def=partitions_def,
+                            partition_key_range=PartitionKeyRange(
+                                start=partition_range.start,
+                                end=partition_range.end,
+                            ),
+                        )
+                        partitions_subsets_by_asset_key[asset_key] = partitions_subset
+                elif partitions_def:
+                    # no partitions selected for partitioned asset, we will select all partitions
+                    all_partitions = partitions_def.subset_with_all_partitions()
+                    partitions_subsets_by_asset_key[asset_key] = all_partitions
+                else:
+                    # asset is not partitioned
+                    non_partitioned_asset_keys.add(asset_key)
 
-        target_subset = AssetGraphSubset(
-            partitions_subsets_by_asset_key=partitions_subsets_by_asset_key,
-            non_partitioned_asset_keys=non_partitioned_asset_keys,
-        )
-        return cls.empty(target_subset, backfill_start_timestamp, dynamic_partitions_store)
+            target_subset = AssetGraphSubset(
+                partitions_subsets_by_asset_key=partitions_subsets_by_asset_key,
+                non_partitioned_asset_keys=non_partitioned_asset_keys,
+            )
+            if upstream_graph_view is not None:
+                target_subset = _include_missing_upstream(target_subset, upstream_graph_view)
+            return cls.empty(target_subset, backfill_start_timestamp, dynamic_partitions_store)
 
     @classmethod
     def from_asset_partitions(
@@ -536,6 +595,7 @@ class AssetBackfillData(NamedTuple):
         dynamic_partitions_store: DynamicPartitionsStore,
         backfill_start_timestamp: float,
         all_partitions: bool,
+        upstream_graph_view: AssetGraphView | None = None,
     ) -> "AssetBackfillData":
         check.invariant(
             partition_names is None or all_partitions is False,
@@ -596,6 +656,9 @@ class AssetBackfillData(NamedTuple):
                     "Either partition_names must not be None or all_partitions must be True"
                 )
 
+            if upstream_graph_view is not None:
+                target_subset = _include_missing_upstream(target_subset, upstream_graph_view)
+
             return cls.empty(target_subset, backfill_start_timestamp, dynamic_partitions_store)
 
     @classmethod
@@ -633,23 +696,6 @@ class AssetBackfillData(NamedTuple):
                 ),
             }
         return json.dumps(storage_dict)
-
-
-def create_asset_backfill_data_from_asset_partitions(
-    asset_graph: RemoteAssetGraph,
-    asset_selection: Sequence[AssetKey],
-    partition_names: Sequence[str],
-    dynamic_partitions_store: DynamicPartitionsStore,
-) -> AssetBackfillData:
-    backfill_timestamp = get_current_timestamp()
-    return AssetBackfillData.from_asset_partitions(
-        asset_graph=asset_graph,
-        partition_names=partition_names,
-        asset_selection=asset_selection,
-        dynamic_partitions_store=dynamic_partitions_store,
-        all_partitions=False,
-        backfill_start_timestamp=backfill_timestamp,
-    )
 
 
 def _get_unloadable_location_names(

@@ -648,7 +648,10 @@ describe('LaunchAssetExecutionButton', () => {
       await clickMaterializeButton();
 
       const preview = await screen.findByTestId('backfill-preview-button');
-      await preview.click();
+      expect(preview).toBeDisabled();
+      await userEvent.click(await screen.findByTestId('all-partition-button'));
+      expect(preview).toBeEnabled();
+      await userEvent.click(preview);
 
       // Expect the modal to be displayed. We have separate test coverage for
       // for the content of this modal

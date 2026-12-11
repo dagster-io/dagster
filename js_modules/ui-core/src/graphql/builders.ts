@@ -203,8 +203,10 @@ type AssetBackfillData = {
 };
 
 type AssetBackfillPreviewParams = {
+  allPartitions?: InputMaybe<Scalars['Boolean']['input']>;
   assetSelection: Array<AssetKeyInput>;
-  partitionNames: Array<Scalars['String']['input']>;
+  includeMissingUpstream?: InputMaybe<Scalars['Boolean']['input']>;
+  partitionNames?: InputMaybe<Array<Scalars['String']['input']>>;
 };
 
 type AssetBackfillStatus = AssetPartitionsStatusCounts | UnpartitionedAssetStatus;
@@ -2672,6 +2674,7 @@ type LaunchBackfillParams = {
   description?: InputMaybe<Scalars['String']['input']>;
   forceSynchronousSubmission?: InputMaybe<Scalars['Boolean']['input']>;
   fromFailure?: InputMaybe<Scalars['Boolean']['input']>;
+  includeMissingUpstream?: InputMaybe<Scalars['Boolean']['input']>;
   partitionNames?: InputMaybe<Array<Scalars['String']['input']>>;
   partitionsByAssets?: InputMaybe<Array<InputMaybe<PartitionsByAssetSelector>>>;
   reexecutionSteps?: InputMaybe<Array<Scalars['String']['input']>>;
@@ -6732,8 +6735,14 @@ export const buildAssetBackfillPreviewParams = (
   const relationshipsToOmit: Set<string> = new Set(_relationshipsToOmit);
   relationshipsToOmit.add('AssetBackfillPreviewParams');
   return {
+    allPartitions:
+      overrides && overrides.hasOwnProperty('allPartitions') ? overrides.allPartitions! : false,
     assetSelection:
       overrides && overrides.hasOwnProperty('assetSelection') ? overrides.assetSelection! : [],
+    includeMissingUpstream:
+      overrides && overrides.hasOwnProperty('includeMissingUpstream')
+        ? overrides.includeMissingUpstream!
+        : true,
     partitionNames:
       overrides && overrides.hasOwnProperty('partitionNames') ? overrides.partitionNames! : [],
   };
@@ -11236,6 +11245,10 @@ export const buildLaunchBackfillParams = (
         : true,
     fromFailure:
       overrides && overrides.hasOwnProperty('fromFailure') ? overrides.fromFailure! : true,
+    includeMissingUpstream:
+      overrides && overrides.hasOwnProperty('includeMissingUpstream')
+        ? overrides.includeMissingUpstream!
+        : true,
     partitionNames:
       overrides && overrides.hasOwnProperty('partitionNames') ? overrides.partitionNames! : [],
     partitionsByAssets:
