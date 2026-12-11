@@ -25,6 +25,8 @@ from dagster_pandas.constraints import (
 )
 
 PANDAS_NUMERIC_TYPES = {"int64", "float"}
+# pandas 2 stores datetimes in any of these units, e.g. microseconds from pyarrow.
+PANDAS_DATETIME_UNITS = ("s", "ms", "us", "ns")
 
 
 def _construct_keyword_constraints(non_nullable, unique, ignore_missing_vals):
@@ -256,7 +258,7 @@ class PandasColumn:
         is_required=None,
         tz=None,
     ):
-        """Simple constructor for PandasColumns that expresses datetime constraints on 'datetime64[ns]' dtypes.
+        """Simple constructor for PandasColumns that expresses datetime constraints on 'datetime64' dtypes.
 
         Args:
             name (str): Name of the column. This must match up with the column name in the dataframe you
@@ -276,9 +278,13 @@ class PandasColumn:
                 Defaults to None, meaning naive datetime values.
         """
         if tz is None:
-            datetime_constraint = ColumnDTypeInSetConstraint({"datetime64[ns]"})
+            datetime_constraint = ColumnDTypeInSetConstraint(
+                {f"datetime64[{unit}]" for unit in PANDAS_DATETIME_UNITS}
+            )
         else:
-            datetime_constraint = ColumnDTypeInSetConstraint({f"datetime64[ns, {tz}]"})
+            datetime_constraint = ColumnDTypeInSetConstraint(
+                {f"datetime64[{unit}, {tz}]" for unit in PANDAS_DATETIME_UNITS}
+            )
             # One day more/less than absolute min/max to prevent OutOfBoundsDatetime errors when converting min/max to be tz aware
             if min_datetime.tz_localize(None) == Timestamp.min:
                 min_datetime = Timestamp("1677-09-22 00:12:43.145225Z")
