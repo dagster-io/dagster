@@ -66,8 +66,15 @@ def _enqueue(
     try:
         for i, stream in enumerate(log_stream):
             logger.debug(f"Starting to process the '{label}' log stream: {i}...")
-            for log_item in itertools.dropwhile(
-                _deduplicate(recent_messages),
+            # Deduplicate against the messages seen before this stream (a
+            # re-read of the tail of the log), checking every item rather
+            # than only the leading ones: a single unrecognized line must
+            # not let the rest of a re-read through a second time. Items
+            # first seen in this stream are not dropped, so distinct
+            # messages sharing a timestamp still pass.
+            seen_before_stream = deque(recent_messages, maxlen=recent_messages.maxlen)
+            for log_item in itertools.filterfalse(
+                _deduplicate(seen_before_stream),
                 stream_processor(stream),
             ):
                 recent_messages.append(log_item)
