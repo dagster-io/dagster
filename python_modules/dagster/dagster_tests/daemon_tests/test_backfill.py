@@ -40,6 +40,7 @@ from dagster._core.remote_representation.external import RemoteRepository
 from dagster._core.storage.compute_log_manager import ComputeIOType
 from dagster._core.storage.dagster_run import (
     ACTIVE_RUN_STATUSES,
+    NOT_FINISHED_STATUSES,
     DagsterRun,
     DagsterRunStatus,
     RunsFilter,
@@ -979,6 +980,24 @@ def test_job_backfill_status(
     backfill = instance.get_backfill("simple")
     assert backfill
     assert backfill.status == BulkActionStatus.REQUESTED
+
+    unfinished_runs_filter = RunsFilter(
+        tags=DagsterRun.tags_for_backfill_id("simple"),
+        statuses=NOT_FINISHED_STATUSES,
+    )
+    with (
+        mock.patch.object(instance, "get_runs", wraps=instance.get_runs) as get_runs,
+        mock.patch.object(instance, "get_run_ids", wraps=instance.get_run_ids) as get_run_ids,
+    ):
+        list(
+            execute_backfill_iteration(
+                workspace_context, get_default_daemon_logger("BackfillDaemon")
+            )
+        )
+        assert mock.call(unfinished_runs_filter, limit=1) not in get_runs.call_args_list
+        get_run_ids.assert_called_once_with(unfinished_runs_filter, limit=1)
+    assert check.not_none(instance.get_backfill("simple")).status == BulkActionStatus.REQUESTED
+    assert instance.get_runs_count() == 3
 
     # manually update the run to be in a finished state, backfill should be marked complete on next iteration
     instance.delete_run(fake_run.run_id)
