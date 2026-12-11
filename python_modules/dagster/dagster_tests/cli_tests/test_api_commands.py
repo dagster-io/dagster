@@ -1073,27 +1073,13 @@ def test_resume_run_forwards_the_resume_mode(resume_mode, resume_attempt_number,
             assert kwargs["resume_attempt_number"] == resume_attempt_number
 
 
-_LARGE_EVENT_COUNT = 20
-_LARGE_EVENT_MESSAGE_SIZE = 1_000_000
-
-
-def _emit_large_events(emit) -> int:
-    """Emits 20 events of 1 MB each and returns the bytes still allocated afterwards."""
-    message = "x" * _LARGE_EVENT_MESSAGE_SIZE
-    tracemalloc.start()
-    try:
-        for _ in range(_LARGE_EVENT_COUNT):
-            emit(
-                DagsterEvent(
-                    DagsterEventType.ENGINE_EVENT.value,
-                    "foo",
-                    event_specific_data=EngineEventData(),
-                    message=message,
-                )
-            )
-        return tracemalloc.get_traced_memory()[0]
-    finally:
-        tracemalloc.stop()
+def _engine_event(message: str) -> DagsterEvent:
+    return DagsterEvent(
+        DagsterEventType.ENGINE_EVENT.value,
+        "foo",
+        event_specific_data=EngineEventData(),
+        message=message,
+    )
 
 
 @pytest.mark.parametrize(
@@ -1111,10 +1097,23 @@ def test_run_worker_does_not_keep_yielded_events(command, body, args_cls):
     """Every event is already in the event log. A run worker that also kept each one in memory
     would grow with the run's events until a long run is OOM-killed.
     """
-    retained = {}
+    event_size = 1_000_000
+    retained_bytes = None
 
     def fake_body(run_id, instance, write_stream_fn, **kwargs):
-        retained["bytes"] = _emit_large_events(write_stream_fn)
+        nonlocal retained_bytes
+        event = _engine_event("x" * event_size)
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
+        baseline = tracemalloc.get_traced_memory()[0]
+        try:
+            for _ in range(20):
+                write_stream_fn(event)
+            retained_bytes = tracemalloc.get_traced_memory()[0] - baseline
+        finally:
+            if not was_tracing:
+                tracemalloc.stop()
         return 0
 
     with dg.instance_for_test() as instance:
@@ -1130,22 +1129,19 @@ def test_run_worker_does_not_keep_yielded_events(command, body, args_cls):
                 result = CliRunner().invoke(command, [input_json])
 
     assert result.exit_code == 0, result.output
-    assert retained["bytes"] < _LARGE_EVENT_MESSAGE_SIZE * 2
+    # Keeping the 20 events would retain about 20 MB.
+    assert retained_bytes is not None
+    assert retained_bytes < 2 * event_size
 
 
-def test_execute_step_does_not_keep_events_unless_printing():
-    """Without --print-serialized-events, the step worker has no use for serialized events, so it
-    must not build them up for the whole step.
+def test_execute_step_does_not_serialize_events_unless_printing():
+    """Unless the executor asks for serialized events on stdout (print_serialized_events), the
+    step worker must not serialize and keep every event of the step.
     """
 
     def fake_body(args, instance, dagster_run):
-        for _ in range(_LARGE_EVENT_COUNT):
-            yield DagsterEvent(
-                DagsterEventType.ENGINE_EVENT.value,
-                "foo",
-                event_specific_data=EngineEventData(),
-                message="x" * _LARGE_EVENT_MESSAGE_SIZE,
-            )
+        for _ in range(3):
+            yield _engine_event("step event")
 
     with dg.instance_for_test() as instance:
         with get_foo_job_handle(instance) as job_handle:
@@ -1154,17 +1150,19 @@ def test_execute_step_does_not_keep_events_unless_printing():
                 job_name="foo",
                 job_code_origin=job_handle.get_python_origin(),
             )
-            args = ExecuteStepArgs(
-                job_origin=job_handle.get_python_origin(),
-                run_id=run.run_id,
-                step_keys_to_execute=None,
-                instance_ref=instance.get_ref(),
+            input_json = dg.serialize_value(
+                ExecuteStepArgs(
+                    job_origin=job_handle.get_python_origin(),
+                    run_id=run.run_id,
+                    step_keys_to_execute=None,
+                    instance_ref=instance.get_ref(),
+                )
             )
             with (
                 mock.patch.object(api, "_execute_step_command_body", side_effect=fake_body),
                 mock.patch.object(api, "serialize_value", wraps=dg.serialize_value) as serialize,
             ):
-                result = CliRunner().invoke(api.execute_step_command, [dg.serialize_value(args)])
+                result = CliRunner().invoke(api.execute_step_command, [input_json])
 
     assert result.exit_code == 0, result.output
     assert serialize.call_count == 0
