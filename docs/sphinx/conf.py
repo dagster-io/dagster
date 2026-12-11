@@ -127,7 +127,6 @@ autodoc_mock_imports = [
     "mysql",
     "oauth2client",
     "origami",
-    "orjson",
     "pandas_gbq",
     "pandera",
     "prometheus_client",

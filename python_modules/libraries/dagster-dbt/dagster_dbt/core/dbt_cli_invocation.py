@@ -10,7 +10,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final, Literal, NamedTuple, cast
 
-import orjson
 from dagster import (
     AssetCheckEvaluation,
     AssetCheckResult,
@@ -34,6 +33,7 @@ from dagster_dbt.core.dbt_cli_event import (
 )
 from dagster_dbt.core.dbt_event_iterator import DbtDagsterEventType, DbtEventIterator
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator
+from dagster_dbt.dbt_manifest import loads_json
 from dagster_dbt.dbt_project import DbtProject
 from dagster_dbt.errors import DagsterDbtCliRuntimeError
 
@@ -377,8 +377,8 @@ class DbtCliInvocation:
             # Attempt to parse the column level metadata from the event message.
             # If it exists, save it as historical metadata to attach to the NodeFinished event.
             if event.raw_event["info"]["name"] == "JinjaLogInfo":
-                with contextlib.suppress(orjson.JSONDecodeError):
-                    column_level_metadata = orjson.loads(event.raw_event["info"]["msg"])
+                with contextlib.suppress(TypeError, ValueError):
+                    column_level_metadata = loads_json(event.raw_event["info"]["msg"])
 
                     event_history_metadata_by_unique_id[cast("str", unique_id)] = (
                         column_level_metadata
@@ -428,7 +428,7 @@ class DbtCliInvocation:
         """
         artifact_path = self.target_path.joinpath(artifact)
 
-        return orjson.loads(artifact_path.read_bytes())
+        return loads_json(artifact_path.read_bytes())
 
     @property
     def dbt_command(self) -> str:
@@ -446,14 +446,10 @@ class DbtCliInvocation:
                     raw_event_str = raw_line.decode().strip()
 
                     try:
-                        raw_event = orjson.loads(raw_event_str)
+                        raw_event = loads_json(raw_event_str)
 
-                        # Parse the error message from the event, if it exists. dbt Core logs a
-                        # failed test result at error level; the dbt Fusion engine logs it at info.
-                        is_error_message = raw_event["info"]["level"] == "error" or (
-                            raw_event["info"]["name"] == "LogTestResult"
-                            and raw_event["data"].get("status") == "fail"
-                        )
+                        # Parse the error message from the event, if it exists.
+                        is_error_message = raw_event["info"]["level"] == "error"
                         if is_error_message:
                             self._error_messages.append(raw_event["info"]["msg"])
 
