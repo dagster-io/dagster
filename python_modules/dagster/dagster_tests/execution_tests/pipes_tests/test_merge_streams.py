@@ -413,3 +413,33 @@ def test_multiple_lines_in_a_chunk_with_lines_without_timestamp():
         '{"order": "3"}',
         '{"order": "4", "more_content_fill_to_eq_ts": "extra"}',
     ] == got
+
+
+def test_deduplicating_logs_after_unrecognized_line_in_reread():
+    # A re-read whose first lines include one that was not seen before must
+    # not let the remaining already-seen lines through a second time.
+    got = _test_merge_logs(
+        (
+            0,
+            textwrap.dedent(
+                """\
+                2024-03-22T02:17:29.1855Z First
+                2024-03-22T02:17:29.2855Z Second
+                2024-03-22T02:17:29.3855Z Third"""
+            ).encode("utf-8"),
+        ),
+        (0, None),
+        (
+            0,
+            textwrap.dedent(
+                """\
+                2024-03-22T02:17:29.1855Z First
+                2024-03-22T02:17:29.3355Z Unrecognized
+                2024-03-22T02:17:29.2855Z Second
+                2024-03-22T02:17:29.3855Z Third
+                2024-03-22T02:17:29.4855Z Fourth"""
+            ).encode("utf-8"),
+        ),
+    )
+
+    assert sorted(got) == ["First", "Fourth", "Second", "Third", "Unrecognized"]
