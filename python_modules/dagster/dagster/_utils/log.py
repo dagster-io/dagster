@@ -238,6 +238,7 @@ def get_structlog_json_formatter() -> "structlog.stdlib.ProcessorFormatter":
         foreign_pre_chain=get_structlog_shared_processors(),
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            structlog.processors.format_exc_info,
             structlog.processors.JSONRenderer(),
         ],
     )
