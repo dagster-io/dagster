@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, AbstractSet, Any, Optional, cast  # noqa: UP035
 
 import dagster_shared.check as check
-import orjson
 from dagster import AssetKey
 from dagster._utils.names import clean_name_lower
 from packaging import version
 
 from dagster_dbt.compat import DBT_PYTHON_VERSION
+from dagster_dbt.dbt_manifest import loads_json
 from dagster_dbt.errors import DagsterDbtCoreNotInstalledError
 
 if TYPE_CHECKING:
@@ -118,8 +118,8 @@ def _select_unique_ids_from_cli(
         for event in invocation._stream_stdout():  # noqa
             if isinstance(event, dict):
                 try:
-                    msg = orjson.loads(event.get("info", {}).get("msg", "{}"))
-                except orjson.JSONDecodeError:
+                    msg = loads_json(event.get("info", {}).get("msg", "{}"))
+                except (TypeError, ValueError):
                     continue
                 unique_ids.add(msg.get("unique_id"))
 

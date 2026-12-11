@@ -13,7 +13,8 @@ dependencies = [
     "dagster==1!0+dev",
     "Jinja2",
     "networkx",
-    "orjson",
+    # pydantic_core.from_json first ships with pydantic 2.5.
+    "pydantic>=2.5",
     "python-dateutil",
     "requests",
     "rich",
