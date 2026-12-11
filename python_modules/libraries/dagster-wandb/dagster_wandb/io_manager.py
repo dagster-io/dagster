@@ -415,7 +415,7 @@ class ArtifactsIOManager(IOManager):
                         if partition_version is not None and partition_alias is not None:
                             raise WandbArtifactsIOManagerError(
                                 "You've provided both 'version' and 'alias' for the partition with"
-                                " key '{key}'. You should only use one of these properties at a"
+                                f" key '{key}'. You should only use one of these properties at a"
                                 " time. If you choose not to use any, the latest version will be"
                                 " used by default. If this partition is configured with the '*'"
                                 " key, please correct the wildcard configuration."
@@ -445,7 +445,7 @@ class ArtifactsIOManager(IOManager):
                             raise WandbArtifactsIOManagerError(
                                 "You've provided both 'get' and 'get_path' in the"
                                 " 'wandb_artifact_configuration' settings for the partition with"
-                                " key '{key}'. Only one of these properties should be used. If you"
+                                f" key '{key}'. Only one of these properties should be used. If you"
                                 " choose not to use any, the whole Artifact will be returned. If"
                                 " this partition is configured with the '*' key, please correct the"
                                 " wildcard configuration."

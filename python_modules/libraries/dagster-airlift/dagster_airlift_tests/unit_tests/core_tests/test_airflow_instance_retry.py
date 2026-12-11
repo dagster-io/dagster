@@ -59,3 +59,15 @@ def test_get_dag_run_does_not_retry_on_4xx() -> None:
     with pytest.raises(DagsterError, match=r"Status code: 404"):
         instance.get_dag_run(dag_id="dag", run_id="missing")
     assert session.get.call_count == 1
+
+
+def test_list_variables_error_includes_status_and_body() -> None:
+    """A failed variables request reports the actual status code and response text."""
+    session = mock.Mock()
+    session.get.return_value = _response(403, text="forbidden")
+    instance = _instance_with_session(session)
+    with pytest.raises(
+        DagsterError,
+        match=r"^Failed to fetch variables\. Status code: 403, Message: forbidden$",
+    ):
+        instance.list_variables()
