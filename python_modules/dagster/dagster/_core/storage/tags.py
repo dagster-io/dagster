@@ -64,6 +64,9 @@ RETRY_ON_ASSET_OR_OP_FAILURE_TAG = f"{SYSTEM_TAG_PREFIX}retry_on_asset_or_op_fai
 
 # The number of the latest resume requested for a SUSPENDED run, written before each request
 RESUME_ATTEMPT_NUMBER_TAG = f"{HIDDEN_TAG_PREFIX}resume_attempt_number"
+# The resume attempt whose worker the agent last started. Until it catches up with
+# RESUME_ATTEMPT_NUMBER_TAG, the launcher's tags still name the previous worker.
+RESUMED_WORKER_ATTEMPT_NUMBER_TAG = f"{HIDDEN_TAG_PREFIX}resumed_worker_attempt_number"
 # Written when a SUSPENDED run is queued to resume, so the launcher that dequeues it sends a resume
 # request instead of a launch request
 QUEUED_FOR_RESUME_TAG = f"{HIDDEN_TAG_PREFIX}queued_for_resume"
@@ -135,6 +138,7 @@ TAGS_TO_MAYBE_OMIT_ON_RETRY = {
     RETRY_NUMBER_TAG,
     RESUME_RETRY_TAG,
     RESUME_ATTEMPT_NUMBER_TAG,  # a re-execution is a new run, not a resume attempt
+    RESUMED_WORKER_ATTEMPT_NUMBER_TAG,
     QUEUED_FOR_RESUME_TAG,
     RESUME_RETRY_AFTER_TAG,
     WILL_RETRY_TAG,

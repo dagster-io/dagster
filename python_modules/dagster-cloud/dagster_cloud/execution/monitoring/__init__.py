@@ -11,6 +11,7 @@ import grpc
 from dagster import DagsterInstance, DagsterRunStatus
 from dagster._core.launcher import CheckRunHealthResult, WorkerStatus
 from dagster._core.storage.dagster_run import ACTIVE_RUN_STATUSES, RunsFilter
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG, RESUMED_WORKER_ATTEMPT_NUMBER_TAG
 from dagster._grpc.server import DagsterCodeServerUtilizationMetrics
 from dagster._serdes import whitelist_for_serdes
 from dagster._utils.error import SerializableErrorInfo, serializable_error_info_from_exc_info
@@ -128,6 +129,10 @@ class CloudRunWorkerStatus(
                 "run_worker_id",
                 str | None,
             ),  # unique identifier for a particular run worker
+            # The run's status and resume attempt number when the agent read it, so the host can
+            # ignore a report about a worker the run has since replaced.
+            ("run_status", DagsterRunStatus | None),
+            ("resume_attempt_number", str | None),
         ],
     )
 ):
@@ -138,6 +143,8 @@ class CloudRunWorkerStatus(
         message: str | None = None,
         transient: bool | None = None,
         run_worker_id: str | None = None,
+        run_status: DagsterRunStatus | None = None,
+        resume_attempt_number: str | None = None,
     ):
         return super().__new__(
             cls,
@@ -146,6 +153,10 @@ class CloudRunWorkerStatus(
             message=check.opt_str_param(message, "message"),
             transient=check.opt_bool_param(transient, "transient", default=False),
             run_worker_id=check.opt_str_param(run_worker_id, "run_worker_id"),
+            run_status=check.opt_inst_param(run_status, "run_status", DagsterRunStatus),
+            resume_attempt_number=check.opt_str_param(
+                resume_attempt_number, "resume_attempt_number"
+            ),
         )
 
     @classmethod
@@ -270,6 +281,16 @@ def get_cloud_run_worker_statuses(
             statuses_for_deployment: list[CloudRunWorkerStatus] = []
             for run in runs:
                 if is_isolated_run(run):
+                    if (
+                        run.status == DagsterRunStatus.STARTING
+                        and RESUME_ATTEMPT_NUMBER_TAG in run.tags
+                        and run.tags[RESUME_ATTEMPT_NUMBER_TAG]
+                        != run.tags.get(RESUMED_WORKER_ATTEMPT_NUMBER_TAG)
+                    ):
+                        # A resume whose worker the agent has not started yet: the launcher's
+                        # tags still name the previous worker, which exited when the run suspended.
+                        continue
+
                     launcher = scoped_instance.run_launcher
 
                     try:
@@ -376,7 +397,18 @@ def get_cloud_run_worker_statuses(
                             )
                         )
 
-            statuses[deployment_name] = statuses_for_deployment
+            # Every report carries the run as the agent read it; the host uses it to skip a report
+            # about a run that changed since.
+            runs_by_id = {run.run_id: run for run in runs}
+            statuses[deployment_name] = [
+                status._replace(
+                    run_status=runs_by_id[status.run_id].status,
+                    resume_attempt_number=runs_by_id[status.run_id].tags.get(
+                        RESUME_ATTEMPT_NUMBER_TAG
+                    ),
+                )
+                for status in statuses_for_deployment
+            ]
 
     return statuses
 

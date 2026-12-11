@@ -14,7 +14,7 @@ from dagster._core.remote_origin import (
     RemoteJobOrigin,
     RemoteRepositoryOrigin,
 )
-from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG, RESUMED_WORKER_ATTEMPT_NUMBER_TAG
 from dagster._grpc.types import PollExternalRunsArgs
 from dagster._serdes import serialize_value
 from dagster._time import get_current_timestamp
@@ -200,7 +200,6 @@ def test_resume_isolated_run_through_a_launcher_that_supports_it(agent, scoped_i
     )
 
     assert response == DagsterCloudApiSuccess()
-    scoped_instance.add_run_tags.assert_called_once_with("run-1", _identity_tags(agent))
     launcher.resume_run.assert_called_once_with(
         ResumeRunContext(
             dagster_run=run,
@@ -209,7 +208,73 @@ def test_resume_isolated_run_through_a_launcher_that_supports_it(agent, scoped_i
             resume_mode=ResumeMode.SUSPENSION,
         )
     )
+    # The worker's attempt is recorded once the launcher has started it and written its tags.
+    writes = [
+        call
+        for call in scoped_instance.mock_calls
+        if call[0] in ("add_run_tags", "get_run_launcher_for_run().resume_run")
+    ]
+    assert writes == [
+        mock.call.add_run_tags("run-1", _identity_tags(agent)),
+        mock.call.get_run_launcher_for_run().resume_run(mock.ANY),
+        mock.call.add_run_tags("run-1", {RESUMED_WORKER_ATTEMPT_NUMBER_TAG: attempt}),
+    ]
     scoped_instance.count_resume_run_attempts.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "status, current_attempt",
+    [
+        pytest.param(DagsterRunStatus.STARTING, "3", id="renumbered"),
+        pytest.param(DagsterRunStatus.SUSPENDED, "2", id="moved_back_to_suspended"),
+    ],
+)
+@pytest.mark.parametrize("isolated", [True, False], ids=["isolated", "non-isolated"])
+def test_a_request_for_an_attempt_the_run_has_moved_past_starts_no_worker(
+    agent, scoped_instance, isolated, status, current_attempt
+):
+    run = _on_attempt(_run(isolated=isolated), "2")
+    scoped_instance.get_run_by_id.return_value = _on_attempt(run, current_attempt).with_status(
+        status
+    )
+    launcher = scoped_instance.get_run_launcher_for_run.return_value
+    launcher.supports_resume_run = True
+
+    with mock.patch.object(DefaultRunLauncher, "launch_run_from_grpc_client") as launch:
+        response = agent._handle_api_request(  # noqa: SLF001
+            _request(DagsterCloudApi.RESUME_SUSPENDED_RUN, ResumeSuspendedRunArgs(dagster_run=run)),
+            DEPLOYMENT,
+            False,
+            mock.Mock(),
+        )
+
+    assert response == DagsterCloudApiSuccess()
+    launcher.resume_run.assert_not_called()
+    launch.assert_not_called()
+    # The current worker's tags are left as they are.
+    scoped_instance.add_run_tags.assert_not_called()
+    [message] = [c.args[0] for c in scoped_instance.report_engine_event.call_args_list]
+    assert message.startswith("Ignoring the request to resume run run-1 for attempt 2")
+
+
+def test_a_failed_write_of_the_started_attempt_does_not_fail_the_resume(agent, scoped_instance):
+    run = _on_attempt(_run(isolated=True), "1")
+    scoped_instance.get_run_by_id.return_value = run.with_status(DagsterRunStatus.STARTING)
+    launcher = scoped_instance.get_run_launcher_for_run.return_value
+    launcher.supports_resume_run = True
+    # The identity tags are written; the tag written after the worker started is not.
+    scoped_instance.add_run_tags.side_effect = [None, Exception("storage unavailable")]
+
+    response = agent._handle_api_request(  # noqa: SLF001
+        _request(DagsterCloudApi.RESUME_SUSPENDED_RUN, ResumeSuspendedRunArgs(dagster_run=run)),
+        DEPLOYMENT,
+        False,
+        mock.Mock(),
+    )
+
+    # The worker started, so the host must not count this resume as failed.
+    assert response == DagsterCloudApiSuccess()
+    launcher.resume_run.assert_called_once()
 
 
 @pytest.mark.parametrize("isolated", [False, True], ids=["non-isolated", "isolated"])

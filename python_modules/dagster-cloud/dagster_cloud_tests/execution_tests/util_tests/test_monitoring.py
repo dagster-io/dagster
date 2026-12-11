@@ -2,9 +2,11 @@ import logging
 import threading
 from unittest import mock
 
+import pytest
 from dagster import DagsterRun, DagsterRunStatus
 from dagster._core.launcher import CheckRunHealthResult, WorkerStatus
 from dagster._core.storage.dagster_run import ACTIVE_RUN_STATUSES
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG, RESUMED_WORKER_ATTEMPT_NUMBER_TAG
 from dagster._serdes import deserialize_value, serialize_value
 from dagster._utils.typed_dict import init_optional_typeddict
 from dagster_cloud.execution.cloud_run_launcher.process import CloudProcessRunLauncher
@@ -122,6 +124,36 @@ def test_monitoring(
         assert statuses_dict["foo"][0].status_type == WorkerStatus.FAILED
 
 
+def test_a_status_records_the_run_as_the_agent_read_it(agent_instance):
+    """So the host can ignore a report about a worker the run has replaced since."""
+    with mock.patch.object(DagsterCloudAgentInstance, "get_runs") as mock_get_runs:
+        mock_get_runs.return_value = [
+            DagsterRun(
+                job_name="foo",
+                run_id="bar",
+                status=DagsterRunStatus.STARTED,
+                tags={
+                    NON_ISOLATED_RUN_TAG_PAIR[0]: NON_ISOLATED_RUN_TAG_PAIR[1],
+                    SERVER_HANDLE_TAG: "non-existent-server",
+                    RESUME_ATTEMPT_NUMBER_TAG: "2",
+                },
+            )
+        ]
+        statuses_dict = {}
+        run_worker_monitoring_thread_iteration(
+            agent_instance,
+            {"foo"},
+            statuses_dict,
+            threading.Lock(),
+            logging.getLogger("dagster_cloud"),
+        )
+
+    [status] = statuses_dict["foo"]
+    assert status.run_status == DagsterRunStatus.STARTED
+    assert status.resume_attempt_number == "2"
+    assert deserialize_value(serialize_value(status), CloudRunWorkerStatus) == status
+
+
 def test_monitoring_only_checks_runs_that_should_have_a_worker(agent_instance):
     """A suspended run has no worker on purpose, so the heartbeat never asks about it."""
     with mock.patch.object(DagsterCloudAgentInstance, "get_runs") as mock_get_runs:
@@ -139,6 +171,45 @@ def test_monitoring_only_checks_runs_that_should_have_a_worker(agent_instance):
         assert runs_filter.statuses == ACTIVE_RUN_STATUSES
         assert DagsterRunStatus.SUSPENDED not in runs_filter.statuses
         assert statuses_dict["foo"] == []
+
+
+@pytest.mark.parametrize(
+    ("status", "resume_attempt", "worker_attempt", "checked"),
+    [
+        (DagsterRunStatus.STARTING, "1", None, False),
+        (DagsterRunStatus.STARTING, "2", "1", False),
+        (DagsterRunStatus.STARTING, "2", "2", True),
+        # the worker reported in, so its tags are current
+        (DagsterRunStatus.STARTED, "2", "1", True),
+    ],
+    ids=["first-resume-not-started", "previous-worker", "this-attempts-worker", "started"],
+)
+def test_a_resume_is_checked_once_its_worker_has_started(
+    agent_instance, status, resume_attempt, worker_attempt, checked
+):
+    tags = {RESUME_ATTEMPT_NUMBER_TAG: resume_attempt}
+    if worker_attempt is not None:
+        tags[RESUMED_WORKER_ATTEMPT_NUMBER_TAG] = worker_attempt
+    statuses_dict = {}
+    with (
+        mock.patch.object(DagsterCloudAgentInstance, "get_runs") as mock_get_runs,
+        mock.patch.object(CloudProcessRunLauncher, "check_run_worker_health") as mock_check,
+        mock.patch.object(CloudProcessRunLauncher, "get_run_worker_debug_info", return_value=""),
+    ):
+        mock_get_runs.return_value = [
+            DagsterRun(job_name="foo", run_id="bar", status=status, tags=tags)
+        ]
+        mock_check.return_value = CheckRunHealthResult(WorkerStatus.FAILED, "exited")
+        run_worker_monitoring_thread_iteration(
+            agent_instance,
+            {"foo"},
+            statuses_dict,
+            threading.Lock(),
+            logging.getLogger("dagster_cloud"),
+        )
+
+    assert mock_check.called == checked
+    assert len(statuses_dict["foo"]) == (1 if checked else 0)
 
 
 def test_monitoring_k8s_pod_debug_info(

@@ -16,8 +16,8 @@ from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.launcher.base import LaunchRunContext, ResumeRunContext
 from dagster._core.launcher.default_run_launcher import DefaultRunLauncher
 from dagster._core.remote_origin import CodeLocationOrigin, RegisteredCodeLocationOrigin
-from dagster._core.storage.dagster_run import DagsterRun
-from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
+from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
+from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG, RESUMED_WORKER_ATTEMPT_NUMBER_TAG
 from dagster._core.utils import FuturesAwareThreadPoolExecutor
 from dagster._grpc.client import DagsterGrpcClient
 from dagster._grpc.types import CancelExecutionRequest, PollExternalRunsArgs
@@ -1240,6 +1240,25 @@ class DagsterCloudAgent:
             )
         attempt = int(attempt_tag)
 
+        # A late request for an attempt the host has moved past would start a worker that exits
+        # without executing, and its launch would overwrite the current worker's tags.
+        current = scoped_instance.get_run_by_id(run.run_id)
+        if (
+            current is None
+            or current.status != DagsterRunStatus.STARTING
+            or current.tags.get(RESUME_ATTEMPT_NUMBER_TAG) != attempt_tag
+        ):
+            message = f"Ignoring the request to resume run {run.run_id} for attempt {attempt}: " + (
+                "the run no longer exists"
+                if current is None
+                else f"the run is {current.status.value} on attempt"
+                f" {current.tags.get(RESUME_ATTEMPT_NUMBER_TAG)}"
+            )
+            self._logger.info(message)
+            if current is not None:
+                scoped_instance.report_engine_event(message, current, cls=self.__class__)
+            return
+
         scoped_instance.report_engine_event(
             f"{self._instance.agent_display_name} is resuming run {run.run_id}",
             run,
@@ -1278,6 +1297,18 @@ class DagsterCloudAgent:
                     resume_mode=ResumeMode.SUSPENSION,
                 )
             )
+            # The launcher has written the new worker's tags, so the health check can use them.
+            # The worker has started, so a failed write must not fail the resume; until the tag
+            # is written, only the start timeout watches this worker.
+            try:
+                scoped_instance.add_run_tags(
+                    run.run_id, {RESUMED_WORKER_ATTEMPT_NUMBER_TAG: attempt_tag}
+                )
+            except Exception:
+                self._logger.warning(
+                    f"Could not record that resume attempt {attempt} of run {run.run_id} started",
+                    exc_info=True,
+                )
             return
 
         # The agent's heartbeat fails a non-isolated run if the code server in this tag no longer
