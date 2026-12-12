@@ -1,7 +1,8 @@
+import asyncio
 import time
 
 import pytest
-from dagster._utils.backoff import backoff, exponential_delay_generator
+from dagster._utils.backoff import async_backoff, backoff, exponential_delay_generator
 
 
 class UnretryableException(Exception):
@@ -85,4 +86,26 @@ def test_backoff(fake_sleep_times):
         backoff(
             fn, retry_on=(RetryableException,), args=[3, 2, 1], kwargs={"foo": "bar"}, max_retries=1
         )
+    assert fn.call_count == 2
+
+
+def test_backoff_accepts_delay_iterator(fake_sleep_times):
+    fn = Failer(fails=2)
+    assert backoff(fn, retry_on=(RetryableException,), delay_generator=iter([0.2, 0.5]))
+    assert fake_sleep_times == [0.2, 0.5]
+
+
+def test_async_backoff_accepts_delay_iterator():
+    fn = Failer(fails=1)
+
+    async def run():
+        return fn()
+
+    assert asyncio.run(
+        async_backoff(
+            run,
+            retry_on=lambda exc: isinstance(exc, RetryableException),
+            delay_generator=iter([0.0]),
+        )
+    )
     assert fn.call_count == 2
