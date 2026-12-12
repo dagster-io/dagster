@@ -41,17 +41,17 @@ def backoff(
         kwargs (Optional[Dict[str, Any]]): Keyword args to pass to the callable.
         max_retries (Optional[Int]): The maximum number of times to retry a failed fn call. Set to 0 for no backoff.
             Default: 4
-        delay_generator (Generator[float, None, None]): Generates the successive delays between retry attempts.
+        delay_generator (Iterator[float]): Generates the successive delays between retry attempts.
     """
     check.callable_param(fn, "fn")
     retry_on = check.tuple_param(retry_on, "retry_on")
     args = check.opt_sequence_param(args, "args")
     kwargs = check.opt_mapping_param(kwargs, "kwargs", key_type=str)
     check.int_param(max_retries, "max_retries")
-    check.opt_generator_param(delay_generator, "delay_generator")
-
-    if not delay_generator:
+    if delay_generator is None:
         delay_generator = exponential_delay_generator()
+    else:
+        check.iterator_param(delay_generator, "delay_generator")
 
     retries = 0
 
@@ -97,10 +97,10 @@ async def async_backoff(
     args = check.opt_sequence_param(args, "args")
     kwargs = check.opt_mapping_param(kwargs, "kwargs", key_type=str)
     check.int_param(max_retries, "max_retries")
-    check.opt_generator_param(delay_generator, "delay_generator")
-
-    if not delay_generator:
+    if delay_generator is None:
         delay_generator = exponential_delay_generator()
+    else:
+        check.iterator_param(delay_generator, "delay_generator")
 
     retries = 0
     to_raise = None
