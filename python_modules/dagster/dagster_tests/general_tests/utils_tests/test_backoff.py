@@ -89,14 +89,38 @@ def test_backoff(fake_sleep_times):
     assert fn.call_count == 2
 
 
-def test_backoff_accepts_delay_iterator(fake_sleep_times):
+class FalseyDelayIterator:
+    def __init__(self, delays):
+        self._delays = iter(delays)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._delays)
+
+    def __bool__(self):
+        return False
+
+
+@pytest.mark.parametrize("make_iterator", [iter, FalseyDelayIterator])
+def test_backoff_accepts_delay_iterator(fake_sleep_times, make_iterator):
     fn = Failer(fails=2)
-    assert backoff(fn, retry_on=(RetryableException,), delay_generator=iter([0.2, 0.5]))
+    assert backoff(
+        fn, retry_on=(RetryableException,), delay_generator=make_iterator([0.2, 0.5])
+    )
     assert fake_sleep_times == [0.2, 0.5]
 
 
-def test_async_backoff_accepts_delay_iterator():
+@pytest.mark.parametrize("make_iterator", [iter, FalseyDelayIterator])
+def test_async_backoff_accepts_delay_iterator(monkeypatch, make_iterator):
     fn = Failer(fails=1)
+    sleeps = []
+
+    async def fake_sleep(delay):
+        sleeps.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
 
     async def run():
         return fn()
@@ -105,7 +129,8 @@ def test_async_backoff_accepts_delay_iterator():
         async_backoff(
             run,
             retry_on=lambda exc: isinstance(exc, RetryableException),
-            delay_generator=iter([0.0]),
+            delay_generator=make_iterator([0.3]),
         )
     )
     assert fn.call_count == 2
+    assert sleeps == [0.3]
