@@ -1,4 +1,5 @@
 import os
+from typing import Any
 
 import snowflake.connector
 from assets_smoke_test.assets import python_and_dbt_assets
@@ -9,7 +10,7 @@ from dagster_snowflake_pandas import SnowflakePandasIOManager
 
 
 def smoke_all_test():
-    snowflake_config = {
+    snowflake_config: dict[str, Any] = {
         "user": os.environ["SNOWFLAKE_USER"],
         "password": os.environ["SNOWFLAKE_PASSWORD"],
         "account": os.environ["SNOWFLAKE_ACCOUNT"],
