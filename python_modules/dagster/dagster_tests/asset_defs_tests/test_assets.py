@@ -3450,3 +3450,17 @@ def test_metadata_update():
 
     updated = my_check.with_attributes(metadata_by_key={my_check.check_key: {"foo": "baz"}})
     assert next(iter(updated.check_specs)).metadata["foo"] == "baz"
+
+
+def test_add_output_metadata_without_output_name_with_check_specs():
+    @dg.asset(check_specs=[dg.AssetCheckSpec("ok", asset="orders")])
+    def orders(context: AssetExecutionContext):
+        context.add_output_metadata({"rows": 3})
+        yield dg.Output(1)
+        yield dg.AssetCheckResult(passed=True)
+
+    result = dg.materialize([orders])
+    assert result.success
+    materializations = result.asset_materializations_for_node("orders")
+    assert len(materializations) == 1
+    assert "rows" in materializations[0].metadata
