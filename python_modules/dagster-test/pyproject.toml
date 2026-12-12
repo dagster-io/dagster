@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/libraries/dagster-test"
+Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/dagster-test"
 
 [project.optional-dependencies]
 # Eventually we should remove this as an extra and just include it in the main package

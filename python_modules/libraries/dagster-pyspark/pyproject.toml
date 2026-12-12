@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/dagster-framework/pyspark"
+Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/libraries/dagster-pyspark"
 
 [dependency-groups]
 test = [
