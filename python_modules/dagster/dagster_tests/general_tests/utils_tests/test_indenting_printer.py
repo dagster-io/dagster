@@ -162,3 +162,16 @@ def test_indenting_block_printer_block_printing():
             with printer.with_indent():
                 printer.comment(LOREM_IPSUM)
         assert printer.read() == FORMATTED_LOREM
+
+
+def test_with_indent_restores_outer_indent_after_exception():
+    printer = create_printer()
+    with printer.with_indent():
+        with pytest.raises(ValueError, match="failed"):
+            with printer.with_indent():
+                printer.line("inner")
+                raise ValueError("failed")
+        printer.line("outer")
+    printer.line("done")
+
+    assert printer.result() == "    inner\n  outer\ndone"
