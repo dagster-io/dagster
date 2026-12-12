@@ -223,6 +223,25 @@ Options:
 - `DefaultRunCoordinator`: Immediately sends runs to the run launcher
 - `QueuedRunCoordinator`: Allows setting limits on concurrent runs
 
+To retry dequeuing runs when a Dagster gRPC user code server is temporarily unavailable (for example, during a code location deployment), configure `max_user_code_failure_retries` and `user_code_failure_retry_delay` on `QueuedRunCoordinator`:
+
+```yaml
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 25
+    max_user_code_failure_retries: 3
+    user_code_failure_retry_delay: 60
+```
+
+- `max_user_code_failure_retries` (default `0`): Number of times to retry dequeuing a run when reaching the user code gRPC server fails before marking the run as failed.
+- `user_code_failure_retry_delay` (default `60`): Seconds to wait before retrying runs from that code location after a user code server connection failure.
+
+:::note
+`max_user_code_failure_retries` and `user_code_failure_retry_delay` only apply when using `DefaultRunLauncher`, which requires the gRPC user code server to be running during launch.
+:::
+
 ### `compute_logs`
 
 Controls the capture and persistence of stdout and stderr logs.
