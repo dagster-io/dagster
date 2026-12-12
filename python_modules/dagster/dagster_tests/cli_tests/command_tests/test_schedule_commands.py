@@ -13,7 +13,15 @@ from dagster._cli.schedule import (
     schedule_wipe_command,
 )
 from dagster._cli.utils import validate_dagster_home_is_set, validate_repo_has_defined_schedules
-from dagster._core.remote_representation.external import RemoteRepository
+from dagster._core.definitions.run_request import InstigatorType
+from dagster._core.definitions.schedule_definition import DefaultScheduleStatus
+from dagster._core.definitions.sensor_definition import SensorType
+from dagster._core.remote_representation.external import RemoteRepository, RemoteSchedule
+from dagster._core.scheduler.instigation import (
+    InstigatorState,
+    InstigatorStatus,
+    SensorInstigatorData,
+)
 from dagster._core.test_utils import environ
 
 from dagster_tests.cli_tests.command_tests.test_cli_commands import (
@@ -185,6 +193,40 @@ def test_schedules_restart_not_running(gen_schedule_args):
 
             result = runner.invoke(schedule_list_command, cli_args)
             assert "Schedule: foo_schedule [STOPPED]" in result.output
+
+
+@pytest.mark.parametrize("gen_schedule_args", schedule_command_contexts())
+def test_schedules_restart_running_by_default(gen_schedule_args):
+    with gen_schedule_args as (cli_args, instance):
+        runner = CliRunner()
+        with (
+            mock.patch("dagster._core.instance.DagsterInstance.get") as _instance,
+            mock.patch.object(
+                RemoteSchedule,
+                "default_status",
+                new_callable=mock.PropertyMock,
+                return_value=DefaultScheduleStatus.RUNNING,
+            ),
+        ):
+            _instance.return_value = instance
+
+            # no stored state yet
+            result = runner.invoke(schedule_restart_command, cli_args + ["foo_schedule"])
+            assert result.exit_code == 0, result.output
+
+            # state left by a stopped sensor that had the schedule's name
+            (state,) = instance.all_instigator_state()
+            instance.update_instigator_state(
+                InstigatorState(
+                    state.origin,
+                    InstigatorType.SENSOR,
+                    InstigatorStatus.STOPPED,
+                    SensorInstigatorData(sensor_type=SensorType.STANDARD),
+                )
+            )
+            result = runner.invoke(schedule_restart_command, cli_args + ["foo_schedule"])
+            assert result.exit_code == 0, result.output
+            assert "Restarted schedule foo_schedule" in result.output
 
 
 @pytest.mark.parametrize("gen_schedule_args", schedule_command_contexts())

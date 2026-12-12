@@ -382,6 +382,9 @@ def execute_restart_command(
                 remote_schedule.get_remote_origin_id(),
                 remote_schedule.selector_id,
             )
+            # Skip a row left by a sensor with the same name, as start_schedule does.
+            if schedule_state and schedule_state.instigator_type != InstigatorType.SCHEDULE:
+                schedule_state = None
             if not remote_schedule.get_current_instigator_state(schedule_state).is_running:
                 raise click.UsageError(
                     f"Cannot restart a schedule {schedule_name} because it is not currently running"
