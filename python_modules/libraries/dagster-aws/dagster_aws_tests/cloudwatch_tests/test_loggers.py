@@ -1,4 +1,5 @@
 import json
+import logging
 
 import boto3
 import pytest
@@ -6,6 +7,7 @@ from dagster import job, op
 from moto import mock_aws
 
 from dagster_aws.cloudwatch import cloudwatch_logger
+from dagster_aws.cloudwatch.loggers import CloudwatchLogsHandler
 
 
 @op
@@ -140,3 +142,28 @@ def test_cloudwatch_logging(region, cloudwatch_client, log_group, log_stream):
 
     assert error_message["levelname"] == "ERROR"
     assert error_message["dagster_meta"]["orig_message"] == "This is an error"
+
+
+def test_cloudwatch_logging_unrecognized_client_is_logged(
+    region, cloudwatch_client, log_group, log_stream, caplog
+):
+    handler = CloudwatchLogsHandler(log_group, log_stream, aws_region=region)
+    calls = []
+
+    def put_log_events(**kwargs):
+        calls.append(kwargs)
+        raise handler.client.exceptions.UnrecognizedClientException(
+            {"Error": {"Code": "UnrecognizedClientException", "Message": "bad key"}},
+            "PutLogEvents",
+        )
+
+    handler.client.put_log_events = put_log_events
+    record = logging.LogRecord("dagster", logging.INFO, __file__, 1, "hello", None, None)
+    record.dagster_meta = {"log_timestamp": "2026-12-11T10:00:00.000000"}
+
+    with caplog.at_level(logging.ERROR):
+        handler.emit(record)
+
+    # One retry, then the error is reported instead of escaping emit().
+    assert len(calls) == 2
+    assert "Cloudwatch logger: Unrecognized client" in caplog.text
