@@ -5,7 +5,7 @@ from datetime import datetime
 from queue import Queue
 
 import pytest
-from dagster._core.pipes.merge_streams import LogItem, merge_streams
+from dagster._core.pipes.merge_streams import LogItem, _deduplicate, merge_streams
 
 
 # Example stream processor that follows Kubernetes log format
@@ -443,3 +443,53 @@ def test_deduplicating_logs_after_unrecognized_line_in_reread():
     )
 
     assert sorted(got) == ["First", "Fourth", "Second", "Third", "Unrecognized"]
+
+
+def test_deduplicating_logs_same_timestamp_different_message_in_reread():
+    # A distinct message that shares a timestamp with one seen before the
+    # re-read must not be dropped as a duplicate, while a true duplicate
+    # (same timestamp and same log) still is.
+    got = _test_merge_logs(
+        (
+            0,
+            textwrap.dedent(
+                """\
+                2024-03-22T02:17:29.1855Z First
+                2024-03-22T02:17:29.2855Z Second"""
+            ).encode("utf-8"),
+        ),
+        (0, None),
+        (
+            0,
+            textwrap.dedent(
+                """\
+                2024-03-22T02:17:29.1855Z Different
+                2024-03-22T02:17:29.2855Z Second
+                2024-03-22T02:17:29.3855Z Third"""
+            ).encode("utf-8"),
+        ),
+    )
+
+    assert sorted(got) == ["Different", "First", "Second", "Third"]
+
+
+def test_deduplicate_with_large_seen_buffer():
+    # The seen-before-stream snapshot is a set, so checking a line against
+    # a large buffer is a lookup rather than a scan of every buffered
+    # message. The buffer-full "older than the oldest" cutoff still
+    # applies on top of the exact-duplicate check.
+    seen_before_stream = {(f"ts-{i:05d}", f"message-{i}") for i in range(10000)}
+    should_drop = _deduplicate(seen_before_stream, oldest_seen_timestamp="ts-00000")
+
+    # True duplicate of a buffered message.
+    assert should_drop(LogItem(timestamp="ts-09999", log="message-9999"))
+    # Same timestamp as a buffered message, but a different log.
+    assert not should_drop(LogItem(timestamp="ts-09999", log="different"))
+    # At the oldest buffered timestamp while the buffer is full.
+    assert should_drop(LogItem(timestamp="ts-00000", log="anything"))
+    # New message after everything buffered.
+    assert not should_drop(LogItem(timestamp="ts-10000", log="new"))
+
+    # Without a full buffer there is no oldest-timestamp cutoff.
+    should_drop = _deduplicate(seen_before_stream, oldest_seen_timestamp=None)
+    assert not should_drop(LogItem(timestamp="ts-00000", log="different"))

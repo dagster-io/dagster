@@ -21,17 +21,20 @@ class LogItem:
     log: Any = field(compare=False)
 
 
-def _deduplicate(recent_messages: "deque[LogItem]") -> Callable[[LogItem], bool]:
+def _deduplicate(
+    seen_before_stream: set[tuple[str, Any]],
+    oldest_seen_timestamp: str | None,
+) -> Callable[[LogItem], bool]:
     def _should_drop(x: LogItem) -> bool:
-        if (
-            len(recent_messages) == recent_messages.maxlen
-            and x.timestamp <= recent_messages[0].timestamp
-        ):
+        if oldest_seen_timestamp is not None and x.timestamp <= oldest_seen_timestamp:
             # We have maxed out the buffer, so drop the messages if we oldest message that we've seen is newer
             # than the message that we are getting from the stream.
             return True
 
-        return x in recent_messages
+        # Compare the log as well as the timestamp: LogItem equality only
+        # uses the timestamp, which would drop a distinct message that
+        # happens to share a timestamp with one seen before this stream.
+        return (x.timestamp, x.log) in seen_before_stream
 
     return _should_drop
 
@@ -71,10 +74,20 @@ def _enqueue(
             # than only the leading ones: a single unrecognized line must
             # not let the rest of a re-read through a second time. Items
             # first seen in this stream are not dropped, so distinct
-            # messages sharing a timestamp still pass.
-            seen_before_stream = deque(recent_messages, maxlen=recent_messages.maxlen)
+            # messages sharing a timestamp still pass. The snapshot does
+            # not change while this stream is processed, so keep it as a
+            # set of (timestamp, log) pairs for O(1) lookups instead of
+            # scanning the whole buffer for every line.
+            seen_before_stream = {(item.timestamp, item.log) for item in recent_messages}
+            oldest_seen_timestamp = (
+                recent_messages[0].timestamp
+                if recent_messages
+                and recent_messages.maxlen is not None
+                and len(recent_messages) == recent_messages.maxlen
+                else None
+            )
             for log_item in itertools.filterfalse(
-                _deduplicate(seen_before_stream),
+                _deduplicate(seen_before_stream, oldest_seen_timestamp),
                 stream_processor(stream),
             ):
                 recent_messages.append(log_item)
