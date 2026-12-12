@@ -69,6 +69,27 @@ def test_dbt_time_partition_freshness_checks(
     )
 
 
+def test_freshness_checks_with_get_asset_spec_key_override(
+    test_last_update_freshness_manifest: dict[str, Any],
+) -> None:
+    class PrefixedTranslator(DagsterDbtTranslator):
+        def get_asset_spec(self, manifest, unique_id, project):
+            base_spec = super().get_asset_spec(manifest, unique_id, project)
+            return base_spec.replace_attributes(key=base_spec.key.with_prefix("custom"))
+
+    @dbt_assets(
+        manifest=test_last_update_freshness_manifest,
+        dagster_dbt_translator=PrefixedTranslator(),
+    )
+    def my_dbt_assets(): ...
+
+    freshness_checks = build_freshness_checks_from_dbt_assets(dbt_assets=[my_dbt_assets])
+    assert len(freshness_checks) == 1
+    assert list(freshness_checks[0].check_keys) == [
+        AssetCheckKey(AssetKey(["custom", "customers"]), "freshness_check")
+    ]
+
+
 def test_dbt_duplicate_assets_defs(test_last_update_freshness_manifest: dict[str, Any]) -> None:
     @dbt_assets(manifest=test_last_update_freshness_manifest)
     def my_dbt_assets(): ...

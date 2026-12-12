@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 from dagster._symbol_annotations.lifecycle import superseded
 
 from dagster_dbt.asset_utils import (
-    get_asset_keys_to_resource_props,
+    DAGSTER_DBT_UNIQUE_ID_METADATA_KEY,
     get_manifest_and_translator_from_dbt_assets,
 )
 
@@ -94,17 +94,22 @@ def build_freshness_checks_from_dbt_assets(
     dbt_assets = check.sequence_param(dbt_assets, "dbt_assets", AssetsDefinition)
     ensure_no_duplicate_assets(dbt_assets)
     asset_key_to_assets_def: dict[AssetKey, AssetsDefinition] = {}
-    asset_key_to_resource_props: Mapping[AssetKey, Mapping[str, Any]] = {}
+    asset_key_to_resource_props: dict[AssetKey, Mapping[str, Any]] = {}
     for assets_def in dbt_assets:
-        manifest, translator, _ = get_manifest_and_translator_from_dbt_assets([assets_def])
-        asset_key_to_resource_props_for_def = get_asset_keys_to_resource_props(manifest, translator)
+        manifest, _, _ = get_manifest_and_translator_from_dbt_assets([assets_def])
         for asset_key in asset_to_keys_iterable(assets_def):
-            if asset_key not in asset_key_to_resource_props_for_def:
+            # Look up the node by its stored unique_id so keys changed by `get_asset_spec`
+            # overrides or post-processing still resolve.
+            unique_id = assets_def.get_asset_spec(asset_key).metadata.get(
+                DAGSTER_DBT_UNIQUE_ID_METADATA_KEY
+            )
+            resource_props = manifest["nodes"].get(unique_id) if unique_id else None
+            if resource_props is None:
                 raise DagsterInvariantViolationError(
                     f"Could not find dbt resource properties for asset key {asset_key.to_user_string()}."
                 )
             asset_key_to_assets_def[asset_key] = assets_def
-            asset_key_to_resource_props[asset_key] = asset_key_to_resource_props_for_def[asset_key]
+            asset_key_to_resource_props[asset_key] = resource_props
     for asset_key in assets_to_keys(dbt_assets):
         dbt_resource_props = asset_key_to_resource_props[asset_key]
         assets_def = asset_key_to_assets_def[asset_key]

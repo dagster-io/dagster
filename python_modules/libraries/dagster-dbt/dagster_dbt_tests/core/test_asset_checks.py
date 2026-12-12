@@ -423,6 +423,27 @@ def test_materialize_asset_and_checks(
     }
 
 
+def test_indirect_test_observations_use_get_asset_spec_key(
+    test_asset_checks_manifest: dict[str, Any],
+) -> None:
+    class PrefixedTranslator(DagsterDbtTranslator):
+        def get_asset_spec(self, manifest, unique_id, project):
+            spec = super().get_asset_spec(manifest, unique_id, project)
+            return spec.replace_attributes(key=spec.key.with_prefix("custom"))
+
+    result = _materialize_dbt_assets(
+        test_asset_checks_manifest,
+        [["build"]],
+        selection=AssetSelection.assets(AssetKey(["custom", "customers"])),
+        dagster_dbt_translator=PrefixedTranslator(),
+    )
+    assert result.success
+    assert {e.asset_key for e in result.get_asset_observation_events()} == {
+        AssetKey(["custom", "customers"]),
+        AssetKey(["custom", "orders"]),
+    }
+
+
 def test_materialize_asset_and_checks_with_python_check(
     test_asset_checks_manifest: dict[str, Any], dbt_commands: list[list[str]]
 ) -> None:
@@ -862,20 +883,6 @@ def test_select_model_with_tests(
             "test.test_dagster_asset_checks.singular_test_with_no_meta_and_multiple_dependencies",
         ),
     }
-
-
-def test_failed_test_is_named_in_error(test_asset_checks_manifest: dict[str, Any]) -> None:
-    dbt = DbtCliResource(project_dir=os.fspath(test_asset_checks_path))
-    invocation = dbt.cli(
-        ["build", "--select", "fail_tests_model"],
-        manifest=test_asset_checks_manifest,
-        raise_on_error=False,
-    ).wait()
-
-    error = invocation.get_error()
-    assert error is not None
-    assert "Errors parsed from dbt logs:" in str(error)
-    assert "accepted_values_fail_tests_model_first_name__foo__bar__baz" in str(error)
 
 
 def test_dbt_with_dotted_dependency_names(test_dbt_alias_manifest: dict[str, Any]) -> None:

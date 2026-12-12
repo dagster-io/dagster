@@ -14,6 +14,7 @@ import yaml
 from dagster import (
     AssetCheckKey,
     AssetCheckSpec,
+    AssetDep,
     AssetExecutionContext,
     AssetKey,
     AssetsDefinition,
@@ -1085,6 +1086,7 @@ def build_dbt_specs(
             unique_id,
             project,
         )
+        spec = _rekey_self_dep(translator, resource_props, spec)
         key_by_unique_id[unique_id] = spec.key
 
         # add the io manager key and set the dagster type to Nothing
@@ -1205,6 +1207,34 @@ def _validate_check_identifiers(
         raise DagsterInvalidDefinitionError(
             "\n\n".join([DUPLICATE_ASSET_CHECK_IDENTIFIER_ERROR_MESSAGE, *error_messages])
         )
+
+
+def _rekey_self_dep(
+    translator: "DagsterDbtTranslator", resource_props: Mapping[str, Any], spec: AssetSpec
+) -> AssetSpec:
+    """Point a self-dep at the spec's final key.
+
+    The translator builds the self-dep from `get_asset_key` before any `get_asset_spec`
+    override or component `translation` changes the key.
+    """
+    # Mirrors the translator's condition for adding a self-dep. AssetSpec rejects a second dep on
+    # that key unless it's identical, in which case the two were already merged.
+    if not (
+        has_self_dependency(resource_props)
+        and translator.get_partition_mapping(resource_props, resource_props)
+    ):
+        return spec
+    base_key = translator.get_asset_key(resource_props)
+    if base_key == spec.key:
+        return spec
+    return spec.replace_attributes(
+        deps=[
+            AssetDep(asset=spec.key, partition_mapping=dep.partition_mapping, metadata=dep.metadata)
+            if dep.asset_key == base_key
+            else dep
+            for dep in spec.deps
+        ]
+    )
 
 
 def has_self_dependency(dbt_resource_props: Mapping[str, Any]) -> bool:

@@ -515,6 +515,7 @@ class DbtCliEventMessage(ABC):
         dagster_dbt_translator: DagsterDbtTranslator,
         validated_manifest: Mapping[str, Any],
         metadata: Mapping[str, Any],
+        project: DbtProject | None,
     ) -> Iterator[AssetObservation]:
         resource_props = self._get_resource_props(self._unique_id, validated_manifest)
         message = None
@@ -551,10 +552,9 @@ class DbtCliEventMessage(ABC):
         for upstream_unique_id in resource_props["depends_on"]["nodes"]:
             if is_function_unique_id(upstream_unique_id):
                 continue
-            upstream_resource_props: dict[str, Any] = validated_manifest["nodes"].get(
-                upstream_unique_id
-            ) or validated_manifest["sources"].get(upstream_unique_id)
-            upstream_asset_key = dagster_dbt_translator.get_asset_key(upstream_resource_props)
+            upstream_asset_key = dagster_dbt_translator.get_asset_spec(
+                validated_manifest, upstream_unique_id, project
+            ).key
 
             yield AssetObservation(
                 asset_key=upstream_asset_key, metadata=metadata, description=message
@@ -591,6 +591,7 @@ class DbtCliEventMessage(ABC):
             dagster_dbt_translator=translator,
             validated_manifest=manifest,
             metadata=metadata,
+            project=project,
         )
 
     @public
