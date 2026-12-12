@@ -176,7 +176,7 @@ class AssetKey(IHaveNew):
             return AssetKey.from_coercible(arg)
 
     def has_prefix(self, prefix: Sequence[str]) -> bool:
-        return len(self.path) >= len(prefix) and self.path[: len(prefix)] == prefix
+        return len(self.path) >= len(prefix) and self.path[: len(prefix)] == list(prefix)
 
     def with_prefix(self, prefix: "CoercibleToAssetKeyPrefix") -> "AssetKey":
         prefix = key_prefix_from_coercible(prefix)
