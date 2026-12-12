@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import unittest.mock
+from typing import NamedTuple
 
 import dagster as dg
 import pytest
@@ -511,3 +512,88 @@ def test_instigator_cursor_unknown_version_raises():
 
     with pytest.raises(DagsterInvariantViolationError, match="Invalid serialized cursor version"):
         asset_daemon_cursor_from_instigator_serialized_cursor(future_cursor, None)
+
+
+def test_skip_when_empty_fields_round_trip():
+    """Field presence varies per instance for skip_when_empty_fields classes, so
+    a columnar table must not drop values that only some instances carry."""
+
+    @whitelist_for_serdes(skip_when_empty_fields={"tags"})
+    class SkippableEmptyItem(NamedTuple):
+        name: str
+        tags: list = []
+
+    empty = SkippableEmptyItem(name="a", tags=[])
+    populated = SkippableEmptyItem(name="b", tags=["x"])
+
+    # Field omitted from the first object, present in the second
+    assert deserialize_deduped(serialize_deduped([empty, populated])) == [
+        empty,
+        populated,
+    ]
+    # Field present in the first object, omitted from the second
+    assert deserialize_deduped(serialize_deduped([populated, empty])) == [
+        populated,
+        empty,
+    ]
+
+
+def test_skip_when_none_fields_round_trip():
+    """Same as above for skip_when_none_fields: a None field must round-trip as
+    the constructor default, not as an explicit None."""
+
+    @whitelist_for_serdes(skip_when_none_fields={"note"})
+    class SkippableNoneItem(NamedTuple):
+        name: str
+        note: str | None = None
+
+    without_note = SkippableNoneItem(name="a", note=None)
+    with_note = SkippableNoneItem(name="b", note="hi")
+
+    assert deserialize_deduped(serialize_deduped([without_note, with_note])) == [
+        without_note,
+        with_note,
+    ]
+    assert deserialize_deduped(serialize_deduped([with_note, without_note])) == [
+        with_note,
+        without_note,
+    ]
+
+
+def test_sentinel_dict_value_round_trip():
+    """A genuine dict field value equal to the missing marker must round-trip
+    as data, not be dropped as an absent field (Greptile P1 on #34566)."""
+
+    @whitelist_for_serdes
+    class HasDict(NamedTuple):
+        name: str
+        data: dict = {}
+
+    sentinel = HasDict(name="a", data={"__columnar_missing__": True})
+    assert deserialize_deduped(serialize_deduped(sentinel)) == sentinel
+
+    # A value equal to the escape wrapper itself must also survive.
+    escaped = HasDict(name="b", data={"__columnar_escaped__": {"x": 1}})
+    assert deserialize_deduped(serialize_deduped(escaped)) == escaped
+
+
+def test_dedup_after_table_gains_field():
+    """A repeat of an earlier object must dedup even when a later object
+    extended the table with a new field (Greptile P2 on #34566)."""
+
+    @whitelist_for_serdes(skip_when_empty_fields={"tags"})
+    class DedupItem(NamedTuple):
+        name: str
+        tags: list = []
+
+    empty = DedupItem(name="a", tags=[])
+    populated = DedupItem(name="b", tags=["x"])
+
+    packed = serialize_deduped([empty, populated, empty])
+    parsed = json.loads(packed)
+    table = next(t for t in parsed["tables"] if t["c"] == "DedupItem")
+    assert len(table[_TABLE_ROWS_KEY]) == 2
+
+    result = deserialize_deduped(packed)
+    assert result == [empty, populated, empty]
+    assert result[0] is result[2]
