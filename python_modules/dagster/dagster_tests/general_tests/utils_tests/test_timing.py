@@ -37,3 +37,15 @@ def test_wrong_usage():
     with pytest.raises(Exception):
         timer_result = TimerResult()
         assert timer_result.seconds
+
+
+def test_time_execution_scope_on_error(monkeypatch):
+    times = iter([1.0, 1.25])
+    monkeypatch.setattr("dagster._utils.timing.seven.time_fn", lambda: next(times))
+
+    with pytest.raises(ValueError, match="operation failed"):
+        with time_execution_scope() as timer_result:
+            raise ValueError("operation failed")
+
+    assert timer_result.seconds == 0.25
+    assert timer_result.millis == 250
