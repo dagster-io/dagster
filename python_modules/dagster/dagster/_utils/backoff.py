@@ -42,6 +42,7 @@ def backoff(
         max_retries (Optional[Int]): The maximum number of times to retry a failed fn call. Set to 0 for no backoff.
             Default: 4
         delay_generator (Iterator[float]): Generates the successive delays between retry attempts.
+            If exhausted, retries stop and the last exception from fn is re-raised.
     """
     check.callable_param(fn, "fn")
     retry_on = check.tuple_param(retry_on, "retry_on")
@@ -63,7 +64,11 @@ def backoff(
         to_raise = exc
 
     while retries < max_retries:
-        time.sleep(next(delay_generator))
+        try:
+            delay = next(delay_generator)
+        except StopIteration:
+            break
+        time.sleep(delay)
         try:
             return fn(*args, **kwargs)
         except retry_on as exc:
@@ -91,6 +96,7 @@ async def async_backoff(
         kwargs: Keyword args to pass to the callable.
         max_retries: The maximum number of times to retry a failed fn call. Set to 0 for no backoff.
         delay_generator: Generates the successive delays between retry attempts.
+            If exhausted, retries stop and the last exception from fn is re-raised.
     """
     check.callable_param(fn, "fn")
     check.callable_param(retry_on, "retry_on")
@@ -113,7 +119,11 @@ async def async_backoff(
         to_raise = exc
 
     while retries < max_retries:
-        await asyncio.sleep(next(delay_generator))
+        try:
+            delay = next(delay_generator)
+        except StopIteration:
+            break
+        await asyncio.sleep(delay)
         try:
             return await fn(*args, **kwargs)
         except BaseException as exc:
