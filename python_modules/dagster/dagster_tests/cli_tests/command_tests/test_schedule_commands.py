@@ -2,6 +2,7 @@ import re
 from unittest import mock
 
 import click
+import dagster as dg
 import pytest
 from click.testing import CliRunner
 from dagster._cli.schedule import (
@@ -171,11 +172,51 @@ def test_schedules_restart_not_running(gen_schedule_args):
             assert "because it is not currently running" in result.output
 
             # started and then stopped
-            runner.invoke(schedule_start_command, cli_args + ["foo_schedule"])
-            runner.invoke(schedule_stop_command, cli_args + ["foo_schedule"])
+            result = runner.invoke(schedule_start_command, cli_args + ["foo_schedule"])
+            assert result.exit_code == 0
+            result = runner.invoke(schedule_stop_command, cli_args + ["foo_schedule"])
+            assert result.exit_code == 0
             result = runner.invoke(schedule_restart_command, cli_args + ["foo_schedule"])
             assert result.exit_code != 0
             assert "because it is not currently running" in result.output
+
+
+@dg.job
+def default_running_job():
+    pass
+
+
+@dg.repository
+def default_running_repo():
+    return [
+        dg.ScheduleDefinition(
+            name="default_running_schedule",
+            cron_schedule="* * * * *",
+            job=default_running_job,
+            default_status=dg.DefaultScheduleStatus.RUNNING,
+        )
+    ]
+
+
+def test_schedules_restart_default_running():
+    cli_args = ["-f", __file__, "-a", "default_running_repo", "default_running_schedule"]
+    runner = CliRunner()
+    with (
+        scheduler_instance() as instance,
+        mock.patch("dagster._core.instance.DagsterInstance.get") as _instance,
+    ):
+        _instance.return_value = instance
+
+        # running through default_status, so there is no stored state
+        result = runner.invoke(schedule_restart_command, cli_args)
+        assert result.exit_code == 0
+        assert "Restarted schedule default_running_schedule" in result.output
+
+        result = runner.invoke(schedule_stop_command, cli_args)
+        assert result.exit_code == 0
+        result = runner.invoke(schedule_restart_command, cli_args)
+        assert result.exit_code != 0
+        assert "because it is not currently running" in result.output
 
 
 @pytest.mark.parametrize("gen_schedule_args", schedule_command_contexts())
