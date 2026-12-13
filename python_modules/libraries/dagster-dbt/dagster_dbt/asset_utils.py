@@ -1528,6 +1528,19 @@ def get_dbt_test_names_for_check_keys(
     check_keys: Iterable[AssetCheckKey],
 ) -> Sequence[str]:
     check_keys = list(check_keys)
+
+    # Explicitly select a dbt test by its test name, intersected with the
+    # test resource type so a checks-only selection can never reach a model
+    # (or any other resource) that happens to share the test's name.
+    # https://docs.getdbt.com/reference/node-selection/test-selection-examples#more-complex-selection.
+    # https://docs.getdbt.com/reference/node-selection/set-operators#intersections
+    # A custom check spec may replace the metadata, dropping the dbt unique
+    # id; name selection does not need it, so it must not be looked up here.
+    if translator.settings.enable_dbt_selection_by_name:
+        return [
+            f"resource_type:test,{asset_check_key.name}" for asset_check_key in check_keys
+        ]
+
     dbt_resource_props = [
         get_node(
             manifest,
@@ -1537,30 +1550,14 @@ def get_dbt_test_names_for_check_keys(
         )
         for key in check_keys
     ]
-    # Intersect with the node's resource type so a checks-only selection can
-    # never reach a model (or any other resource) that happens to share the
-    # test's name or sit under a folder carrying it.
-    # https://docs.getdbt.com/reference/node-selection/set-operators#intersections
-    resource_type_selectors = [
-        f"resource_type:{props['resource_type']}" for props in dbt_resource_props
-    ]
-
-    # Explicitly select a dbt test by its test name.
-    # https://docs.getdbt.com/reference/node-selection/test-selection-examples#more-complex-selection.
-    if translator.settings.enable_dbt_selection_by_name:
-        return [
-            f"{resource_type_selector},{asset_check_key.name}"
-            for resource_type_selector, asset_check_key in zip(
-                resource_type_selectors, check_keys
-            )
-        ]
 
     # Explicitly select a dbt test by its fully qualified name (FQN), matched
-    # exactly so the selection cannot reach nodes below it in the tree.
+    # exactly so the selection cannot reach nodes below it in the tree, and
+    # intersected with the node's resource type for the same reason as above.
     # https://docs.getdbt.com/reference/node-selection/methods#the-file-or-fqn-method
     return [
-        f"{resource_type_selector},{_exact_fqn_selector(props['fqn'])}"
-        for resource_type_selector, props in zip(resource_type_selectors, dbt_resource_props)
+        f"resource_type:{props['resource_type']},{_exact_fqn_selector(props['fqn'])}"
+        for props in dbt_resource_props
     ]
 
 
