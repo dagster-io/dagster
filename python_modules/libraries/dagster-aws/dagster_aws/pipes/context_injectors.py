@@ -41,8 +41,10 @@ class PipesS3ContextInjector(PipesContextInjector):
         self.client.put_object(
             Body=json.dumps(context).encode("utf-8"), Bucket=self.bucket, Key=key
         )
-        yield {"bucket": self.bucket, "key": key}
-        self.client.delete_object(Bucket=self.bucket, Key=key)
+        try:
+            yield {"bucket": self.bucket, "key": key}
+        finally:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def no_messages_debug_text(self) -> str:
         return (
