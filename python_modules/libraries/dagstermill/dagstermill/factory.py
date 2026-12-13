@@ -40,6 +40,7 @@ from papermill.iorw import load_notebook_node, write_ipynb
 from dagstermill.compat import ExecutionError
 from dagstermill.engine import DagstermillEngine
 from dagstermill.errors import DagstermillError
+from dagstermill.scraps import read_scraps
 from dagstermill.translator import DagsterTranslator
 
 
@@ -267,14 +268,10 @@ def execute_notebook(
 def _handle_events_from_notebook(
     step_context: StepExecutionContext, executed_notebook_path: str
 ) -> Iterable:
-    # deferred import for perf
-    import scrapbook
-
-    output_nb = scrapbook.read_notebook(executed_notebook_path)
+    scraps = read_scraps(executed_notebook_path)
 
     for output_name in step_context.op_def.output_dict.keys():
-        data_dict = output_nb.scraps.data_dict
-        if output_name in data_dict:
+        if output_name in scraps:
             # read outputs that were passed out of process via io manager from `yield_result`
             step_output_handle = StepOutputHandle(
                 step_key=step_context.step.key,
@@ -290,9 +287,9 @@ def _handle_events_from_notebook(
 
             yield Output(value, output_name)
 
-    for key, value in output_nb.scraps.items():
+    for key, value in scraps.items():
         if key.startswith("event-"):
-            with open(value.data, "rb") as fd:
+            with open(value, "rb") as fd:
                 event = pickle.loads(fd.read())
                 if isinstance(event, (Failure, RetryRequested)):
                     raise event

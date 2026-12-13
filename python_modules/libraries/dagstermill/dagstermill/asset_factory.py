@@ -26,6 +26,7 @@ from dagster._core.storage.tags import COMPUTE_KIND_TAG
 from dagster._utils.tags import normalize_tags
 
 from dagstermill.factory import _clean_path_for_windows, execute_notebook
+from dagstermill.scraps import read_scraps
 
 
 def _make_dagstermill_asset_compute_fn(
@@ -53,14 +54,9 @@ def _make_dagstermill_asset_compute_fn(
             with open(executed_notebook_path, "rb") as fd:
                 yield Output(fd.read())
 
-            # deferred import for perf
-            import scrapbook
-
-            output_nb = scrapbook.read_notebook(executed_notebook_path)
-
-            for key, value in output_nb.scraps.items():
+            for key, value in read_scraps(executed_notebook_path).items():
                 if key.startswith("event-"):
-                    with open(value.data, "rb") as fd:
+                    with open(value, "rb") as fd:
                         event = pickle.loads(fd.read())
                         if isinstance(event, (Failure, RetryRequested)):
                             raise event

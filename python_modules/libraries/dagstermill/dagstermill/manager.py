@@ -45,6 +45,7 @@ from dagster._utils import EventGenerationManager
 
 from dagstermill.context import DagstermillExecutionContext, DagstermillRuntimeExecutionContext
 from dagstermill.errors import DagstermillError
+from dagstermill.scraps import glue
 from dagstermill.serialize import PICKLE_PROTOCOL
 
 if TYPE_CHECKING:
@@ -305,9 +306,6 @@ class Manager:
         if not self.in_job:
             return value
 
-        # deferred import for perf
-        import scrapbook
-
         if not self.op_def.has_output(output_name):  # ty: ignore[unresolved-attribute]
             raise DagstermillError(
                 f"Op {self.op_def.name} does not have output named {output_name}.Expected one of"  # ty: ignore[unresolved-attribute]
@@ -334,7 +332,7 @@ class Manager:
         io_manager.handle_output(output_context, value)
 
         # record that the output has been yielded
-        scrapbook.glue(output_name, "")
+        glue(output_name, "")
 
     def yield_event(self, dagster_event):
         """Yield a dagster event directly from notebook code.
@@ -362,16 +360,13 @@ class Manager:
         if not self.in_job:
             return dagster_event
 
-        # deferred import for perf
-        import scrapbook
-
         event_id = f"event-{uuid.uuid4()}"
         assert self.marshal_dir is not None
         out_file_path = os.path.join(self.marshal_dir, event_id)
         with open(out_file_path, "wb") as fd:
             fd.write(pickle.dumps(dagster_event, PICKLE_PROTOCOL))
 
-        scrapbook.glue(event_id, out_file_path)
+        glue(event_id, out_file_path)
 
     def teardown_resources(self):
         if self.resource_manager is not None:
