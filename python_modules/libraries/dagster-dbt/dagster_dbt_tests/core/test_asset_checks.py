@@ -515,18 +515,21 @@ def test_materialize_checks_no_asset(
     dbt_commands: list[list[str]],
     dagster_dbt_translator: DagsterDbtTranslator,
 ) -> None:
+    # Tests are selected by exact FQN intersected with their resource type, so
+    # a checks-only run cannot reach a model under a folder carrying a test's
+    # name (a bare FQN also matches everything below it in dbt).
     expected_dbt_selection = {
-        "test_dagster_asset_checks.not_null_customers_customer_id",
-        "test_dagster_asset_checks.singular_test_with_meta_and_multiple_dependencies",
-        "test_dagster_asset_checks.singular_test_with_single_dependency",
-        "test_dagster_asset_checks.unique_customers_customer_id",
+        "resource_type:test,fqn:test_dagster_asset_checks.not_null_customers_customer_i[d]",
+        "resource_type:test,fqn:test_dagster_asset_checks.singular_test_with_meta_and_multiple_dependencie[s]",
+        "resource_type:test,fqn:test_dagster_asset_checks.singular_test_with_single_dependenc[y]",
+        "resource_type:test,fqn:test_dagster_asset_checks.unique_customers_customer_i[d]",
     }
     if dagster_dbt_translator.settings.enable_dbt_selection_by_name:
         expected_dbt_selection = {
-            "not_null_customers_customer_id",
-            "singular_test_with_meta_and_multiple_dependencies",
-            "singular_test_with_single_dependency",
-            "unique_customers_customer_id",
+            "resource_type:test,not_null_customers_customer_id",
+            "resource_type:test,singular_test_with_meta_and_multiple_dependencies",
+            "resource_type:test,singular_test_with_single_dependency",
+            "resource_type:test,unique_customers_customer_id",
         }
 
     result = _materialize_dbt_assets(
@@ -561,7 +564,7 @@ def test_extra_checks(
         ),
         expected_dbt_selection={
             "test_dagster_asset_checks.customers",
-            "test_dagster_asset_checks.staging.unique_stg_orders_order_id",
+            "resource_type:test,fqn:test_dagster_asset_checks.staging.unique_stg_orders_order_i[d]",
         },
     )
     assert result.success
