@@ -965,14 +965,36 @@ class RunStatusSensorDefinition(SensorDefinition, IHasInternalInit):
                             ):
                                 yield sensor_return
                             else:
-                                sensor_return_items = list(sensor_return)
-                                if (
-                                    has_yielded_run_reaction
-                                    and len(sensor_return_items) == 1
-                                    and isinstance(sensor_return_items[0], SkipReason)
+                                iterator = iter(sensor_return)
+                                try:
+                                    first_item = next(iterator)
+                                except StopIteration:
+                                    return
+
+                                if isinstance(first_item, SensorResult) and first_item.cursor:
+                                    raise DagsterInvariantViolationError(
+                                        f"Error in run status sensor {name}: Sensor returned a"
+                                        " SensorResult with a cursor value. The cursor is managed"
+                                        " by the sensor and should not be modified by a user."
+                                    )
+
+                                if has_yielded_run_reaction and (
+                                    isinstance(first_item, SkipReason)
+                                    or (
+                                        isinstance(first_item, SensorResult)
+                                        and _is_skip_only_sensor_result(first_item)
+                                    )
                                 ):
-                                    continue
-                                yield from sensor_return_items
+                                    try:
+                                        second_item = next(iterator)
+                                    except StopIteration:
+                                        continue
+                                    yield first_item
+                                    yield second_item
+                                    yield from iterator
+                                else:
+                                    yield first_item
+                                    yield from iterator
                             return
                 except RunStatusSensorExecutionError as run_status_sensor_execution_error:
                     # When the user code errors, we report error to the sensor tick not the original run.
