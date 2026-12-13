@@ -8,6 +8,7 @@ from dagster_pipes import (
     PIPES_PROTOCOL_VERSION,
     PIPES_PROTOCOL_VERSION_FIELD,
     DagsterPipesError,
+    DagsterPipesWarning,
     PipesContext,
     PipesContextData,
     PipesContextLoader,
@@ -16,6 +17,7 @@ from dagster_pipes import (
     PipesParams,
     PipesPartitionKeyRange,
     PipesTimeWindow,
+    open_dagster_pipes,
     to_asset_key_path,
 )
 
@@ -265,3 +267,175 @@ def test_multiple_close():
     # `close` is idempotent, multiple calls should not raise an error
     context.close()
     context.close()
+
+
+def test_open_dagster_pipes_reopens_after_close():
+    def _make_params_loader(is_pipes: bool = True) -> MagicMock:
+        loader = MagicMock()
+        loader.is_dagster_pipes_process.return_value = is_pipes
+        return loader
+
+    try:
+        ctx_data_1 = cast("PipesContextData", {**TEST_PIPES_CONTEXT_DEFAULTS, "run_id": "run-1"})
+        writer_1 = MagicMock()
+        with open_dagster_pipes(
+            params_loader=_make_params_loader(),
+            context_loader=_DirectContextLoader(ctx_data_1),
+            message_writer=writer_1,
+        ) as ctx_1:
+            assert PipesContext.is_initialized()
+            assert PipesContext.get() is ctx_1
+            assert open_dagster_pipes() is ctx_1
+            assert ctx_1.run_id == "run-1"
+            ctx_1.log.info("first invocation")
+
+        assert ctx_1.is_closed
+        assert not PipesContext.is_initialized()
+
+        ctx_data_2 = cast("PipesContextData", {**TEST_PIPES_CONTEXT_DEFAULTS, "run_id": "run-2"})
+        writer_2 = MagicMock()
+        with open_dagster_pipes(
+            params_loader=_make_params_loader(),
+            context_loader=_DirectContextLoader(ctx_data_2),
+            message_writer=writer_2,
+        ) as ctx_2:
+            assert ctx_2 is not ctx_1
+            assert not ctx_2.is_closed
+            assert PipesContext.get() is ctx_2
+            assert ctx_2.run_id == "run-2"
+            ctx_2.log.info("second invocation")
+
+        assert ctx_2.is_closed
+        assert not PipesContext.is_initialized()
+        writer_2.open.return_value.__enter__.return_value.write_message.assert_any_call(
+            _make_pipes_message(
+                method="log", params={"level": "INFO", "message": "second invocation"}
+            )
+        )
+    finally:
+        PipesContext._instance = None  # noqa: SLF001
+
+
+def test_open_dagster_pipes_reopens_after_close_error():
+    pipes_loader = MagicMock()
+    pipes_loader.is_dagster_pipes_process.return_value = True
+
+    writer_1 = MagicMock()
+    channel_1 = writer_1.open.return_value.__enter__.return_value
+
+    def _fail_on_closed(msg: PipesMessage) -> None:
+        if msg["method"] == "closed":
+            raise OSError("failed to flush closed message")
+
+    channel_1.write_message.side_effect = _fail_on_closed
+
+    try:
+        ctx_data_1 = cast("PipesContextData", {**TEST_PIPES_CONTEXT_DEFAULTS, "run_id": "run-1"})
+        with pytest.raises(OSError, match="failed to flush closed message"):
+            with open_dagster_pipes(
+                params_loader=pipes_loader,
+                context_loader=_DirectContextLoader(ctx_data_1),
+                message_writer=writer_1,
+            ) as ctx_1:
+                assert PipesContext.get() is ctx_1
+
+        assert ctx_1.is_closed
+        assert not PipesContext.is_initialized()
+
+        ctx_data_2 = cast("PipesContextData", {**TEST_PIPES_CONTEXT_DEFAULTS, "run_id": "run-2"})
+        with open_dagster_pipes(
+            params_loader=pipes_loader,
+            context_loader=_DirectContextLoader(ctx_data_2),
+            message_writer=MagicMock(),
+        ) as ctx_2:
+            assert ctx_2 is not ctx_1
+            assert ctx_2.run_id == "run-2"
+            ctx_2.log.info("recovered invocation")
+    finally:
+        PipesContext._instance = None  # noqa: SLF001
+
+
+def test_open_dagster_pipes_reopens_after_non_pipes_mock_exit():
+    non_pipes_loader = MagicMock()
+    non_pipes_loader.is_dagster_pipes_process.return_value = False
+
+    pipes_loader = MagicMock()
+    pipes_loader.is_dagster_pipes_process.return_value = True
+
+    try:
+        with pytest.warns(
+            DagsterPipesWarning,
+            match="not launched by a Dagster orchestration process",
+        ):
+            with open_dagster_pipes(params_loader=non_pipes_loader) as mock_ctx:
+                assert PipesContext.is_initialized()
+                assert PipesContext.get() is mock_ctx
+                mock_ctx.log.info("ignored")
+
+        assert not PipesContext.is_initialized()
+
+        # Exceptions inside a non-pipes `with` block must propagate and still clear the singleton
+        with pytest.warns(
+            DagsterPipesWarning,
+            match="not launched by a Dagster orchestration process",
+        ):
+            with pytest.raises(RuntimeError, match="boom"):
+                with open_dagster_pipes(params_loader=non_pipes_loader):
+                    raise RuntimeError("boom")
+
+        assert not PipesContext.is_initialized()
+
+        ctx_data = cast("PipesContextData", {**TEST_PIPES_CONTEXT_DEFAULTS, "run_id": "run-real"})
+        writer = MagicMock()
+        with open_dagster_pipes(
+            params_loader=pipes_loader,
+            context_loader=_DirectContextLoader(ctx_data),
+            message_writer=writer,
+        ) as real_ctx:
+            assert isinstance(real_ctx, PipesContext)
+            assert real_ctx.run_id == "run-real"
+            real_ctx.log.info("real invocation")
+
+        assert real_ctx.is_closed
+        assert not PipesContext.is_initialized()
+    finally:
+        PipesContext._instance = None  # noqa: SLF001
+
+
+def test_close_non_singleton_does_not_clear_active_singleton():
+    pipes_loader = MagicMock()
+    pipes_loader.is_dagster_pipes_process.return_value = True
+    standalone = _make_external_execution_context(run_id="standalone")
+
+    try:
+        with open_dagster_pipes(
+            params_loader=pipes_loader,
+            context_loader=_DirectContextLoader(TEST_PIPES_CONTEXT_DEFAULTS),
+            message_writer=MagicMock(),
+        ) as active_ctx:
+            standalone.close()
+            assert PipesContext.is_initialized()
+            assert PipesContext.get() is active_ctx
+    finally:
+        PipesContext._instance = None  # noqa: SLF001
+
+
+def test_open_dagster_pipes_replaces_manually_set_closed_singleton():
+    pipes_loader = MagicMock()
+    pipes_loader.is_dagster_pipes_process.return_value = True
+    closed_ctx = _make_external_execution_context(run_id="old")
+    closed_ctx.close()
+
+    try:
+        PipesContext.set(closed_ctx)
+        ctx_data = cast("PipesContextData", {**TEST_PIPES_CONTEXT_DEFAULTS, "run_id": "fresh"})
+        with open_dagster_pipes(
+            params_loader=pipes_loader,
+            context_loader=_DirectContextLoader(ctx_data),
+            message_writer=MagicMock(),
+        ) as fresh_ctx:
+            assert fresh_ctx is not closed_ctx
+            assert not fresh_ctx.is_closed
+            assert fresh_ctx.run_id == "fresh"
+    finally:
+        PipesContext._instance = None  # noqa: SLF001
