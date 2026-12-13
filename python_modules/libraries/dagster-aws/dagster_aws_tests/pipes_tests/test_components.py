@@ -3,6 +3,7 @@ import re
 import sys
 import threading
 import time
+from contextlib import nullcontext
 from datetime import datetime
 from threading import Event
 from typing import TYPE_CHECKING
@@ -109,7 +110,8 @@ def test_s3_pipes_components(
         assert asset_check_executions[0].status == AssetCheckExecutionRecordStatus.SUCCEEDED
 
 
-def test_s3_context_injector(s3_client):
+@pytest.mark.parametrize("raise_error", [False, True])
+def test_s3_context_injector(s3_client, raise_error):
     context_injector = PipesS3ContextInjector(
         bucket=_S3_TEST_BUCKET, client=s3_client, key_prefix="custom_prefix/"
     )
@@ -126,18 +128,21 @@ def test_s3_context_injector(s3_client):
         "run_id": "test-run-id",
     }
 
-    with context_injector.inject_context(pipes_context) as context:  # type: ignore
-        context_key = context["key"]
-        assert context["bucket"] == _S3_TEST_BUCKET
-        assert context_key.startswith("custom_prefix/")
-        assert (
-            json.loads(
-                s3_client.get_object(Bucket=context["bucket"], Key=context_key)["Body"]
-                .read()
-                .decode("utf-8")
+    with pytest.raises(RuntimeError, match="context failure") if raise_error else nullcontext():
+        with context_injector.inject_context(pipes_context) as context:  # type: ignore
+            context_key = context["key"]
+            assert context["bucket"] == _S3_TEST_BUCKET
+            assert context_key.startswith("custom_prefix/")
+            assert (
+                json.loads(
+                    s3_client.get_object(Bucket=context["bucket"], Key=context_key)["Body"]
+                    .read()
+                    .decode("utf-8")
+                )
+                == pipes_context
             )
-            == pipes_context
-        )
+            if raise_error:
+                raise RuntimeError("context failure")
 
     # Make sure the object has been deleted
     with pytest.raises(
