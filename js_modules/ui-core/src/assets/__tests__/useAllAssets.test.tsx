@@ -1,5 +1,5 @@
 import {MockedProvider} from '@apollo/client/testing';
-import {act, renderHook, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, renderHook, screen, waitFor} from '@testing-library/react';
 import {ComponentProps} from 'react';
 
 import {AppContext} from '../../app/AppContext';
@@ -23,6 +23,7 @@ import {cache as mockedCache} from '../../util/idb-lru-cache';
 import {WorkspaceProvider} from '../../workspace/WorkspaceContext/WorkspaceContext';
 import {buildWorkspaceMocks} from '../../workspace/WorkspaceContext/__fixtures__/Workspace.fixtures';
 import {useAllAssets} from '../AssetsCatalogTable';
+import {AssetCatalogTableSidebar} from '../catalog/AssetCatalogTableSidebar';
 import {AssetCatalogTableQueryVersion} from '../types/AssetsCatalogTable.types';
 import {
   AssetRecordsQuery,
@@ -30,6 +31,21 @@ import {
   AssetRecordsQueryVersion,
 } from '../types/useAllAssets.types';
 import {ASSET_RECORDS_QUERY, AssetRecord, PaginatedAssetRecordsContext} from '../useAllAssets';
+
+// Render the computed folders without relying on virtual row measurements in jsdom.
+jest.mock('../../ui/Sidebar/HierarchicalSidebar', () => ({
+  HierarchicalSidebar: ({
+    hierarchyData,
+  }: ComponentProps<typeof import('../../ui/Sidebar/HierarchicalSidebar').HierarchicalSidebar>) => (
+    <ul>
+      {hierarchyData.flatMap((node) =>
+        node.type === 'folder'
+          ? node.children.map((child) => <li key={child.path}>{child.name}</li>)
+          : [],
+      )}
+    </ul>
+  ),
+}));
 
 interface MockCacheInstance {
   has: jest.Mock;
@@ -135,6 +151,13 @@ describe('useAllAssets', () => {
         nodes: [buildAssetRecord({id: 'later', key: buildAssetKey({path: ['later']})})],
         returnedCursor: 'later',
       });
+    const pythonError = (cursor?: string) =>
+      buildQueryMock<AssetRecordsQuery, AssetRecordsQueryVariables>({
+        query: ASSET_RECORDS_QUERY,
+        variables: {limit: 2, cursor},
+        data: {assetRecordsOrError: buildPythonError({message: 'Records unavailable'})},
+      });
+
     const setup = (mocks: ComponentProps<typeof MockedProvider>['mocks']) =>
       renderHook(
         () => {
@@ -221,6 +244,76 @@ describe('useAllAssets', () => {
       });
       expect(result.current.assets).toHaveLength(3);
       expect(result.current.hasMore).toBe(false);
+    });
+
+    it('keeps earlier records and stops full loading when a shared refresh returns PythonError', async () => {
+      const later = laterPage();
+      const laterResult = getMockResultFn(later);
+      const {result} = setup([firstPage(), pythonError(), later]);
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+
+      await act(async () => {
+        await Promise.all([result.current.query().catch(() => {}), result.current.loadAll?.()]);
+      });
+      expect(laterResult).not.toHaveBeenCalled();
+      expect(result.current.assets.map((asset) => asset.key.path)).toEqual([['first'], ['second']]);
+      expect(result.current.hasMore).toBe(true);
+      expect(result.current.paginationError).toBe(true);
+
+      await act(async () => {
+        await result.current.loadAll?.();
+      });
+      expect(laterResult).toHaveBeenCalledTimes(1);
+      expect(result.current.assets.map((asset) => asset.key.path)).toEqual([
+        ['first'],
+        ['second'],
+        ['later'],
+      ]);
+      expect(result.current.paginationError).toBe(false);
+      expect(result.current.hasMore).toBe(false);
+    });
+
+    it('shows the sidebar is incomplete and can retry loading folders from later pages', async () => {
+      const first = createMock({
+        nodes: [
+          buildAssetRecord({key: buildAssetKey({path: ['early', 'first']})}),
+          buildAssetRecord({key: buildAssetKey({path: ['early', 'second']})}),
+        ],
+        returnedCursor: 'early/second',
+      });
+      const failed = pythonError('early/second');
+      const failedResult = getMockResultFn(failed);
+      const later = createMock({
+        cursor: 'early/second',
+        nodes: [buildAssetRecord({key: buildAssetKey({path: ['later', 'third']})})],
+        returnedCursor: null,
+      });
+      const laterResult = getMockResultFn(later);
+      render(
+        <MockedProvider mocks={[first, failed, later, ...buildWorkspaceMocks([], {delay: 10})]}>
+          <WorkspaceProvider>
+            <PaginatedAssetRecordsContext.Provider value={2}>
+              <AssetCatalogTableSidebar selection="" onChangeSelection={jest.fn()} />
+            </PaginatedAssetRecordsContext.Provider>
+          </WorkspaceProvider>
+        </MockedProvider>,
+      );
+
+      expect(await screen.findByText('early')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('More folders may be available.');
+      expect(screen.queryByText('later')).not.toBeInTheDocument();
+      expect(failedResult).not.toHaveBeenCalled();
+      expect(laterResult).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', {name: 'Load more assets'}));
+      const retry = await screen.findByRole('button', {name: 'Retry loading assets'});
+      expect(screen.getByText('early')).toBeInTheDocument();
+      fireEvent.click(retry);
+
+      expect(await screen.findByText('later')).toBeInTheDocument();
+      expect(screen.getByText('early')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(laterResult).toHaveBeenCalledTimes(1);
     });
 
     it('shares the next request and refreshes only already visited pages', async () => {
