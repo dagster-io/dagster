@@ -996,12 +996,14 @@ def test_resource_metadata_uses_stored_table_name(
     assert len(materializations) == 1
     metadata = materializations[0].metadata
 
-    jobs = metadata["jobs"].value
+    jobs = check.list_param(metadata["jobs"].value, "jobs", of_type=dict)
     assert len(jobs) > 0
     assert all(job["table_name"] == stored_table_name for job in jobs)
     assert metadata["rows_loaded"].value == 3
-    column_names = {col.name for col in metadata["dagster/column_schema"].schema.columns}
+
+    table_metadata = TableMetadataSet.extract(metadata)
+    assert table_metadata.column_schema is not None
+    column_names = {col.name for col in table_metadata.column_schema.columns}
     assert {"id", "value"} <= column_names
-    table_name = metadata["dagster/table_name"].value
-    assert isinstance(table_name, str)
-    assert table_name.endswith(f".{stored_table_name}")
+    assert table_metadata.table_name is not None
+    assert table_metadata.table_name.endswith(f".{stored_table_name}")
