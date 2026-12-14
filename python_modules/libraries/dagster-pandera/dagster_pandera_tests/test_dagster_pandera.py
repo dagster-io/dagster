@@ -118,6 +118,9 @@ def test_pandera_schema_to_dagster_type(schema):
     assert len(dagster_type.metadata) == 1
     schema_metadata = dagster_type.metadata["schema"]
     assert isinstance(schema_metadata, TableSchemaMetadataValue)
+    resolved_schema = schema if isinstance(schema, pa.DataFrameSchema) else schema.to_schema()
+    # Pandera's string dtype representation differs between pandas 2 and 3.
+    string_type = str(resolved_schema.columns["c"].dtype)
     assert schema_metadata.schema == TableSchema(
         constraints=TableConstraints(other=["sum(a) > sum(b)."]),
         columns=[
@@ -135,7 +138,7 @@ def test_pandera_schema_to_dagster_type(schema):
             ),
             TableColumn(
                 name="c",
-                type="str",
+                type=string_type,
                 description="c desc",
                 constraints=TableColumnConstraints(
                     nullable=False,
@@ -185,6 +188,5 @@ def test_validate_inv_bad_value(dagster_type, dataframe):
 
 
 def test_validate_inv_missing_column(dagster_type, dataframe):
-    dataframe.drop("a", axis=1, inplace=True)
-    result = check_dagster_type(dagster_type, dataframe)
+    result = check_dagster_type(dagster_type, dataframe.drop(columns=["a"]))
     assert not result.success
