@@ -81,7 +81,7 @@ class DagsterDltResource(ConfigurableResource):
                         ),
                     )
                     for column in (
-                        # copy so the pop() calls below do not mutate the live dlt schema
+                        # shallow-copy so the pop() calls above do not mutate the live dlt schema
                         dict(c)
                         for c in schema.get_table_columns(table_name).values()
                     )

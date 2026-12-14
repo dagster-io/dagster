@@ -153,6 +153,7 @@ def test_extract_resource_metadata_does_not_mutate_dlt_schema(dlt_pipeline: Pipe
     off the live dlt schema, or downstream runs re-derive columns from data and
     `dataset()` sees them as incomplete.
     """
+
     @dlt_assets(dlt_source=pipeline(), dlt_pipeline=dlt_pipeline)
     def example_pipeline_assets(
         context: AssetExecutionContext, dlt_pipeline_resource: DagsterDltResource
