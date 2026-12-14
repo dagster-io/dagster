@@ -365,7 +365,11 @@ class FetchManager {
       nextAssetsOrError = await (this.paginated
         ? this.fetchCatalogPages(append)
         : fetchAssets(this.client, this._batchLimit));
-      if (append && !(nextAssetsOrError instanceof Array)) {
+      // A failed refresh must not replace already loaded catalog pages while leaving
+      // their cursor in place. Reject the shared request so loadAll stops instead of
+      // continuing from that cursor with no earlier records.
+      const hasLoadedCatalog = this.paginated && this._assetsOrError instanceof Array;
+      if ((append || hasLoadedCatalog) && !(nextAssetsOrError instanceof Array)) {
         throw new Error(nextAssetsOrError.message);
       }
     } catch (error) {
