@@ -121,7 +121,13 @@ class DagsterDltResource(ConfigurableResource):
         # shared metadata that is displayed for all assets
         base_metadata = {k: v for k, v in load_info_dict.items() if k in dlt_base_metadata_types}
         default_schema = dlt_pipeline.default_schema
-        normalized_table_name = default_schema.naming.normalize_table_identifier(
+        # Normalize the table name the same way dlt does when it stores tables in the schema.
+        # `normalize_tables_path` treats the naming convention's path separator (e.g. `__`
+        # for snake_case) as a nesting boundary and normalizes each component separately, so
+        # `my__test__resource` stays as-is while `MyResource` still becomes `my_resource`.
+        # Using `normalize_table_identifier` here would collapse `__` and miss the stored table.
+        # See https://github.com/dagster-io/dagster/issues/33573
+        normalized_table_name = default_schema.naming.normalize_tables_path(
             str(resource.table_name)
         )
         # job metadata for specific target `normalized_table_name`

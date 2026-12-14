@@ -950,3 +950,60 @@ def test_translator_invariant_group_name_with_asset_decorator(dlt_pipeline: Pipe
             dagster_dlt_translator=CustomDagsterDltTranslator(),
         )
         def my_dlt_assets(dlt_pipeline_resource: DagsterDltResource): ...
+
+
+@pytest.mark.parametrize(
+    "naming, resource_name, stored_table_name",
+    [
+        # https://github.com/dagster-io/dagster/issues/33573: `__` must not be collapsed
+        ("snake_case", "my__test__resource", "my__test__resource"),
+        # names that do need normalization must still be normalized
+        ("snake_case", "MyCamelResource", "my_camel_resource"),
+        ("snake_case", "Foo__Bar", "foo__bar"),
+        # non-default naming convention
+        ("direct", "My__CamelResource", "My__CamelResource"),
+    ],
+)
+def test_resource_metadata_uses_stored_table_name(
+    dlt_pipeline: Pipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    naming: str,
+    resource_name: str,
+    stored_table_name: str,
+) -> None:
+    monkeypatch.setenv("SCHEMA__NAMING", naming)
+
+    @dlt.source
+    def source():
+        return dlt.resource(
+            [{"id": 1, "value": "alpha"}, {"id": 2, "value": "beta"}, {"id": 3, "value": "gamma"}],
+            name=resource_name,
+        )
+
+    @dlt_assets(dlt_source=source(), dlt_pipeline=dlt_pipeline)
+    def example_pipeline_assets(
+        context: AssetExecutionContext, dlt_pipeline_resource: DagsterDltResource
+    ):
+        yield from dlt_pipeline_resource.run(context=context)
+
+    res = materialize(
+        [example_pipeline_assets],
+        resources={"dlt_pipeline_resource": DagsterDltResource()},
+    )
+    assert res.success
+
+    materializations = [event.materialization for event in res.get_asset_materialization_events()]
+    assert len(materializations) == 1
+    metadata = materializations[0].metadata
+
+    jobs = check.list_param(metadata["jobs"].value, "jobs", of_type=dict)
+    assert len(jobs) > 0
+    assert all(job["table_name"] == stored_table_name for job in jobs)
+    assert metadata["rows_loaded"].value == 3
+
+    table_metadata = TableMetadataSet.extract(metadata)
+    assert table_metadata.column_schema is not None
+    column_names = {col.name for col in table_metadata.column_schema.columns}
+    assert {"id", "value"} <= column_names
+    assert table_metadata.table_name is not None
+    assert table_metadata.table_name.endswith(f".{stored_table_name}")
