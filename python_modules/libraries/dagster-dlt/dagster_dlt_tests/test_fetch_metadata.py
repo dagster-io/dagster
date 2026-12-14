@@ -1,6 +1,7 @@
 import asyncio
 from unittest import mock
 
+import dlt
 import pytest
 from dagster import AssetExecutionContext, AssetKey
 from dagster._core.definitions.materialize import materialize
@@ -170,3 +171,163 @@ def test_extract_resource_metadata_does_not_mutate_dlt_schema(dlt_pipeline: Pipe
     for col_name, column in repos["columns"].items():
         assert column.get("name") == col_name, f"column {col_name} lost its inner name"
         assert "data_type" in column, f"column {col_name} lost its data_type"
+
+
+@dlt.source(name="empty_source")
+def _empty_source():
+    @dlt.resource
+    def empty_items():
+        yield from []
+
+    return empty_items
+
+
+def test_fetch_row_count_empty_source(dlt_pipeline: Pipeline) -> None:
+    """A source that yields no data produces no load jobs for its table. The run must still succeed,
+    just without row count metadata. Regression test for
+    https://github.com/dagster-io/dagster/issues/33572.
+    """
+
+    @dlt_assets(dlt_source=_empty_source(), dlt_pipeline=dlt_pipeline)
+    def example_pipeline_assets(
+        context: AssetExecutionContext, dlt_pipeline_resource: DagsterDltResource
+    ):
+        yield from dlt_pipeline_resource.run(context=context).fetch_row_count()
+
+    res = materialize(
+        [example_pipeline_assets],
+        resources={"dlt_pipeline_resource": DagsterDltResource()},
+    )
+    assert res.success
+    [materialization_event] = res.get_asset_materialization_events()
+    materialization = materialization_event.materialization
+    assert materialization.asset_key == AssetKey("dlt_empty_source_empty_items")
+    assert materialization.metadata["jobs"].value == []
+    assert "dagster/row_count" not in materialization.metadata
+    assert "rows_loaded" not in materialization.metadata
+
+
+def test_fetch_row_count_no_jobs():
+    """Test that fetch_row_count_metadata handles empty jobs list gracefully.
+
+    When a dlt source yields no data, the jobs metadata may be an empty list.
+    Instead of raising an exception, we should return TableMetadataSet with row_count=None.
+    Regression test for https://github.com/dagster-io/dagster/issues/33572
+    """
+    from dagster import AssetMaterialization
+    from dagster._core.definitions.metadata.metadata_set import TableMetadataSet
+    from dagster_dlt.dlt_event_iterator import fetch_row_count_metadata
+
+    # Test with empty jobs list
+    materialization = AssetMaterialization(
+        asset_key="test_asset",
+        metadata={"jobs": []},
+    )
+
+    context = mock.MagicMock()
+    context.has_partition_key = False
+    dlt_pipeline_mock = mock.MagicMock()
+    dlt_pipeline_mock.destination = None
+
+    result = fetch_row_count_metadata(materialization, context, dlt_pipeline_mock)
+    assert isinstance(result, TableMetadataSet)
+    assert result.row_count is None
+    context.log.debug.assert_called_once()
+    context.log.debug.reset_mock()
+
+    # Test with missing jobs key entirely
+    materialization_no_jobs = AssetMaterialization(
+        asset_key="test_asset",
+        metadata={"some_other_key": "value"},
+    )
+
+    result_no_jobs = fetch_row_count_metadata(materialization_no_jobs, context, dlt_pipeline_mock)
+    assert isinstance(result_no_jobs, TableMetadataSet)
+    assert result_no_jobs.row_count is None
+    context.log.debug.assert_called_once()
+
+
+def test_extract_resource_metadata_no_normalize_info():
+    """Test that extract_resource_metadata handles None last_normalize_info gracefully.
+
+    When a dlt source yields no data, dlt skips the normalize step and
+    last_normalize_info returns None. The metadata extraction should still
+    succeed without rows_loaded in the output.
+    Regression test for https://github.com/dagster-io/dagster/issues/33572
+    """
+    from dagster_dlt.resource import DagsterDltResource
+
+    dagster_dlt_resource = DagsterDltResource()
+
+    # Mock context
+    context = mock.MagicMock()
+
+    # Mock dlt resource
+    dlt_resource = mock.MagicMock()
+    dlt_resource.table_name = "test_table"
+
+    # Mock load_info with minimal valid data
+    load_info = mock.MagicMock()
+    load_info.asdict.return_value = {
+        "first_run": True,
+        "started_at": "2024-01-01",
+        "finished_at": "2024-01-01",
+        "dataset_name": "test",
+        "destination_name": "duckdb",
+        "destination_type": "duckdb",
+        "load_packages": [],
+    }
+
+    # Mock dlt_pipeline with last_trace.last_normalize_info = None
+    dlt_pipeline_mock = mock.MagicMock()
+    dlt_pipeline_mock.last_trace.last_normalize_info = None
+    dlt_pipeline_mock.default_schema.naming.normalize_table_identifier.return_value = "test_table"
+    dlt_pipeline_mock.default_schema.data_table_names.return_value = []
+    dlt_pipeline_mock.default_schema.get_table_columns.return_value = {}
+
+    metadata = dagster_dlt_resource.extract_resource_metadata(
+        context, dlt_resource, load_info, dlt_pipeline_mock
+    )
+
+    # Should succeed without crashing
+    assert "rows_loaded" not in metadata
+
+
+def test_extract_resource_metadata_no_last_trace():
+    """Test that extract_resource_metadata handles None last_trace gracefully.
+
+    Defensive guard: if last_trace itself is None, metadata extraction should
+    still succeed without rows_loaded.
+    Regression test for https://github.com/dagster-io/dagster/issues/33572
+    """
+    from dagster_dlt.resource import DagsterDltResource
+
+    dagster_dlt_resource = DagsterDltResource()
+
+    context = mock.MagicMock()
+    dlt_resource = mock.MagicMock()
+    dlt_resource.table_name = "test_table"
+
+    load_info = mock.MagicMock()
+    load_info.asdict.return_value = {
+        "first_run": True,
+        "started_at": "2024-01-01",
+        "finished_at": "2024-01-01",
+        "dataset_name": "test",
+        "destination_name": "duckdb",
+        "destination_type": "duckdb",
+        "load_packages": [],
+    }
+
+    # Mock dlt_pipeline with last_trace = None
+    dlt_pipeline_mock = mock.MagicMock()
+    dlt_pipeline_mock.last_trace = None
+    dlt_pipeline_mock.default_schema.naming.normalize_table_identifier.return_value = "test_table"
+    dlt_pipeline_mock.default_schema.data_table_names.return_value = []
+    dlt_pipeline_mock.default_schema.get_table_columns.return_value = {}
+
+    metadata = dagster_dlt_resource.extract_resource_metadata(
+        context, dlt_resource, load_info, dlt_pipeline_mock
+    )
+
+    assert "rows_loaded" not in metadata
