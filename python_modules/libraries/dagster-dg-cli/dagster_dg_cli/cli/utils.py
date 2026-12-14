@@ -289,7 +289,6 @@ def _workspace_entry_for_project(
         # Normalize path (important on Windows)
         exe_path = dg_context.project_python_executable.resolve()
 
-
         if not exe_path.exists() or not exe_path.is_file():
             exit_with_error(
                 f"Could not find virtual environment executable for project "

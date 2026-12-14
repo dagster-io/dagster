@@ -5,10 +5,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, PropertyMock
 
 import pytest
+from dagster_dg_cli.cli.utils import _workspace_entry_for_project
 from dagster_dg_core.context import DG_PROJECT_PYTHON_EXECUTABLE_ENV_VAR
 from dagster_dg_core.utils import activate_venv, discover_repo_root, is_windows, pushd
 from dagster_shared.utils import environ
-from dagster_dg_cli.cli.utils import _workspace_entry_for_project
 from dagster_test.components.test_utils.test_cases import BASIC_INVALID_VALUE, BASIC_MISSING_VALUE
 from dagster_test.dg_utils.utils import (
     ProxyRunner,
@@ -334,9 +334,7 @@ def _make_mock_dg_context(
     mock_ctx.get_path_for_local_module.return_value = Path(f"/workspace/{project_name}/src")
 
     # project_python_executable is a cached_property on the real DgContext, act as a property
-    type(mock_ctx).project_python_executable = PropertyMock(
-        return_value=project_python_executable
-    )
+    type(mock_ctx).project_python_executable = PropertyMock(return_value=project_python_executable)
     type(mock_ctx).project_name = PropertyMock(return_value=project_name)
     return mock_ctx
 
@@ -344,7 +342,8 @@ def _make_mock_dg_context(
 def test_workspace_entry_exits_with_error_when_venv_executable_missing(tmp_path):
     """Bug #32923: When a project's .venv executable does not exist,
     _workspace_entry_for_project should exit with a clear error message
-    instead of letting subprocess.Popen raise FileNotFoundError."""
+    instead of letting subprocess.Popen raise FileNotFoundError.
+    """
     non_existent_exe = tmp_path / ".venv" / "Scripts" / "python.exe"
     mock_ctx = _make_mock_dg_context(
         project_python_executable=non_existent_exe,
@@ -377,7 +376,8 @@ def test_workspace_entry_error_message_contains_actionable_guidance(tmp_path, ca
 
 def test_workspace_entry_succeeds_with_valid_executable(tmp_path):
     """When the executable exists, _workspace_entry_for_project should return
-    the entry dict without error."""
+    the entry dict without error.
+    """
     exe_path = tmp_path / ".venv" / "Scripts" / "python.exe"
     exe_path.parent.mkdir(parents=True, exist_ok=True)
     exe_path.write_text("")  # create a dummy file
@@ -396,7 +396,8 @@ def test_workspace_entry_succeeds_with_valid_executable(tmp_path):
 
 def test_workspace_entry_skips_validation_when_use_executable_path_is_false(tmp_path):
     """When use_executable_path is False, the executable path is not checked
-    and no error should occur even if the .venv doesn't exist."""
+    and no error should occur even if the .venv doesn't exist.
+    """
     non_existent_exe = tmp_path / ".venv" / "Scripts" / "python.exe"
     mock_ctx = _make_mock_dg_context(
         project_python_executable=non_existent_exe,
