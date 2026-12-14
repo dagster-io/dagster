@@ -728,15 +728,23 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
         output_name: str | None = None,
         mapping_key: str | None = None,
     ) -> None:
-        if output_name is None and len(self.op_def.output_defs) == 1:
-            output_def = self.op_def.output_defs[0]
-            output_name = output_def.name
-        elif output_name is None:
-            raise DagsterInvariantViolationError(
-                "Attempted to add metadata without providing output_name, but multiple outputs"
-                " exist. Please provide an output_name to the invocation of"
-                " `context.add_output_metadata`."
+        if output_name is None:
+            check_output_names = (
+                set(self.assets_def.node_check_specs_by_output_name) if self.assets_def else set()
             )
+            data_output_defs = [
+                output_def
+                for output_def in self.op_def.output_defs
+                if output_def.name not in check_output_names
+            ]
+            if len(data_output_defs) != 1:
+                raise DagsterInvariantViolationError(
+                    "Attempted to add metadata without providing output_name, but multiple outputs"
+                    " exist. Please provide an output_name to the invocation of"
+                    " `context.add_output_metadata`."
+                )
+            output_def = data_output_defs[0]
+            output_name = output_def.name
         else:
             output_def = self.op_def.output_def_named(output_name)
 
