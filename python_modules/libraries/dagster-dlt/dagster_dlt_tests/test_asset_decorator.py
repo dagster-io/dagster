@@ -952,22 +952,35 @@ def test_translator_invariant_group_name_with_asset_decorator(dlt_pipeline: Pipe
         def my_dlt_assets(dlt_pipeline_resource: DagsterDltResource): ...
 
 
-def test_resource_name_with_double_underscores(dlt_pipeline: Pipeline) -> None:
-    """Regression test for https://github.com/dagster-io/dagster/issues/33573.
+@pytest.mark.parametrize(
+    "naming, resource_name, stored_table_name",
+    [
+        # https://github.com/dagster-io/dagster/issues/33573: `__` must not be collapsed
+        ("snake_case", "my__test__resource", "my__test__resource"),
+        # names that do need normalization must still be normalized
+        ("snake_case", "MyCamelResource", "my_camel_resource"),
+        ("snake_case", "Foo__Bar", "foo__bar"),
+        # non-default naming convention
+        ("direct", "My__CamelResource", "My__CamelResource"),
+    ],
+)
+def test_resource_metadata_uses_stored_table_name(
+    dlt_pipeline: Pipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    naming: str,
+    resource_name: str,
+    stored_table_name: str,
+) -> None:
+    monkeypatch.setenv("SCHEMA__NAMING", naming)
 
-    extract_resource_metadata was calling normalize_table_identifier() on the resource's
-    table name. For names that contain double-underscores (e.g. "my__test__resource"), the
-    normalizer collapses them to a different string, so all per-table lookups silently
-    returned empty results (empty jobs list, no rows_loaded, empty column_schema).
+    @dlt.source
+    def source():
+        return dlt.resource(
+            [{"id": 1, "value": "alpha"}, {"id": 2, "value": "beta"}, {"id": 3, "value": "gamma"}],
+            name=resource_name,
+        )
 
-    The fix is to use str(resource.table_name) directly, which matches how dlt stores
-    tables internally.
-    """
-    from dagster_dlt_tests.dlt_test_sources.double_underscore_resource import (
-        pipeline_double_underscore,
-    )
-
-    @dlt_assets(dlt_source=pipeline_double_underscore(), dlt_pipeline=dlt_pipeline)
+    @dlt_assets(dlt_source=source(), dlt_pipeline=dlt_pipeline)
     def example_pipeline_assets(
         context: AssetExecutionContext, dlt_pipeline_resource: DagsterDltResource
     ):
@@ -983,23 +996,12 @@ def test_resource_name_with_double_underscores(dlt_pipeline: Pipeline) -> None:
     assert len(materializations) == 1
     metadata = materializations[0].metadata
 
-    # jobs list must be non-empty — this was the primary symptom of the bug
-    assert "jobs" in metadata
-    assert len(metadata["jobs"].value) > 0, (
-        "jobs metadata is empty: normalize_table_identifier likely still being called"
-    )
-
-    # rows_loaded must be present and non-zero
-    assert "rows_loaded" in metadata, (
-        "rows_loaded missing: row_counts lookup failed (double-underscore name mismatch)"
-    )
+    jobs = metadata["jobs"].value
+    assert len(jobs) > 0
+    assert all(job["table_name"] == stored_table_name for job in jobs)
     assert metadata["rows_loaded"].value == 3
-
-    # column_schema must be populated
-    assert "dagster/column_schema" in metadata, (
-        "column_schema missing: get_table_columns lookup failed (double-underscore name mismatch)"
-    )
-    columns = metadata["dagster/column_schema"].schema.columns
-    column_names = [col.name for col in columns]
-    assert "id" in column_names
-    assert "value" in column_names
+    column_names = {col.name for col in metadata["dagster/column_schema"].schema.columns}
+    assert {"id", "value"} <= column_names
+    table_name = metadata["dagster/table_name"].value
+    assert isinstance(table_name, str)
+    assert table_name.endswith(f".{stored_table_name}")
