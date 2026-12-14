@@ -1,4 +1,4 @@
-import {useCallback, useContext, useLayoutEffect, useMemo, useState} from 'react';
+import {createContext, useCallback, useContext, useLayoutEffect, useMemo, useState} from 'react';
 
 import {ApolloClient, ApolloQueryResult, gql, useApolloClient} from '../apollo-client';
 import {WorkspaceAssetNode} from './WorkspaceAssetNode';
@@ -36,7 +36,11 @@ const RETRY_DELAYS_MS = [1000, 10_000, 60_000, 5 * 60_000];
 // once they're this old. There's no poll.
 const STALE_AFTER_MS = 10 * 60_000;
 
-const DEFAULT_BATCH_LIMIT = 1000;
+export const DEFAULT_ASSET_RECORDS_BATCH_LIMIT = 1000;
+
+// Keep the OSS catalog's partial result separate from full-catalog consumers.
+// All subscribers in a catalog must use the same limit for its cursor sequence.
+export const PaginatedAssetRecordsContext = createContext<number | null>(null);
 
 const NO_RECORDS: AssetRecord[] = [];
 
@@ -66,7 +70,7 @@ export function useAllAssetsNodes() {
 
 export function useAllAssets({
   groupSelector,
-  batchLimit = DEFAULT_BATCH_LIMIT,
+  batchLimit = DEFAULT_ASSET_RECORDS_BATCH_LIMIT,
   skip = false,
 }: {
   groupSelector?: AssetGroupSelector;
@@ -75,7 +79,10 @@ export function useAllAssets({
   skip?: boolean;
 } = {}) {
   const client = useApolloClient();
-  const manager = getFetchManager(client, usePrefixedCacheKey('MaterializedAssets'));
+  const catalogBatchLimit = useContext(PaginatedAssetRecordsContext);
+  const paginated = catalogBatchLimit !== null;
+  const recordsBatchLimit = catalogBatchLimit ?? batchLimit;
+  const manager = getFetchManager(client, usePrefixedCacheKey('MaterializedAssets'), paginated);
   const [materializedAssets, setMaterializedAssets] = useState<AssetRecord[]>(() => {
     const assetsOrError = manager.getAssetsOrError();
     if (assetsOrError instanceof Array) {
@@ -84,6 +91,7 @@ export function useAllAssets({
     return NO_RECORDS;
   });
 
+  const [pagination, setPagination] = useState(manager.pagination);
   const [recordsLoading, setRecordsLoading] = useState(() => manager.getAssetsOrError() === null);
   const [error, setError] = useState<PythonErrorFragment | null>(null);
   useLayoutEffect(() => {
@@ -96,8 +104,10 @@ export function useAllAssets({
     setMaterializedAssets(current instanceof Array ? current : NO_RECORDS);
     setRecordsLoading(current === null);
     setError(null);
-    manager.setBatchLimit(batchLimit);
+    setPagination(manager.pagination());
+    manager.setBatchLimit(recordsBatchLimit);
     const unsubscribe = manager.subscribe({
+      onPagination: setPagination,
       onData: (assetsOrError) => {
         if (didCleanup) {
           return;
@@ -121,7 +131,7 @@ export function useAllAssets({
       didCleanup = true;
       unsubscribe();
     };
-  }, [manager, batchLimit, skip]);
+  }, [manager, recordsBatchLimit, skip]);
 
   const {assets: allAssetNodes, loading: allAssetNodesLoading} = useAllAssetsNodes();
   const {refetch: refetchWorkspace} = useContext(WorkspaceContext);
@@ -163,6 +173,7 @@ export function useAllAssets({
     refresh,
     assetsByAssetKey,
     error,
+    ...(paginated ? {...pagination, loadMore: manager.loadMore, loadAll: manager.loadAll} : {}),
   };
 }
 
@@ -180,14 +191,18 @@ function deleteUnscopedCache() {
 }
 
 const getFetchManager = weakMapMemoize(
-  (client: ApolloClient<any>, dbName: string) => new FetchManager(client, dbName),
+  (client: ApolloClient<any>, dbName: string, paginated: boolean) =>
+    new FetchManager(client, dbName, paginated),
 );
 
 type FetchSubscriber = {
+  onPagination: (state: PaginationState) => void;
   onData: (assetsOrError: AssetRecord[] | PythonErrorFragment) => void;
   // A request threw (eg: a network error), so no data arrived.
   onRequestFailed: () => void;
 };
+
+type PaginationState = {hasMore: boolean; paginationError: boolean};
 
 class FetchManager {
   private _assetsOrError: AssetRecord[] | PythonErrorFragment | null = null;
@@ -196,15 +211,22 @@ class FetchManager {
   private _fetchedAt: number | null = null;
   private _retryTimeout: ReturnType<typeof setTimeout> | null = null;
   private _retryCount = 0;
-  private _batchLimit = DEFAULT_BATCH_LIMIT;
+  private _batchLimit = DEFAULT_ASSET_RECORDS_BATCH_LIMIT;
+  private _cursor: string | undefined;
+  private _pageCount = 0;
+  private _paginationError = false;
+  private _loadAllPromise: Promise<void> | null = null;
   private _cache: ReturnType<typeof cache<CacheData<AssetRecord[]>>>;
 
   constructor(
     private readonly client: ApolloClient<any>,
     dbName: string,
+    private readonly paginated: boolean,
   ) {
     this._cache = cache<CacheData<AssetRecord[]>>({dbName, maxCount: 1});
-    this.loadFromIndexedDB(); // Load from IndexedDB on construction, intentionally not awaited.
+    if (!this.paginated) {
+      this.loadFromIndexedDB(); // Load from IndexedDB on construction, intentionally not awaited.
+    }
     deleteUnscopedCache();
   }
 
@@ -284,23 +306,78 @@ class FetchManager {
     this._retryCount = 0;
   }
 
-  public fetchAssets = async () => {
+  public pagination = (): PaginationState => ({
+    hasMore: this.paginated && !!this._cursor,
+    paginationError: this._paginationError,
+  });
+
+  private notifyPagination() {
+    const state = this.pagination();
+    this._subscribers.forEach((subscriber) => subscriber.onPagination(state));
+  }
+
+  public loadMore = async () => {
+    if (!this.paginated || !this._cursor) {
+      return;
+    }
+    try {
+      await this.requestAssets(true);
+    } catch {
+      // Keep the loaded rows and cursor, and let the catalog retry the same page.
+    }
+  };
+
+  public loadAll = () => {
+    if (!this._loadAllPromise) {
+      this._loadAllPromise = (async () => {
+        while (this.paginated && this._cursor && this._subscribers.size) {
+          await this.requestAssets(true);
+        }
+      })()
+        .catch(() => {
+          // This may also be a shared refresh that failed during a full load.
+          this._paginationError = true;
+          this.notifyPagination();
+        })
+        .finally(() => {
+          this._loadAllPromise = null;
+        });
+    }
+    return this._loadAllPromise;
+  };
+
+  public fetchAssets = () => this.requestAssets(false);
+
+  private requestAssets = (append: boolean) => {
     if (this._fetchPromise) {
       return this._fetchPromise;
     }
     if (!this._subscribers.size) {
-      return;
+      return Promise.resolve(undefined);
     }
+    this._fetchPromise = this.executeRequest(append);
+    return this._fetchPromise;
+  };
+
+  private async executeRequest(append: boolean) {
     let nextAssetsOrError: AssetRecord[] | PythonErrorFragment;
     try {
-      this._fetchPromise = fetchAssets(this.client, this._batchLimit);
-      nextAssetsOrError = await this._fetchPromise;
+      nextAssetsOrError = await (this.paginated
+        ? this.fetchCatalogPages(append)
+        : fetchAssets(this.client, this._batchLimit));
+      if (append && !(nextAssetsOrError instanceof Array)) {
+        throw new Error(nextAssetsOrError.message);
+      }
     } catch (error) {
-      // Cleared before notifying (not in a `finally`) so a handler can subscribe or start a
-      // new request without it being dropped.
+      // Cleared before notifying so a handler can start a new request.
       this._fetchPromise = null;
-      this.scheduleRetry();
-      [...this._subscribers].forEach((subscriber) => subscriber.onRequestFailed());
+      if (append) {
+        this._paginationError = true;
+        this.notifyPagination();
+      } else {
+        this.scheduleRetry();
+        [...this._subscribers].forEach((subscriber) => subscriber.onRequestFailed());
+      }
       throw error;
     }
     this._fetchPromise = null;
@@ -310,7 +387,7 @@ class FetchManager {
     if (nextAssetsOrError instanceof Array) {
       this._fetchedAt = Date.now();
       this.cancelRetry();
-      if (didChange) {
+      if (didChange && !this.paginated) {
         setTimeout(() => {
           this.saveToIndexedDB(nextAssetsOrError);
         }, 32);
@@ -318,11 +395,45 @@ class FetchManager {
     } else {
       this.scheduleRetry();
     }
+    this._paginationError = false;
+    if (this.paginated) {
+      this.notifyPagination();
+    }
     if (didChange) {
       this._subscribers.forEach((subscriber) => subscriber.onData(nextAssetsOrError));
     }
     return nextAssetsOrError;
-  };
+  }
+
+  private async fetchCatalogPages(append: boolean) {
+    const previous = this._assetsOrError;
+    const assets = append && previous instanceof Array ? [...previous] : [];
+    let cursor = append ? this._cursor : undefined;
+    const maxPages = append ? 1 : Math.max(1, this._pageCount);
+    let fetched = 0;
+    const seen = new Set<string>();
+    while (fetched < maxPages) {
+      const page = await fetchAssetPage(this.client, this._batchLimit, cursor);
+      if (page.__typename === 'PythonError') {
+        return page;
+      }
+      const nextCursor =
+        page.assets.length === this._batchLimit ? (page.cursor ?? undefined) : undefined;
+      if (nextCursor && (nextCursor === cursor || seen.has(nextCursor))) {
+        throw new Error('Asset records cursor did not advance');
+      }
+      assets.push(...page.assets);
+      fetched++;
+      cursor = nextCursor;
+      if (!cursor) {
+        break;
+      }
+      seen.add(cursor);
+    }
+    this._cursor = cursor;
+    this._pageCount = append ? this._pageCount + fetched : fetched;
+    return assets;
+  }
 
   setBatchLimit(batchLimit: number) {
     this._batchLimit = batchLimit;
@@ -334,32 +445,39 @@ class FetchManager {
 }
 
 async function fetchAssets(client: ApolloClient<any>, batchLimit: number) {
-  let cursor = undefined;
+  let cursor: string | null | undefined;
   let hasMore = true;
   const assets: AssetRecord[] = [];
   while (hasMore) {
-    const result: ApolloQueryResult<AssetRecordsQuery> = await client.query<
-      AssetRecordsQuery,
-      AssetRecordsQueryVariables
-    >({
-      query: ASSET_RECORDS_QUERY,
-      variables: {cursor, limit: batchLimit},
-      // Nothing else reads these records, and normalizing every page blocks the main thread.
-      fetchPolicy: 'no-cache',
-    });
-    if (!result || result.error) {
-      throw new Error(result.error?.message ?? 'Unknown error');
+    const page = await fetchAssetPage(client, batchLimit, cursor);
+    if (page.__typename === 'PythonError') {
+      return page;
     }
-    if (result.data.assetRecordsOrError.__typename === 'AssetRecordConnection') {
-      hasMore = result.data.assetRecordsOrError.assets.length === batchLimit;
-      cursor = result.data.assetRecordsOrError.cursor;
-      assets.push(...result.data.assetRecordsOrError.assets);
-    }
-    if (result.data.assetRecordsOrError.__typename === 'PythonError') {
-      return result.data.assetRecordsOrError;
-    }
+    hasMore = page.assets.length === batchLimit;
+    cursor = page.cursor;
+    assets.push(...page.assets);
   }
   return assets;
+}
+
+async function fetchAssetPage(
+  client: ApolloClient<any>,
+  batchLimit: number,
+  cursor?: string | null,
+) {
+  const result: ApolloQueryResult<AssetRecordsQuery> = await client.query<
+    AssetRecordsQuery,
+    AssetRecordsQueryVariables
+  >({
+    query: ASSET_RECORDS_QUERY,
+    variables: {cursor, limit: batchLimit},
+    // Nothing else reads these records, and normalizing every page blocks the main thread.
+    fetchPolicy: 'no-cache',
+  });
+  if (!result || result.error) {
+    throw new Error(result.error?.message ?? 'Unknown error');
+  }
+  return result.data.assetRecordsOrError;
 }
 
 // Single pass over every loaded asset entry that produces:
