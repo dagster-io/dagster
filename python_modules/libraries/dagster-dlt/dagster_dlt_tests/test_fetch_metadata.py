@@ -1,6 +1,7 @@
 import asyncio
 from unittest import mock
 
+import dlt
 import pytest
 from dagster import AssetExecutionContext, AssetKey
 from dagster._core.definitions.materialize import materialize
@@ -172,6 +173,40 @@ def test_extract_resource_metadata_does_not_mutate_dlt_schema(dlt_pipeline: Pipe
         assert "data_type" in column, f"column {col_name} lost its data_type"
 
 
+@dlt.source(name="empty_source")
+def _empty_source():
+    @dlt.resource
+    def empty_items():
+        yield from []
+
+    return empty_items
+
+
+def test_fetch_row_count_empty_source(dlt_pipeline: Pipeline) -> None:
+    """A source that yields no data produces no load jobs for its table. The run must still succeed,
+    just without row count metadata. Regression test for
+    https://github.com/dagster-io/dagster/issues/33572.
+    """
+
+    @dlt_assets(dlt_source=_empty_source(), dlt_pipeline=dlt_pipeline)
+    def example_pipeline_assets(
+        context: AssetExecutionContext, dlt_pipeline_resource: DagsterDltResource
+    ):
+        yield from dlt_pipeline_resource.run(context=context).fetch_row_count()
+
+    res = materialize(
+        [example_pipeline_assets],
+        resources={"dlt_pipeline_resource": DagsterDltResource()},
+    )
+    assert res.success
+    [materialization_event] = res.get_asset_materialization_events()
+    materialization = materialization_event.materialization
+    assert materialization.asset_key == AssetKey("dlt_empty_source_empty_items")
+    assert materialization.metadata["jobs"].value == []
+    assert "dagster/row_count" not in materialization.metadata
+    assert "rows_loaded" not in materialization.metadata
+
+
 def test_fetch_row_count_no_jobs():
     """Test that fetch_row_count_metadata handles empty jobs list gracefully.
 
@@ -192,6 +227,7 @@ def test_fetch_row_count_no_jobs():
     context = mock.MagicMock()
     context.has_partition_key = False
     dlt_pipeline_mock = mock.MagicMock()
+    dlt_pipeline_mock.destination = None
 
     result = fetch_row_count_metadata(materialization, context, dlt_pipeline_mock)
     assert isinstance(result, TableMetadataSet)
