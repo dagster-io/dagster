@@ -2972,6 +2972,45 @@ def test_materialized_subset_pages_each_asset_and_keeps_backfill_runs():
     assert sorted(c.kwargs["asset_key"] for c in calls) == sorted([foo.key] * 4 + [bar.key] * 4)
 
 
+def test_materialized_subset_backlog_counts_target_rows_up_to_the_next_cursor():
+    instance, foo, bar, asset_graph, backfill_data = _foo_bar_backfill(["2023-10-01", "2023-10-02"])
+    stored_cursor = instance.event_log_storage.get_maximum_record_id() or 0
+    backfill_data = backfill_data.with_latest_storage_id(stored_cursor)
+    queryer = _get_instance_queryer(instance, asset_graph, create_datetime(2023, 10, 4))
+
+    dg.materialize(assets=[foo], partition_key="2023-10-01", instance=instance)
+    instance.report_runless_asset_event(dg.AssetMaterialization(asset_key="not_a_target"))
+    outside_cursor = instance.event_log_storage.get_maximum_record_id()
+    dg.materialize(
+        assets=[foo, bar],
+        partition_key="2023-10-02",
+        instance=instance,
+        tags={BACKFILL_ID_TAG: "apple"},
+    )
+    backfill_cursor = instance.event_log_storage.get_maximum_record_id()
+
+    def scan(next_cursor, data=backfill_data):
+        return asset_backfill._get_materialized_subset_and_backlog(  # noqa: SLF001
+            "apple", data, asset_graph, queryer, next_cursor
+        )
+
+    assert scan(None).backlog == 0
+    # rows past the next cursor still count as materialized, but not toward the backlog
+    result = scan(stored_cursor)
+    assert result.backlog == 0
+    for asset_key in [foo.key, bar.key]:
+        assert result.subset.get_partitions_subset(asset_key).get_partition_keys() == ["2023-10-02"]
+    # the outside foo row counts; the untargeted asset's row isn't read
+    assert scan(outside_cursor).backlog == 1
+    # the backfill's own rows count too
+    assert scan(backfill_cursor).backlog == 3
+
+    # a backfill without a cursor doesn't scan
+    assert scan(
+        backfill_cursor, backfill_data.with_latest_storage_id(None)
+    ) == asset_backfill.MaterializedSubsetScan(subset=backfill_data.materialized_subset, backlog=0)
+
+
 def test_materialized_subset_ignores_materializations_before_wipe():
     instance = DagsterInstance.ephemeral()
 

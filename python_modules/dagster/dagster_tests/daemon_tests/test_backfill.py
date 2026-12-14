@@ -27,6 +27,7 @@ from dagster._core.definitions.selector import (
 )
 from dagster._core.errors import DagsterCodeLocationNotFoundError, DagsterUserCodeUnreachableError
 from dagster._core.events import DagsterEventType
+from dagster._core.execution import asset_backfill
 from dagster._core.execution.asset_backfill import (
     AssetBackfillData,
     get_asset_backfill_run_chunk_size,
@@ -2206,6 +2207,190 @@ def test_asset_backfill_resumes_with_runs_already_created(
     assert all(run.status != DagsterRunStatus.NOT_STARTED for run in runs)
     backfill = check.not_none(instance.get_backfill(backfill_id))
     assert not backfill.submitting_run_requests
+
+
+def _tick(workspace_context: WorkspaceProcessContext) -> None:
+    assert all(
+        not error
+        for error in execute_backfill_iteration(
+            workspace_context, get_default_daemon_logger("BackfillDaemon")
+        )
+    )
+
+
+def _add_backfill_with_runs_in_flight(
+    instance: DagsterInstance, workspace_context: WorkspaceProcessContext, backfill_id: str
+) -> PartitionBackfill:
+    """A daily_1/daily_2 backfill whose first tick requested root runs that never launch, so later
+    ticks have nothing to do.
+    """
+    instance.add_backfill(
+        PartitionBackfill.from_asset_partitions(
+            asset_graph=workspace_context.create_request_context().asset_graph,
+            backfill_id=backfill_id,
+            tags={},
+            backfill_timestamp=get_current_timestamp(),
+            asset_selection=[dg.AssetKey("daily_1"), dg.AssetKey("daily_2")],
+            partition_names=daily_partitions_def.get_partition_keys()[0:2],
+            dynamic_partitions_store=instance,
+            all_partitions=False,
+            title=None,
+            description=None,
+            run_config=None,
+        )
+    )
+    with mock.patch.object(instance, "submit_run"):
+        _tick(workspace_context)
+    return check.not_none(instance.get_backfill(backfill_id))
+
+
+def test_asset_backfill_idle_tick_does_not_write(
+    instance: DagsterInstance, workspace_context: WorkspaceProcessContext
+):
+    """A tick that requests no runs and finds no new materializations or failures leaves the
+    stored backfill as is, instead of rewriting it.
+    """
+    stored = _add_backfill_with_runs_in_flight(instance, workspace_context, "backfill_idle_tick")
+
+    with mock.patch.object(
+        instance, "update_backfill", wraps=instance.update_backfill
+    ) as update_backfill:
+        _tick(workspace_context)
+    assert update_backfill.call_count == 0
+    assert instance.get_backfill("backfill_idle_tick") == stored
+
+    # A pending retry count is still reset by an otherwise idle tick.
+    instance.update_backfill(stored.with_failure_count(1))
+    _tick(workspace_context)
+    assert check.not_none(instance.get_backfill("backfill_idle_tick")).failure_count == 0
+
+
+def test_asset_backfill_idle_tick_writes_once_a_target_asset_materializes_elsewhere(
+    instance: DagsterInstance, workspace_context: WorkspaceProcessContext
+):
+    """An idle tick still writes the backfill, advancing its scan cursor, once the scan read another
+    run's materialization of a target asset, so later ticks don't read it again.
+    """
+    asset_graph = workspace_context.create_request_context().asset_graph
+    stored = _add_backfill_with_runs_in_flight(instance, workspace_context, "backfill_backlog")
+    stored_cursor = check.not_none(stored.get_asset_backfill_data(asset_graph).latest_storage_id)
+    partition = daily_partitions_def.get_partition_keys()[0]
+
+    def materialize_outside_backfill(asset_key: str) -> int:
+        instance.report_runless_asset_event(
+            dg.AssetMaterialization(asset_key=asset_key, partition=partition)
+        )
+        return check.not_none(instance.event_log_storage.get_maximum_record_id())
+
+    def tick_writes() -> bool:
+        with mock.patch.object(
+            instance, "update_backfill", wraps=instance.update_backfill
+        ) as update_backfill:
+            _tick(workspace_context)
+        return update_backfill.call_count > 0
+
+    # a materialization of an asset the backfill doesn't target isn't read, so the tick skips
+    target_keys = stored.get_asset_backfill_data(asset_graph).target_subset.asset_keys
+    assert dg.AssetKey("not_a_target") not in target_keys
+    materialize_outside_backfill("not_a_target")
+    assert not tick_writes()
+
+    # a target asset materialization row past the tick's next cursor doesn't trigger a backfill
+    # write, the materialization row will be read on the next iteration
+    target_materialization_id = materialize_outside_backfill("daily_1")
+    with mock.patch.object(
+        asset_backfill, "_get_next_latest_storage_id", return_value=stored_cursor
+    ):
+        assert not tick_writes()
+
+    # once it's at or below the cursor, the tick writes and moves the stored cursor past it
+    assert tick_writes()
+    backfill_data = check.not_none(
+        instance.get_backfill("backfill_backlog")
+    ).get_asset_backfill_data(asset_graph)
+    assert stored_cursor < target_materialization_id
+    assert check.not_none(backfill_data.latest_storage_id) >= target_materialization_id
+    assert (
+        backfill_data.materialized_subset
+        == stored.get_asset_backfill_data(asset_graph).materialized_subset
+    )
+
+
+def test_asset_backfill_completion_does_not_overwrite_a_cancel(
+    instance: DagsterInstance, workspace_context: WorkspaceProcessContext
+):
+    """A cancel made during the tick that would mark the backfill finished isn't overwritten."""
+    backfill_id = "backfill_canceled_at_completion"
+    _add_daily_1_backfill(instance, workspace_context, backfill_id)
+    _tick(workspace_context)
+    wait_for_all_runs_to_finish(instance, timeout=30)
+
+    runs_are_complete = asset_backfill.backfill_runs_are_complete
+
+    def cancel_then_check_runs(backfill_id, instance, logger):
+        backfill = check.not_none(instance.get_backfill(backfill_id))
+        instance.update_backfill(backfill.with_status(BulkActionStatus.CANCELING))
+        return runs_are_complete(backfill_id, instance, logger)
+
+    with mock.patch.object(
+        asset_backfill, "backfill_runs_are_complete", side_effect=cancel_then_check_runs
+    ):
+        _tick(workspace_context)
+
+    assert check.not_none(instance.get_backfill(backfill_id)).status == BulkActionStatus.CANCELING
+
+
+def test_asset_backfill_stall_does_not_overwrite_a_cancel(
+    instance: DagsterInstance, workspace_context: WorkspaceProcessContext
+):
+    """A cancel made while a stalled backfill's failed partitions are computed isn't overwritten."""
+    backfill_id = "backfill_canceled_at_stall"
+    instance.add_backfill(
+        PartitionBackfill.from_asset_partitions(
+            asset_graph=workspace_context.create_request_context().asset_graph,
+            backfill_id=backfill_id,
+            tags={},
+            backfill_timestamp=get_current_timestamp(),
+            asset_selection=[dg.AssetKey("optional_output_1"), dg.AssetKey("optional_output_2")],
+            partition_names=static_partitions.get_partition_keys(),
+            dynamic_partitions_store=instance,
+            all_partitions=False,
+            title=None,
+            description=None,
+            run_config=None,
+        )
+    )
+    # optional_output_2 never materializes, so the third tick finds the backfill stalled
+    _tick(workspace_context)
+    wait_for_all_runs_to_finish(instance, timeout=30)
+    _tick(workspace_context)
+
+    is_stalled = asset_backfill._backfill_is_stalled  # noqa: SLF001
+    get_failed_subset = asset_backfill._get_failed_and_downstream_asset_graph_subset  # noqa: SLF001
+    stalled = []
+
+    def record_stall(**kwargs):
+        stalled.append(is_stalled(**kwargs))
+        return stalled[-1]
+
+    def cancel_then_get_failed_subset(*args, **kwargs):
+        if any(stalled):
+            backfill = check.not_none(instance.get_backfill(backfill_id))
+            instance.update_backfill(backfill.with_status(BulkActionStatus.CANCELING))
+        return get_failed_subset(*args, **kwargs)
+
+    with (
+        mock.patch.object(asset_backfill, "_backfill_is_stalled", side_effect=record_stall),
+        mock.patch.object(
+            asset_backfill,
+            "_get_failed_and_downstream_asset_graph_subset",
+            side_effect=cancel_then_get_failed_subset,
+        ),
+    ):
+        _tick(workspace_context)
+
+    assert any(stalled)
+    assert check.not_none(instance.get_backfill(backfill_id)).status == BulkActionStatus.CANCELING
 
 
 def test_asset_backfill_mid_iteration_cancel(
