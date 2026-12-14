@@ -269,7 +269,7 @@ def test_multiple_close():
     context.close()
 
 
-def test_open_dagster_pipes_reopens_after_close():
+def test_open_dagster_pipes_reopens_after_close() -> None:
     def _make_params_loader(is_pipes: bool = True) -> MagicMock:
         loader = MagicMock()
         loader.is_dagster_pipes_process.return_value = is_pipes
@@ -316,7 +316,7 @@ def test_open_dagster_pipes_reopens_after_close():
         PipesContext._instance = None  # noqa: SLF001
 
 
-def test_open_dagster_pipes_reopens_after_close_error():
+def test_open_dagster_pipes_reopens_after_close_error() -> None:
     pipes_loader = MagicMock()
     pipes_loader.is_dagster_pipes_process.return_value = True
 
@@ -355,7 +355,7 @@ def test_open_dagster_pipes_reopens_after_close_error():
         PipesContext._instance = None  # noqa: SLF001
 
 
-def test_open_dagster_pipes_reopens_after_non_pipes_mock_exit():
+def test_open_dagster_pipes_reopens_after_non_pipes_mock_exit() -> None:
     non_pipes_loader = MagicMock()
     non_pipes_loader.is_dagster_pipes_process.return_value = False
 
@@ -402,7 +402,7 @@ def test_open_dagster_pipes_reopens_after_non_pipes_mock_exit():
         PipesContext._instance = None  # noqa: SLF001
 
 
-def test_close_non_singleton_does_not_clear_active_singleton():
+def test_close_non_singleton_does_not_clear_active_singleton() -> None:
     pipes_loader = MagicMock()
     pipes_loader.is_dagster_pipes_process.return_value = True
     standalone = _make_external_execution_context(run_id="standalone")
@@ -420,7 +420,7 @@ def test_close_non_singleton_does_not_clear_active_singleton():
         PipesContext._instance = None  # noqa: SLF001
 
 
-def test_open_dagster_pipes_replaces_manually_set_closed_singleton():
+def test_open_dagster_pipes_replaces_manually_set_closed_singleton() -> None:
     pipes_loader = MagicMock()
     pipes_loader.is_dagster_pipes_process.return_value = True
     closed_ctx = _make_external_execution_context(run_id="old")
