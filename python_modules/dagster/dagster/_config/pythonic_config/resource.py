@@ -163,7 +163,7 @@ class ConfigurableResourceFactoryState(NamedTuple):
     resource_context: InitResourceContext | None
 
 
-class ConfigurableResourceFactory(  # ty: ignore[conflicting-metaclass]
+class ConfigurableResourceFactory(
     Config,
     TypecheckAllowPartialResourceInitParams,
     Generic[TResValue],

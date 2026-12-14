@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 from unittest import mock
 
 import botocore
@@ -214,7 +215,7 @@ def test_s3_file_manager_resource_with_profile():
 
 
 def test_s3_file_manager_resource_with_profile_pythonic() -> None:
-    resource_config = {
+    resource_config: dict[str, Any] = {
         "use_unsigned_session": True,
         "region_name": "us-west-1",
         "endpoint_url": "http://alternate-s3-host.io",

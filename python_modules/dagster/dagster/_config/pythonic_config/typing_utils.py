@@ -2,17 +2,11 @@ import sys
 from typing import TYPE_CHECKING, Annotated, Any, Generic, TypeVar, Union, cast, get_origin
 
 from pydantic import Field
+from pydantic._internal._model_construction import ModelMetaclass
 from typing_extensions import Self, dataclass_transform
 
 from dagster._config.pythonic_config.type_check_utils import safe_is_subclass
 from dagster._core.errors import DagsterInvalidDagsterTypeInPythonicConfigDefinitionError
-
-try:
-    # Pydantic 1.x
-    from pydantic._internal._model_construction import ModelMetaclass
-except ImportError:
-    # Pydantic 2.x
-    from pydantic.main import ModelMetaclass
 
 if TYPE_CHECKING:
     from dagster._config.pythonic_config import PartialResource

@@ -1,3 +1,5 @@
+from typing import Any
+
 from dagster._utils import file_relative_path
 from dagster_dbt import DbtCliResource
 from dagster_postgres.utils import get_conn_string
@@ -24,7 +26,7 @@ PG_DESTINATION_CONFIG = {
     "database": "postgres_replica",
 }
 
-AIRBYTE_CONFIG = {"host": "localhost", "port": "8000"}
+AIRBYTE_CONFIG: dict[str, Any] = {"host": "localhost", "port": "8000"}
 DBT_PROJECT_DIR = file_relative_path(__file__, "../../dbt_project")
 
 dbt_resource = DbtCliResource(project_dir=DBT_PROJECT_DIR)

@@ -560,7 +560,7 @@ def test_inherited_io_config_schemas() -> None:
             return MyIOManager(self.base_path)
 
         @classmethod
-        def output_config_schema(cls) -> MyIOManagerOutputConfigSchema:  # ty: ignore[invalid-method-override]
+        def output_config_schema(cls) -> type[MyIOManagerOutputConfigSchema]:
             return MyIOManagerOutputConfigSchema
 
     @dg.op

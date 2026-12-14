@@ -908,7 +908,7 @@ def test_from_resource_context_and_to_config_field_complex() -> None:
 
 
 def test_from_resource_context_and_to_config_empty() -> None:
-    class NoConfigResource(dg.ConfigurableResource[str]):
+    class NoConfigResource(dg.ConfigurableResource):
         def get_string(self) -> str:
             return "foo"
 

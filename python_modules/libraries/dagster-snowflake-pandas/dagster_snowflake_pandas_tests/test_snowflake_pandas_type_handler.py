@@ -1,6 +1,6 @@
 import os
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
@@ -63,7 +63,7 @@ resource_config = {
 IS_BUILDKITE = os.getenv("BUILDKITE") is not None
 
 
-SHARED_BUILDKITE_SNOWFLAKE_CONF: Mapping[str, Any] = {
+SHARED_BUILDKITE_SNOWFLAKE_CONF: dict[str, Any] = {
     "account": os.getenv("SNOWFLAKE_ACCOUNT", ""),
     "user": "BUILDKITE",
     "private_key": os.getenv("SNOWFLAKE_BUILDKITE_PRIVATE_KEY", ""),
