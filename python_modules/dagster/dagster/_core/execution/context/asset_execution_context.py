@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, AbstractSet, Any  # noqa: UP035
 
 import dagster._check as check
 from dagster._annotations import deprecated, public
+from dagster._core.decorator_utils import T_Callable
 from dagster._core.definitions.asset_checks.asset_check_spec import AssetCheckKey
 from dagster._core.definitions.assets.definition.assets_definition import AssetsDefinition
 from dagster._core.definitions.data_version import DataProvenance, DataVersion
@@ -30,8 +31,8 @@ if TYPE_CHECKING:
     from dagster._core.definitions.partitions.utils.multi import MultiPartitionKey
 
 
-def _copy_docs_from_op_execution_context(obj):
-    setattr(obj, "__doc__", getattr(OpExecutionContext, obj.__name__).__doc__)
+def _copy_docs_from_op_execution_context(obj: T_Callable) -> T_Callable:
+    setattr(obj, "__doc__", getattr(OpExecutionContext, obj.__name__).__doc__)  # ty: ignore[unresolved-attribute]
     return obj
 
 
