@@ -1,7 +1,9 @@
 import {MockedProvider} from '@apollo/client/testing';
 import {act, renderHook, waitFor} from '@testing-library/react';
+import {ComponentProps} from 'react';
 
 import {AppContext} from '../../app/AppContext';
+import {useAssetSelectionFiltering} from '../../asset-selection/useAssetSelectionFiltering';
 import {
   buildAssetKey,
   buildAssetNode,
@@ -27,7 +29,7 @@ import {
   AssetRecordsQueryVariables,
   AssetRecordsQueryVersion,
 } from '../types/useAllAssets.types';
-import {ASSET_RECORDS_QUERY, AssetRecord} from '../useAllAssets';
+import {ASSET_RECORDS_QUERY, AssetRecord, PaginatedAssetRecordsContext} from '../useAllAssets';
 
 interface MockCacheInstance {
   has: jest.Mock;
@@ -116,6 +118,128 @@ describe('useAllAssets', () => {
       expect(result.current.assetRecordsLoading).toBe(false);
     });
     expect(result.current.assets?.length).toBe(5);
+  });
+
+  describe('incremental catalog records', () => {
+    const firstPage = () =>
+      createMock({
+        nodes: [
+          buildAssetRecord({id: 'first', key: buildAssetKey({path: ['first']})}),
+          buildAssetRecord({id: 'second', key: buildAssetKey({path: ['second']})}),
+        ],
+        returnedCursor: 'second',
+      });
+    const laterPage = () =>
+      createMock({
+        cursor: 'second',
+        nodes: [buildAssetRecord({id: 'later', key: buildAssetKey({path: ['later']})})],
+        returnedCursor: 'later',
+      });
+    const setup = (mocks: ComponentProps<typeof MockedProvider>['mocks']) =>
+      renderHook(
+        () => {
+          const records = useAllAssets({batchLimit: 2});
+          const {filtered} = useAssetSelectionFiltering({
+            assets: records.assets,
+            assetSelection: 'key:"later"',
+            loading: records.assetsLoading || records.assetRecordsLoading || records.hasMore,
+          });
+          return {...records, filtered};
+        },
+        {
+          wrapper: ({children}) => (
+            <MockedProvider mocks={[...(mocks ?? []), ...buildWorkspaceMocks([], {delay: 10})]}>
+              <WorkspaceProvider>
+                <PaginatedAssetRecordsContext.Provider value={2}>
+                  {children}
+                </PaginatedAssetRecordsContext.Provider>
+              </WorkspaceProvider>
+            </MockedProvider>
+          ),
+        },
+      );
+
+    it('publishes the first page without fetching the next cursor until needed', async () => {
+      const later = laterPage();
+      const laterResult = getMockResultFn(later);
+      const {result} = setup([firstPage(), later]);
+      await waitFor(() => expect(result.current.assetRecordsLoading).toBe(false));
+      expect(result.current.assets.map((asset) => asset.key.path)).toEqual([['first'], ['second']]);
+      expect(result.current.hasMore).toBe(true);
+      expect(laterResult).not.toHaveBeenCalled();
+      expect(result.current.filtered).toEqual([]);
+
+      await act(async () => {
+        await result.current.loadAll?.();
+      });
+      expect(laterResult).toHaveBeenCalledTimes(1);
+      expect(result.current.filtered.map((asset) => asset.key.path)).toEqual([['later']]);
+      expect(result.current.hasMore).toBe(false);
+    });
+
+    it('keeps the first page and retries a failed later page', async () => {
+      const {result} = setup([
+        firstPage(),
+        {
+          request: {query: ASSET_RECORDS_QUERY, variables: {cursor: 'second', limit: 2}},
+          error: new Error('Network down'),
+        },
+        laterPage(),
+      ]);
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+      await act(async () => {
+        await result.current.loadAll?.();
+      });
+      expect(result.current.assets).toHaveLength(2);
+      expect(result.current.hasMore).toBe(true);
+      expect(result.current.paginationError).toBe(true);
+
+      await act(async () => {
+        await result.current.loadAll?.();
+      });
+      expect(result.current.assets).toHaveLength(3);
+      expect(result.current.hasMore).toBe(false);
+      expect(result.current.paginationError).toBe(false);
+    });
+
+    it('shows a retry when a shared refresh fails during full loading', async () => {
+      const {result} = setup([
+        firstPage(),
+        {request: {query: ASSET_RECORDS_QUERY, variables: {limit: 2}}, error: new Error('Offline')},
+        laterPage(),
+      ]);
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+
+      await act(async () => {
+        await Promise.all([result.current.query().catch(() => {}), result.current.loadAll?.()]);
+      });
+      expect(result.current.assets).toHaveLength(2);
+      expect(result.current.paginationError).toBe(true);
+
+      await act(async () => {
+        await result.current.loadAll?.();
+      });
+      expect(result.current.assets).toHaveLength(3);
+      expect(result.current.hasMore).toBe(false);
+    });
+
+    it('shares the next request and refreshes only already visited pages', async () => {
+      const later = laterPage();
+      const laterResult = getMockResultFn(later);
+      const {result} = setup([firstPage(), firstPage(), later]);
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+      await act(async () => {
+        await result.current.query();
+      });
+      expect(result.current.assets).toHaveLength(2);
+      expect(laterResult).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await Promise.all([result.current.loadMore?.(), result.current.loadMore?.()]);
+      });
+      expect(laterResult).toHaveBeenCalledTimes(1);
+      expect(result.current.assets).toHaveLength(3);
+    });
   });
 
   it('clears assetsLoading once the workspace loads, before the records arrive', async () => {
