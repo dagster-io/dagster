@@ -4,13 +4,14 @@
 
 ### New
 
-- Use dedicated request helpers for S3-backed artifact and storage operations.
 - [ui] The Tokens tab and the Provisioning page now show when each token was last used.
 
-### Bugfixes
+### Security
 
-- Removed dependency on `orjson` from Dagster+ packages.
-- [dagster-dbt] Removed dependency on `orjson`.
+- Fixed an issue in `dagster-cloud`, `dagster-cloud-cli`, `dagster-dg-cli`, and `dagster-rest-resources` where short-lived presigned Amazon S3 URLs could appear in logs and error messages when certain file transfers failed or were retried. See the following security advisories for affected versions, potential impact, and upgrade instructions:
+  - [GHSA-qvwh-82p5-wch3](https://github.com/dagster-io/dagster/security/advisories/GHSA-qvwh-82p5-wch3) — Dagster+ Serverless workflows (High).
+  - [GHSA-rh7c-vh57-5v55](https://github.com/dagster-io/dagster/security/advisories/GHSA-rh7c-vh57-5v55) — Dagster+ Hybrid and Serverless workflows (Medium).
+- Removed the `orjson` dependency from Dagster+ packages and `dagster-dbt` as a precaution following reports of security vulnerabilities in the library.
 
 ## 1.13.33 (core) / 0.29.33 (libraries)
 
