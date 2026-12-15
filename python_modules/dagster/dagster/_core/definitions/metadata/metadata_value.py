@@ -674,7 +674,8 @@ class JsonMetadataValue(
             # check that the value is JSON serializable (and do any transformation
             # that json.dumps would do under the hood, like enums to string values)
             data = json.loads(json.dumps(data))
-        except TypeError:
+        except Exception:
+            # `@record`s raise a plain Exception when iterated, so TypeError alone is not enough
             raise DagsterInvalidMetadata("Value is not JSON serializable.")
         return super().__new__(cls, data=data)
 
