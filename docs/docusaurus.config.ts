@@ -31,7 +31,6 @@ const config: Config = {
     require.resolve('docusaurus-plugin-sass'),
     require.resolve('docusaurus-plugin-image-zoom'),
     require.resolve('./src/plugins/scoutos'),
-    require.resolve('./src/plugins/segment'),
     require.resolve('./src/plugins/sidebar-scroll-into-view'),
     require.resolve('./src/plugins/root-url-without-trailing-slash'),
     require.resolve('./src/plugins/llms-txt'),
