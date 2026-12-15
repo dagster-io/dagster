@@ -13,7 +13,11 @@ from dagster._core.execution.plan.outputs import StepOutputHandle
 from dagster._core.execution.plan.state import KnownExecutionState, _all_logs_by_page
 from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.execution.retries import RetryMode
-from dagster._core.execution.stats import SUSPENDED_MARKER, StepEventStatus
+from dagster._core.execution.stats import (
+    SUSPENDED_MARKER,
+    StepEventStatus,
+    build_run_step_stats_snapshot_from_events,
+)
 from dagster._core.storage.dagster_run import DagsterRunStatus
 from dagster._core.storage.event_log.base import EventLogConnection
 
@@ -174,7 +178,7 @@ def test_resumed_run_reruns_suspended_step_then_downstream():
             DagsterEventType.STEP_RESUMED,
             DagsterEventType.STEP_SUCCESS,
         ]
-        # Step stats see one attempt with a "suspended" marker spanning the wait, not two attempts.
+        # Step stats see one attempt drawn as two boxes, with a "suspended" marker over the gap.
         [stats] = [
             s
             for s in instance.get_run_step_stats(result.run_id)
@@ -184,8 +188,57 @@ def test_resumed_run_reruns_suspended_step_then_downstream():
         assert stats.status == StepEventStatus.SUCCESS
         [marker] = stats.markers
         assert marker.key == SUSPENDED_MARKER
-        assert marker.start_time is not None and marker.end_time is not None
-        assert marker.start_time <= marker.end_time
+        before, after = stats.attempts_list
+        assert before.end_time == marker.start_time
+        assert after.start_time == marker.end_time
+        assert after.end_time == stats.end_time
+        # The box that ended with the suspension is keyed, so the UI draws it as suspended.
+        assert [box.key for box in stats.attempts_list] == [SUSPENDED_MARKER, None]
+
+
+def test_a_step_that_suspends_twice_keys_both_suspended_boxes():
+    with dg.instance_for_test() as instance:
+        result = job_def.execute_in_process(instance=instance)
+        # Resumed while the work still runs, so the step suspends again.
+        _resume(instance, result.run_id)
+        assert _run(instance, result.run_id).status == DagsterRunStatus.SUSPENDED
+        EXTERNAL_STATE["state"] = "COMPLETED"
+        _resume(instance, result.run_id)
+        assert _run(instance, result.run_id).status == DagsterRunStatus.SUCCESS
+
+        [stats] = [
+            s
+            for s in instance.get_run_step_stats(result.run_id)
+            if s.step_key == "waits_on_external"
+        ]
+        assert stats.attempts == 1
+        assert [box.key for box in stats.attempts_list] == [
+            SUSPENDED_MARKER,
+            SUSPENDED_MARKER,
+            None,
+        ]
+
+
+@pytest.mark.parametrize("suspensions", [1, 2])
+def test_step_stats_built_a_few_events_at_a_time_match_building_them_at_once(suspensions: int):
+    """Dagster+ stores step stats built from a stored copy plus the events after it."""
+    with dg.instance_for_test() as instance:
+        result = job_def.execute_in_process(instance=instance)
+        for _ in range(suspensions - 1):
+            _resume(instance, result.run_id)
+        EXTERNAL_STATE["state"] = "COMPLETED"
+        _resume(instance, result.run_id)
+        assert _run(instance, result.run_id).status == DagsterRunStatus.SUCCESS
+
+        entries = instance.all_logs(result.run_id)
+        at_once = build_run_step_stats_snapshot_from_events(result.run_id, entries)
+        snapshot = None
+        for entry in entries:
+            snapshot = build_run_step_stats_snapshot_from_events(result.run_id, [entry], snapshot)
+        assert snapshot is not None
+        assert snapshot.step_key_stats == at_once.step_key_stats
+        [stats] = [s for s in at_once.step_key_stats if s.step_key == "waits_on_external"]
+        assert [box.key for box in stats.attempts_list] == [SUSPENDED_MARKER] * suspensions + [None]
 
 
 def test_resumed_run_fails_when_the_resumed_step_fails():
@@ -662,7 +715,7 @@ def test_a_resumed_retry_keeps_its_retry_number():
             DagsterEventType.STEP_RESUMED,
             DagsterEventType.STEP_SUCCESS,
         ]
-        # Two attempts, the second with a closed "suspended" segment for the wait.
+        # Two attempts, the second drawn as two boxes around a closed "suspended" segment.
         [stats] = [
             s
             for s in instance.get_run_step_stats(result.run_id)
@@ -670,7 +723,10 @@ def test_a_resumed_retry_keeps_its_retry_number():
         ]
         assert stats.attempts == 2
         [marker] = [m for m in stats.markers if m.key == SUSPENDED_MARKER]
-        assert marker.start_time is not None and marker.end_time is not None
+        _, before, after = stats.attempts_list
+        assert before.end_time == marker.start_time
+        assert after.start_time == marker.end_time
+        assert [box.key for box in stats.attempts_list] == [None, SUSPENDED_MARKER, None]
 
 
 _LIFECYCLE = {

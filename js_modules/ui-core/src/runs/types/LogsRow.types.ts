@@ -1361,6 +1361,7 @@ export type LogsRowStructuredFragment_ExternalRunLaunchedEvent = {
       }
     | {__typename: 'UrlMetadataEntry'; url: string; label: string; description: string | null}
   >;
+  assetKeys: Array<{__typename: 'AssetKey'; path: Array<string>}>;
 };
 
 export type LogsRowStructuredFragment_ExternalRunResultFetchedEvent = {

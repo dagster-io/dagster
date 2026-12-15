@@ -148,6 +148,11 @@ export const LOGS_ROW_STRUCTURED_FRAGMENT = gql`
         path
       }
     }
+    ... on ExternalRunLaunchedEvent {
+      assetKeys {
+        path
+      }
+    }
     ... on ExecutionStepFailureEvent {
       errorSource
       failureMetadata {

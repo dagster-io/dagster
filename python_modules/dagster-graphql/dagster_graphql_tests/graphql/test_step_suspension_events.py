@@ -23,6 +23,14 @@ query RunEventsQuery($runId: ID!) {
   runOrError(runId: $runId) {
     __typename
     ... on Run {
+      stepStats {
+        attempts {
+          key
+        }
+        markers {
+          key
+        }
+      }
       eventConnection {
         events {
           __typename
@@ -88,3 +96,7 @@ def test_suspended_and_resumed_steps_render_in_run_logs():
             "markerEnd": "suspended",
         },
     ]
+    # The step's box before the suspension is keyed, so the UI draws it as suspended.
+    [step_stats] = gql_result.data["runOrError"]["stepStats"]
+    assert step_stats["attempts"] == [{"key": "suspended"}, {"key": None}]
+    assert {"key": "suspended"} in step_stats["markers"]

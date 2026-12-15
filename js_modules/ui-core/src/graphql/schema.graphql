@@ -486,6 +486,7 @@ type RunStepStats implements PipelineRunStepStats {
 type RunMarker {
   startTime: Float
   endTime: Float
+  key: String
 }
 
 type RunStartEvent implements MessageEvent & RunEvent {

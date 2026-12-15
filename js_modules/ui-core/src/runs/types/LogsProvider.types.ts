@@ -1561,6 +1561,7 @@ export type PipelineRunLogsSubscription = {
                     description: string | null;
                   }
               >;
+              assetKeys: Array<{__typename: 'AssetKey'; path: Array<string>}>;
             }
           | {
               __typename: 'ExternalRunResultFetchedEvent';
@@ -5623,6 +5624,7 @@ export type RunLogsSubscriptionSuccessFragment = {
             }
           | {__typename: 'UrlMetadataEntry'; url: string; label: string; description: string | null}
         >;
+        assetKeys: Array<{__typename: 'AssetKey'; path: Array<string>}>;
       }
     | {
         __typename: 'ExternalRunResultFetchedEvent';
@@ -9669,6 +9671,7 @@ export type RunLogsQuery = {
                     description: string | null;
                   }
               >;
+              assetKeys: Array<{__typename: 'AssetKey'; path: Array<string>}>;
             }
           | {
               __typename: 'ExternalRunResultFetchedEvent';
@@ -12299,6 +12302,6 @@ export type RunLogsQuery = {
     | {__typename: 'RunNotFoundError'};
 };
 
-export const PipelineRunLogsSubscriptionVersion = '1fef76dfc3116df896a129a3e98e3071ced9a72b302b9e551dbcd5b28e7037cd';
+export const PipelineRunLogsSubscriptionVersion = '9a20dd8a09d7b5d1ea4d42ac4c6866b92aaf2253c72b74ced585786b8a9f6049';
 
-export const RunLogsQueryVersion = 'f81b9500cc7636e8bc477dbef44c955a449171ed951c2ffabd55c00f36aea8af';
+export const RunLogsQueryVersion = '95ab3fd35fc844406dca41462c675ea06e19241ab40e85b6dcdf3e0d02429d11';

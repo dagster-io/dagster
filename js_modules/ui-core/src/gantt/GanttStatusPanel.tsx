@@ -37,10 +37,11 @@ export const GanttStatusPanel = React.memo(
     onHighlightStep,
   }: GanttStatusPanelProps) => {
     const selectedKeysSet = React.useMemo(() => new Set(selection.keys), [selection.keys]);
-    const {preparing, executing, errored, succeeded, notExecuted} = React.useMemo(() => {
+    const {preparing, executing, suspended, errored, succeeded, notExecuted} = React.useMemo(() => {
       const keys = Object.keys(metadata.steps);
       const preparing = [];
       const executing = [];
+      const suspended = [];
       const errored = [];
       const succeeded = [];
       const notExecuted = [];
@@ -54,6 +55,9 @@ export const GanttStatusPanel = React.memo(
           case IStepState.RUNNING:
           case IStepState.UNKNOWN:
             executing.push(key);
+            break;
+          case IStepState.SUSPENDED:
+            suspended.push(key);
             break;
           case IStepState.FAILED:
             errored.push(key);
@@ -71,7 +75,7 @@ export const GanttStatusPanel = React.memo(
           notExecuted.push(name);
         }
       }
-      return {preparing, executing, errored, succeeded, notExecuted};
+      return {preparing, executing, suspended, errored, succeeded, notExecuted};
     }, [metadata, graph]);
 
     const renderStepItem = (stepName: string) => (
@@ -113,6 +117,11 @@ export const GanttStatusPanel = React.memo(
             )}
           </div>
         </SidebarSection>
+        {suspended.length > 0 ? (
+          <SidebarSection title={`Suspended (${suspended.length})`}>
+            <div>{suspended.map(renderStepItem)}</div>
+          </SidebarSection>
+        ) : null}
         <SidebarSection title={`Errored (${errored.length})`}>
           <div>
             {errored.length === 0 ? (

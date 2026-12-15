@@ -33,11 +33,13 @@ export type RunStepStatsQuery = {
             __typename: 'RunMarker';
             startTime: number | null;
             endTime: number | null;
+            key: string | null;
           }>;
           markers: Array<{
             __typename: 'RunMarker';
             startTime: number | null;
             endTime: number | null;
+            key: string | null;
           }>;
         }>;
       }
@@ -53,8 +55,18 @@ export type RunStepStatsFragment = {
     status: Types.StepEventStatus | null;
     startTime: number | null;
     endTime: number | null;
-    attempts: Array<{__typename: 'RunMarker'; startTime: number | null; endTime: number | null}>;
-    markers: Array<{__typename: 'RunMarker'; startTime: number | null; endTime: number | null}>;
+    attempts: Array<{
+      __typename: 'RunMarker';
+      startTime: number | null;
+      endTime: number | null;
+      key: string | null;
+    }>;
+    markers: Array<{
+      __typename: 'RunMarker';
+      startTime: number | null;
+      endTime: number | null;
+      key: string | null;
+    }>;
   }>;
 };
 
@@ -619,4 +631,4 @@ export type RunMetadataProviderMessageFragment =
   | RunMetadataProviderMessageFragment_StepWorkerStartedEvent
   | RunMetadataProviderMessageFragment_StepWorkerStartingEvent;
 
-export const RunStepStatsQueryVersion = '77d73353a4aea095bfa241903122abf14eb38341c5869a9688b70c0d53f5a167';
+export const RunStepStatsQueryVersion = '01514964ac1bdd6f1db16da7e5ca0253133f65323293baecc8ccdcc0805b5e9f';

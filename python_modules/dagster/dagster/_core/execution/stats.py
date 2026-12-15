@@ -261,18 +261,23 @@ def build_run_step_stats_snapshot_from_events(
         by_step_key[step_key]["attempts"] = int(by_step_key[step_key].get("attempts") or 0) + 1
         by_step_key[step_key]["partial_attempt_start"] = event.timestamp
 
-    def _close_attempt(step_key: str, event: EventLogEntry) -> None:
+    def _close_attempt(step_key: str, event: EventLogEntry, *, suspended: bool = False) -> None:
         start_time = by_step_key[step_key].get("partial_attempt_start")
 
         if start_time is None:
             # this should only happen if the step was retried before starting (weird)
-            by_step_key[step_key]["attempts"] = int(by_step_key[step_key].get("attempts") or 0) + 1
+            if not suspended:
+                by_step_key[step_key]["attempts"] = (
+                    int(by_step_key[step_key].get("attempts") or 0) + 1
+                )
             start_time = event.timestamp
 
         attempts[step_key].append(
             RunStepMarker(
                 start_time=start_time,
                 end_time=event.timestamp,
+                # so the UI draws the box as suspended rather than as a retry
+                key=SUSPENDED_MARKER if suspended else None,
             )
         )
         by_step_key[step_key]["partial_attempt_start"] = None
@@ -295,16 +300,18 @@ def build_run_step_stats_snapshot_from_events(
             _open_attempt(step_key, event)
         if dagster_event.event_type == DagsterEventType.STEP_RESTARTED:
             _open_attempt(step_key, event)
-        # A suspension does not end the attempt: the step keeps one box on the timeline, and the
-        # time between STEP_SUSPENDED and STEP_RESUMED is recorded as a "suspended" marker in it.
-        # TODO: only the latest wait is kept. A step that suspends again after a resume records a
-        # second STEP_SUSPENDED, which replaces the first segment on the timeline.
+        # A suspension ends the step's box on the timeline and a resume starts another, without
+        # counting as a retry. The wait between them is recorded as a "suspended" marker.
+        # TODO: only the latest wait's marker is kept. A step that suspends again after a resume
+        # records a second STEP_SUSPENDED, which replaces the first marker; every box is kept.
         if dagster_event.event_type == DagsterEventType.STEP_SUSPENDED:
+            _close_attempt(step_key, event, suspended=True)
             markers[step_key][SUSPENDED_MARKER] = {
                 "key": SUSPENDED_MARKER,
                 "start": event.timestamp,
             }
         if dagster_event.event_type == DagsterEventType.STEP_RESUMED:
+            by_step_key[step_key]["partial_attempt_start"] = event.timestamp
             markers[step_key].setdefault(SUSPENDED_MARKER, {"key": SUSPENDED_MARKER})["end"] = (
                 event.timestamp
             )

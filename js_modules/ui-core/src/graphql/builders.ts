@@ -5319,6 +5319,7 @@ type RunLauncher = {
 type RunMarker = {
   __typename: 'RunMarker';
   endTime: Maybe<Scalars['Float']['output']>;
+  key: Maybe<Scalars['String']['output']>;
   startTime: Maybe<Scalars['Float']['output']>;
 };
 
@@ -15630,6 +15631,7 @@ export const buildRunMarker = (
   return {
     __typename: 'RunMarker',
     endTime: overrides && overrides.hasOwnProperty('endTime') ? overrides.endTime! : 5.6,
+    key: overrides && overrides.hasOwnProperty('key') ? overrides.key! : 'tubineus',
     startTime: overrides && overrides.hasOwnProperty('startTime') ? overrides.startTime! : 3.5,
   };
 };

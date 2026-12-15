@@ -359,6 +359,7 @@ const addChildren = (boxes: GanttChartBox[], box: GanttChartBox, lookups: Layout
 
 const TextColorForStates = {
   [IStepState.RUNNING]: Colors.textBlue(),
+  [IStepState.SUSPENDED]: Colors.textLight(),
   [IStepState.RETRY_REQUESTED]: Colors.accentWhite(),
   [IStepState.SUCCEEDED]: Colors.accentWhite(),
   [IStepState.FAILED]: Colors.accentWhite(),
@@ -368,6 +369,7 @@ const TextColorForStates = {
 
 const BackgroundColorForStates = {
   [IStepState.RUNNING]: Colors.backgroundBlue(),
+  [IStepState.SUSPENDED]: Colors.backgroundLight(),
   [IStepState.RETRY_REQUESTED]: Colors.accentYellow(),
   [IStepState.SUCCEEDED]: Colors.accentGreen(),
   [IStepState.FAILED]: Colors.accentRed(),

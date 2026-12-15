@@ -267,15 +267,19 @@ const GanttChartInner = React.memo((props: GanttChartInnerProps) => {
   }, [scale, lostWebsocket, exitedAt]);
 
   // Kick off the Gantt animation. This will continue until the effect above determines that
-  // the run is complete or that the connection is lost.
+  // the run is complete or that the connection is lost. A suspended run that resumes clears
+  // exitedAt, which starts it again.
   React.useEffect(() => {
+    if (exitedAt) {
+      return;
+    }
     animationRequest.current = requestAnimationFrame(animate);
     return () => {
       if (animationRequest.current) {
         cancelAnimationFrame(animationRequest.current);
       }
     };
-  }, [animate]);
+  }, [animate, exitedAt]);
 
   // Listen for events specifying hover time (eg: a marker at a particular timestamp)
   // and sync them to our React state for display.

@@ -3,6 +3,7 @@ import {useMemo} from 'react';
 
 import {LogsProviderLogs} from './LogsProvider';
 import {RunContext} from './RunContext';
+import {doneStatuses} from './RunStatuses';
 import {gql, useQuery} from '../apollo-client';
 import {flattenOneLevel} from '../util/flattenOneLevel';
 import {RunFragment} from './types/RunFragments.types';
@@ -12,21 +13,28 @@ import {
   RunStepStatsQuery,
   RunStepStatsQueryVariables,
 } from './types/RunMetadataProvider.types';
-import {StepEventStatus} from '../graphql/types';
+import {RunStatus, StepEventStatus} from '../graphql/types';
 import {METADATA_ENTRY_FRAGMENT} from '../metadata/MetadataEntryFragment';
 
 export enum IStepState {
   PREPARING = 'preparing',
   RETRY_REQUESTED = 'retry-requested',
   RUNNING = 'running',
+  // the attempt ended with the step waiting on work outside the run; it is not done
+  SUSPENDED = 'suspended',
   SUCCEEDED = 'succeeded',
   SKIPPED = 'skipped',
   FAILED = 'failed',
   UNKNOWN = 'unknown', // run exited without step reaching a final state
 }
 
+// The key the server gives a step's "suspended" marker, and a box that ended with the step suspending
+export const SUSPENDED_MARKER_KEY = 'suspended';
+
 const BOX_EXIT_STATES = [
   IStepState.RETRY_REQUESTED,
+  // a resumed step starts a new box when it runs again
+  IStepState.SUSPENDED,
   IStepState.SUCCEEDED,
   IStepState.FAILED,
   IStepState.UNKNOWN,
@@ -115,7 +123,7 @@ export const extractLogCaptureStepsFromLegacySteps = (stepKeys: string[]) => {
 
 const fromTimestamp = (ts: number | null) => (ts ? Math.floor(ts * 1000) : undefined);
 
-function extractMetadataFromRun(
+export function extractMetadataFromRun(
   run: RunFragment | null = null,
   stepStats: RunStepStatsFragment['stepStats'] = [],
 ): IRunMetadataDict {
@@ -134,17 +142,41 @@ function extractMetadataFromRun(
   }
   if (run.endTime) {
     metadata.exitedAt = fromTimestamp(run.endTime);
+  } else if (
+    run.status === RunStatus.SUSPENDED ||
+    (run.status === RunStatus.QUEUED && run.startTime) // queued to resume
+  ) {
+    // A suspended run has no worker until it resumes, so it is treated as exited, as the run log
+    // does. The run suspends right after its steps' last event.
+    let lastStepEventAt = 0;
+    for (const stepStat of stepStats) {
+      for (const time of [
+        stepStat.endTime,
+        ...stepStat.attempts.map((attempt) => attempt.endTime),
+        ...stepStat.markers.flatMap((marker) => [marker.startTime, marker.endTime]),
+      ]) {
+        lastStepEventAt = Math.max(lastStepEventAt, time ?? 0);
+      }
+    }
+    metadata.exitedAt = fromTimestamp(lastStepEventAt);
   }
 
   stepStats.forEach((stepStat) => {
+    // A step whose "suspended" marker is still open waits on work outside the run, as the run log
+    // shows it, unless the run has ended.
+    const suspendedAt = doneStatuses.has(run.status)
+      ? null
+      : (stepStat.markers.find(
+          (marker) => marker.key === SUSPENDED_MARKER_KEY && marker.endTime === null,
+        )?.startTime ?? null);
     metadata.steps[stepStat.stepKey] = {
       // state:
       // current state
-      state: stepStatusToStepState(stepStat.status),
+      state: suspendedAt !== null ? IStepState.SUSPENDED : stepStatusToStepState(stepStat.status),
 
       // execution start and stop (user-code) inclusive of all retries
       start: fromTimestamp(stepStat.startTime),
-      end: fromTimestamp(stepStat.endTime),
+      end: fromTimestamp(suspendedAt ?? stepStat.endTime),
 
       // current state + prev state transition times
       transitions: [],
@@ -156,10 +188,7 @@ function extractMetadataFromRun(
           ({
             start: fromTimestamp(attempt.startTime),
             end: fromTimestamp(attempt.endTime),
-            exitState:
-              idx === stepStat.attempts.length - 1
-                ? stepStatusToStepState(stepStat.status)
-                : IStepState.RETRY_REQUESTED,
+            exitState: attemptExitState(stepStat, attempt, idx),
           }) as IStepAttempt,
       ),
 
@@ -167,13 +196,31 @@ function extractMetadataFromRun(
       markers: stepStat.markers.map((marker, idx) => ({
         start: fromTimestamp(marker.startTime),
         end: fromTimestamp(marker.endTime),
-        key: `marker_${idx}`,
+        // the same key the run log gives the marker
+        key: marker.key ?? `marker_${idx}`,
       })),
     };
   });
 
   return metadata;
 }
+
+type StepStat = RunStepStatsFragment['stepStats'][number];
+
+const attemptExitState = (
+  stepStat: StepStat,
+  attempt: StepStat['attempts'][number],
+  idx: number,
+): IStepState => {
+  // The server keys an attempt that ended with the step suspending.
+  if (attempt.key === SUSPENDED_MARKER_KEY) {
+    return IStepState.SUSPENDED;
+  }
+  if (idx === stepStat.attempts.length - 1) {
+    return stepStatusToStepState(stepStat.status);
+  }
+  return IStepState.RETRY_REQUESTED;
+};
 
 const stepStatusToStepState = (status: StepEventStatus | null) => {
   switch (status) {
@@ -195,7 +242,9 @@ const refineMarkerEvent = (log: RunMetadataProviderMessageFragment) => {
     log.__typename === 'ResourceInitStartedEvent' ||
     log.__typename === 'ResourceInitSuccessEvent' ||
     log.__typename === 'StepWorkerStartedEvent' ||
-    log.__typename === 'StepWorkerStartingEvent'
+    log.__typename === 'StepWorkerStartingEvent' ||
+    log.__typename === 'ExecutionStepSuspendedEvent' ||
+    log.__typename === 'ExecutionStepResumedEvent'
   ) {
     return log;
   }
@@ -222,6 +271,10 @@ export function extractMetadataFromLogs(
     return marker;
   };
 
+  // Latest run suspension and resume, compared after the loop since logs may not arrive in order
+  let runSuspendedAt: number | undefined;
+  let runResumedAt = 0;
+
   const upsertState = (step: IStepMetadata, time: number, state: IStepState) => {
     step.transitions.push({time, state});
     step.state = state;
@@ -239,6 +292,12 @@ export function extractMetadataFromLogs(
     if (log.__typename === 'RunStartEvent') {
       metadata.startedPipelineAt = timestamp;
     }
+    if (log.__typename === 'RunSuspendedEvent') {
+      runSuspendedAt = Math.max(timestamp, runSuspendedAt ?? 0);
+    }
+    if (log.__typename === 'RunResumedEvent') {
+      runResumedAt = Math.max(timestamp, runResumedAt);
+    }
     if (
       log.__typename === 'RunFailureEvent' ||
       log.__typename === 'RunSuccessEvent' ||
@@ -246,7 +305,7 @@ export function extractMetadataFromLogs(
     ) {
       metadata.exitedAt = timestamp;
       for (const step of Object.values(metadata.steps)) {
-        if (step.state === IStepState.RUNNING) {
+        if (step.state === IStepState.RUNNING || step.state === IStepState.SUSPENDED) {
           upsertState(step, timestamp, IStepState.UNKNOWN);
         }
       }
@@ -335,6 +394,12 @@ export function extractMetadataFromLogs(
         upsertState(step, timestamp + 1, IStepState.PREPARING);
       } else if (log.__typename === 'ExecutionStepRestartEvent') {
         upsertState(step, timestamp, IStepState.RUNNING);
+      } else if (log.__typename === 'ExecutionStepSuspendedEvent') {
+        upsertState(step, timestamp, IStepState.SUSPENDED);
+        step.end = Math.max(timestamp, step.end || 0);
+      } else if (log.__typename === 'ExecutionStepResumedEvent') {
+        upsertState(step, timestamp, IStepState.RUNNING);
+        step.end = undefined;
       } else if (log.__typename === 'ObjectStoreOperationEvent') {
         // this indicates the step was skipped and its previous intermediates were copied
         // so we will drop the step because we didn't execute it
@@ -348,6 +413,15 @@ export function extractMetadataFromLogs(
   });
 
   // Post processing
+
+  // A suspended run has no worker until it resumes, so it is treated as exited meanwhile.
+  if (
+    metadata.exitedAt === undefined &&
+    runSuspendedAt !== undefined &&
+    runSuspendedAt > runResumedAt
+  ) {
+    metadata.exitedAt = runSuspendedAt;
+  }
 
   for (const step of Object.values(metadata.steps)) {
     // Sort step transitions because logs may not arrive in order
@@ -363,7 +437,9 @@ export function extractMetadataFromLogs(
         attempt = {start: t.time};
         step.attempts.push(attempt);
       }
-      if (attempt && BOX_EXIT_STATES.includes(t.state)) {
+      // UNKNOWN closes an attempt the run's exit left open; a suspended attempt keeps its end.
+      const keepsItsEnd = t.state === IStepState.UNKNOWN && attempt?.end !== undefined;
+      if (attempt && BOX_EXIT_STATES.includes(t.state) && !keepsItsEnd) {
         attempt.end = t.time;
         attempt.exitState = t.state;
       }
@@ -432,10 +508,12 @@ const RUN_STEP_STATS_QUERY = gql`
       attempts {
         startTime
         endTime
+        key
       }
       markers {
         startTime
         endTime
+        key
       }
     }
   }

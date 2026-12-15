@@ -187,8 +187,8 @@ class GrapheneExecutionStepRestartEvent(graphene.ObjectType):
 
 class GrapheneExecutionStepSuspendedEvent(graphene.ObjectType):
     """The attempt ended with the step suspended, waiting on work outside the run; the step is
-    not done. Opens the "suspended" marker so the wait shows as a segment of one step, not a
-    second attempt.
+    not done. Ends the step's box on the run timeline and opens the "suspended" marker, which
+    spans the wait until the step resumes in a new box. It is not a retry.
     """
 
     class Meta:
@@ -829,6 +829,13 @@ class GraphenePipelineRunStepStats(graphene.Interface):
 class GrapheneRunMarker(graphene.ObjectType):
     startTime = graphene.Field(graphene.Float)
     endTime = graphene.Field(graphene.Float)
+    key = graphene.Field(
+        graphene.String,
+        description=(
+            'The marker\'s key. On a step attempt, "suspended" if the attempt ended with the step'
+            " suspending."
+        ),
+    )
 
     class Meta:
         name = "RunMarker"
@@ -864,11 +871,15 @@ class GrapheneRunStepStats(graphene.ObjectType):
                 GrapheneExpectationResult(result) for result in stats.expectation_results
             ],
             attempts=[
-                GrapheneRunMarker(startTime=attempt.start_time, endTime=attempt.end_time)
+                GrapheneRunMarker(
+                    startTime=attempt.start_time, endTime=attempt.end_time, key=attempt.key
+                )
                 for attempt in stats.attempts_list
             ],
             markers=[
-                GrapheneRunMarker(startTime=marker.start_time, endTime=marker.end_time)
+                GrapheneRunMarker(
+                    startTime=marker.start_time, endTime=marker.end_time, key=marker.key
+                )
                 for marker in stats.markers
             ],
         )

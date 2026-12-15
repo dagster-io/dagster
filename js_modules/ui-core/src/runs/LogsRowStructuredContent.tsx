@@ -91,7 +91,6 @@ export const LogsRowStructuredContent = ({node, metadata}: IStructuredContentPro
     case 'ExecutionStepRestartEvent':
     case 'ExecutionStepSuspendedEvent':
     case 'ExecutionStepResumedEvent':
-    case 'ExternalRunLaunchedEvent':
     case 'ExternalRunResultFetchedEvent':
       return <DefaultContent message={node.message} eventType={eventType} />;
 
@@ -156,6 +155,15 @@ export const LogsRowStructuredContent = ({node, metadata}: IStructuredContentPro
           eventType={eventType}
           timestamp={node.timestamp}
           partition={node.partition}
+        />
+      );
+    case 'ExternalRunLaunchedEvent':
+      return (
+        <ExternalRunLaunchedContent
+          message={node.message}
+          assetKeys={node.assetKeys}
+          metadataEntries={node.metadataEntries}
+          eventType={eventType}
         />
       );
     case 'AssetMaterializationPlannedEvent':
@@ -472,6 +480,51 @@ const AssetCheckEvaluationContent = ({
   );
 };
 
+const ViewAssetLink = ({to}: {to: string}) => (
+  <span style={{marginLeft: 10}}>
+    [<MetadataEntryLink to={to}>View Asset</MetadataEntryLink>]
+  </span>
+);
+
+// The engine, external id and URL come through metadataEntries.
+const ExternalRunLaunchedContent = ({
+  message,
+  assetKeys,
+  metadataEntries,
+  eventType,
+}: {
+  message: string;
+  assetKeys: AssetKey[];
+  metadataEntries: MetadataEntryFragment[];
+  eventType: string;
+}) => {
+  // The launch comes before the assets are materialized, so the links go to each asset's
+  // current page rather than to the asset as of this event.
+  const rows: LogRowStructuredRow[] = assetKeys.map((assetKey) => ({
+    label: 'asset_key',
+    item: (
+      <>
+        {displayNameForAssetKey(assetKey)}
+        <ViewAssetLink to={assetDetailsPathForKey(assetKey)} />
+      </>
+    ),
+  }));
+
+  return (
+    <DefaultContent message={message} eventType={eventType}>
+      <>
+        {rows.length ? (
+          <LogRowStructuredContentTable
+            styles={metadataEntries.length ? {paddingBottom: 0} : {}}
+            rows={rows}
+          />
+        ) : null}
+        <MetadataEntries entries={metadataEntries} />
+      </>
+    </DefaultContent>
+  );
+};
+
 const AssetMetadataContent = ({
   message,
   assetKey,
@@ -497,11 +550,7 @@ const AssetMetadataContent = ({
 
   const to = assetDetailsPathForKey(assetKey, {asOf: timestamp});
 
-  const assetDashboardLink = (
-    <span style={{marginLeft: 10}}>
-      [<MetadataEntryLink to={to}>View Asset</MetadataEntryLink>]
-    </span>
-  );
+  const assetDashboardLink = <ViewAssetLink to={to} />;
 
   // Note: No memoization here - log row content components are memoized higher up
 
