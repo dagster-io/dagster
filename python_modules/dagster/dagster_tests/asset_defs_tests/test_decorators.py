@@ -553,8 +553,8 @@ def test_invoking_asset_with_context():
         assert isinstance(context, dg.AssetExecutionContext)
         return arg1
 
-    ctx = dg.build_asset_context()
-    out = asset_with_context(ctx, 1)
+    with dg.build_asset_context() as ctx:
+        out = asset_with_context(ctx, 1)
     assert out == 1
 
 

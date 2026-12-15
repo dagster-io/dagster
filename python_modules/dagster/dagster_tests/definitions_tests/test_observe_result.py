@@ -60,8 +60,8 @@ def test_return_observe_result_with_asset_checks():
         assert asset_check_executions[0].status == AssetCheckExecutionRecordStatus.SUCCEEDED
 
         # direct invocation
-        context = dg.build_asset_context()
-        direct_results = ret_checks(context)
+        with dg.build_asset_context() as context:
+            direct_results = ret_checks(context)
         assert direct_results
 
 
@@ -464,7 +464,6 @@ def test_observe_result_with_partitions_direct_invocation():
     def partitioned_asset(context: AssetExecutionContext) -> dg.ObserveResult:
         return dg.ObserveResult(metadata={"key": context.partition_key})
 
-    context = dg.build_op_context(partition_key="red")
-
-    res = partitioned_asset(context)
+    with dg.build_op_context(partition_key="red") as context:
+        res = partitioned_asset(context)
     assert res.metadata["key"] == "red"

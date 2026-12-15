@@ -133,15 +133,15 @@ def test_op_invocation_with_resources():
 
     # Ensure that error is raised when we attempt to invoke with a context without the required
     # resource.
-    context = dg.build_op_context()
-    with pytest.raises(
-        dg.DagsterInvalidDefinitionError,
-        match="resource with key 'foo' required by op 'op_requires_resources' was not provided",
-    ):
-        op_requires_resources(context)
+    with dg.build_op_context() as context:
+        with pytest.raises(
+            dg.DagsterInvalidDefinitionError,
+            match="resource with key 'foo' required by op 'op_requires_resources' was not provided",
+        ):
+            op_requires_resources(context)
 
-    context = dg.build_op_context(resources={"foo": "bar"})
-    assert op_requires_resources(context) == "bar"
+    with dg.build_op_context(resources={"foo": "bar"}) as context:
+        assert op_requires_resources(context) == "bar"
 
 
 def test_op_invocation_with_cm_resource():
@@ -207,12 +207,12 @@ def test_op_invocation_with_config():
         op_requires_config(None)
 
     # Ensure that error is raised when context does not have the required config.
-    context = dg.build_op_context()
-    with pytest.raises(
-        dg.DagsterInvalidConfigError,
-        match="Error in config for op",
-    ):
-        op_requires_config(context)
+    with dg.build_op_context() as context:
+        with pytest.raises(
+            dg.DagsterInvalidConfigError,
+            match="Error in config for op",
+        ):
+            op_requires_config(context)
 
     # Ensure that error is raised when attempting to execute and no context is provided, even when
     # configured
@@ -408,15 +408,15 @@ def test_async_gen_invocation():
         async for v in make_outputs():
             yield v
 
-    context = dg.build_op_context()
+    with dg.build_op_context() as context:
 
-    async def get_results():
-        res = [output async for output in aio_gen(context)]
-        return res
+        async def get_results():
+            res = [output async for output in aio_gen(context)]
+            return res
 
-    results = asyncio.run(get_results())
-    assert results[0].value == "first"
-    assert results[1].value == "second"
+        results = asyncio.run(get_results())
+        assert results[0].value == "first"
+        assert results[1].value == "second"
 
     @dg.graph
     def aio():
@@ -693,11 +693,10 @@ def test_bound_context():
     ],
 )
 def test_invalid_properties_on_unbound_context(property_or_method_name: str, val_to_pass: object):
-    context = dg.build_op_context()
-
-    with pytest.raises(DagsterInvalidPropertyError):
-        result = getattr(context, property_or_method_name)
-        result(val_to_pass) if val_to_pass else result()
+    with dg.build_op_context() as context:
+        with pytest.raises(DagsterInvalidPropertyError):
+            result = getattr(context, property_or_method_name)
+            result(val_to_pass) if val_to_pass else result()
 
 
 def test_op_retry_requested():
@@ -991,13 +990,13 @@ def test_logged_user_events():
         yield dg.AssetMaterialization("fifth")
         yield dg.Output("blah")
 
-    context = dg.build_op_context()
-    list(logs_events(context))
-    assert [type(event) for event in context.get_events()] == [
-        dg.AssetMaterialization,
-        dg.ExpectationResult,
-        dg.AssetObservation,
-    ]
+    with dg.build_op_context() as context:
+        list(logs_events(context))
+        assert [type(event) for event in context.get_events()] == [
+            dg.AssetMaterialization,
+            dg.ExpectationResult,
+            dg.AssetObservation,
+        ]
 
 
 def test_add_output_metadata():
@@ -1008,11 +1007,11 @@ def test_add_output_metadata():
         context.add_output_metadata({"bar": "baz"}, output_name="out2")
         yield dg.Output(value=2, output_name="out2")
 
-    context = dg.build_op_context()
-    events = list(the_op(context))
-    assert len(events) == 2
-    assert context.get_output_metadata("out1") == {"foo": "bar"}
-    assert context.get_output_metadata("out2") == {"bar": "baz"}
+    with dg.build_op_context() as context:
+        events = list(the_op(context))
+        assert len(events) == 2
+        assert context.get_output_metadata("out1") == {"foo": "bar"}
+        assert context.get_output_metadata("out2") == {"bar": "baz"}
 
 
 def test_add_output_metadata_after_output():
@@ -1043,14 +1042,13 @@ def test_log_metadata_multiple_dynamic_outputs():
         context.add_output_metadata({"four": "four"}, output_name="out2", mapping_key="four")
         yield dg.DynamicOutput(value=4, output_name="out2", mapping_key="four")
 
-    context = dg.build_op_context()
-
-    events = list(the_op(context))
-    assert len(events) == 4
-    assert context.get_output_metadata("out1", mapping_key="one") == {"one": "one"}
-    assert context.get_output_metadata("out1", mapping_key="two") == {"two": "two"}
-    assert context.get_output_metadata("out2", mapping_key="three") == {"three": "three"}
-    assert context.get_output_metadata("out2", mapping_key="four") == {"four": "four"}
+    with dg.build_op_context() as context:
+        events = list(the_op(context))
+        assert len(events) == 4
+        assert context.get_output_metadata("out1", mapping_key="one") == {"one": "one"}
+        assert context.get_output_metadata("out1", mapping_key="two") == {"two": "two"}
+        assert context.get_output_metadata("out2", mapping_key="three") == {"three": "three"}
+        assert context.get_output_metadata("out2", mapping_key="four") == {"four": "four"}
 
 
 def test_log_metadata_after_dynamic_output():
@@ -1094,30 +1092,29 @@ def test_kwarg_inputs():
 
 
 def test_kwarg_inputs_context():
-    context = dg.build_op_context()
-
     @dg.op(ins={"the_in": dg.In(str)})
     def the_op(context, **kwargs) -> str:
         assert context
         return kwargs["the_in"] + "foo"
-
-    with pytest.raises(
-        dg.DagsterInvalidInvocationError,
-        match=r"'the_op' has 0 positional inputs, but 1 positional inputs were provided.",
-    ):
-        the_op(context, "bar")
-
-    assert the_op(context, the_in="bar") == "barfoo"
-
-    with pytest.raises(KeyError):
-        the_op(context, bad_val="bar")
 
     @dg.op(ins={"the_in": dg.In(), "kwarg_in": dg.In(), "kwarg_in_two": dg.In()})
     def the_op_2(context, the_in, **kwargs):
         assert context
         return the_in + kwargs["kwarg_in"] + kwargs["kwarg_in_two"]
 
-    assert the_op_2(context, "foo", kwarg_in="bar", kwarg_in_two="baz") == "foobarbaz"
+    with dg.build_op_context() as context:
+        with pytest.raises(
+            dg.DagsterInvalidInvocationError,
+            match=r"'the_op' has 0 positional inputs, but 1 positional inputs were provided.",
+        ):
+            the_op(context, "bar")
+
+        assert the_op(context, the_in="bar") == "barfoo"
+
+        with pytest.raises(KeyError):
+            the_op(context, bad_val="bar")
+
+        assert the_op_2(context, "foo", kwarg_in="bar", kwarg_in_two="baz") == "foobarbaz"
 
 
 def test_default_kwarg_inputs():
@@ -1140,15 +1137,13 @@ def test_kwargs_via_partial_functools():
 
 
 def test_get_mapping_key():
-    context = dg.build_op_context(mapping_key="the_key")
-
-    assert context.get_mapping_key() == "the_key"  # Ensure unbound context has mapping key
-
     @dg.op
     def basic_op(context):
         assert context.get_mapping_key() == "the_key"  # Ensure bound context has mapping key
 
-    basic_op(context)
+    with dg.build_op_context(mapping_key="the_key") as context:
+        assert context.get_mapping_key() == "the_key"  # Ensure unbound context has mapping key
+        basic_op(context)
 
 
 def test_required_resource_keys_no_context_invocation():
@@ -1202,10 +1197,10 @@ def test_partitions_time_window_asset_invocation():
         assert start == create_datetime(2023, 2, 2, tz=partitions_def.timezone)
         assert end == create_datetime(2023, 2, 3, tz=partitions_def.timezone)
 
-    context = dg.build_asset_context(
+    with dg.build_asset_context(
         partition_key="2023-02-02",
-    )
-    partitioned_asset(context)
+    ) as context:
+        partitioned_asset(context)
 
 
 def test_multipartitioned_time_window_asset_invocation():
@@ -1228,10 +1223,10 @@ def test_multipartitioned_time_window_asset_invocation():
         assert context.partition_time_window == time_window
         return 1
 
-    context = dg.build_asset_context(
+    with dg.build_asset_context(
         partition_key="2020-01-01|a",
-    )
-    my_asset(context)
+    ) as context:
+        my_asset(context)
 
     partitions_def = dg.MultiPartitionsDefinition(
         {
@@ -1248,10 +1243,10 @@ def test_multipartitioned_time_window_asset_invocation():
         ):
             _ = context.partition_time_window
 
-    context = dg.build_asset_context(
+    with dg.build_asset_context(
         partition_key="a|a",
-    )
-    static_multipartitioned_asset(context)
+    ) as context:
+        static_multipartitioned_asset(context)
 
 
 def test_partition_range_asset_invocation():
@@ -1264,15 +1259,15 @@ def test_partition_range_asset_invocation():
         assert keys1 == keys2
         return {k: True for k in keys1}
 
-    context = dg.build_asset_context(
+    with dg.build_asset_context(
         partition_key_range=dg.PartitionKeyRange("2023-01-01", "2023-01-02"),
-    )
-    assert foo(context) == {"2023-01-01": True, "2023-01-02": True}
+    ) as context:
+        assert foo(context) == {"2023-01-01": True, "2023-01-02": True}
 
-    context = dg.build_asset_context(
+    with dg.build_asset_context(
         partition_key_range=dg.PartitionKeyRange("2023-01-01", "2023-01-02"),
-    )
-    assert foo(context) == {"2023-01-01": True, "2023-01-02": True}
+    ) as context:
+        assert foo(context) == {"2023-01-01": True, "2023-01-02": True}
 
 
 def test_direct_invocation_output_metadata():
@@ -1284,14 +1279,13 @@ def test_direct_invocation_output_metadata():
     def my_other_asset(context):
         context.add_output_metadata({"baz": "qux"})
 
-    ctx = dg.build_asset_context()
+    with dg.build_asset_context() as ctx:
+        my_asset(ctx)
+        assert ctx.get_output_metadata("result") == {"foo": "bar"}
 
-    my_asset(ctx)
-    assert ctx.get_output_metadata("result") == {"foo": "bar"}
-
-    # context is unbound when used in another invocation. This allows the metadata to be
-    # added in my_other_asset
-    my_other_asset(ctx)
+        # context is unbound when used in another invocation. This allows the metadata to be
+        # added in my_other_asset
+        my_other_asset(ctx)
 
 
 def test_async_assets_with_shared_context():
@@ -1309,20 +1303,20 @@ def test_async_assets_with_shared_context():
 
     # test that we can run two ops/assets with the same context at the same time without
     # overriding op/asset specific attributes
-    ctx = dg.build_asset_context()
+    with dg.build_asset_context() as ctx:
 
-    async def main():
-        return await asyncio.gather(  # ty: ignore[no-matching-overload]
-            async_asset_one(ctx),
-            async_asset_two(ctx),
-        )
+        async def main():
+            return await asyncio.gather(  # ty: ignore[no-matching-overload]
+                async_asset_one(ctx),
+                async_asset_two(ctx),
+            )
 
-    with pytest.raises(
-        dg.DagsterInvalidInvocationError,
-        match=r"This context is currently being used to execute .* The context"
-        r" cannot be used to execute another asset until .* has finished executing",
-    ):
-        asyncio.run(main())
+        with pytest.raises(
+            dg.DagsterInvalidInvocationError,
+            match=r"This context is currently being used to execute .* The context"
+            r" cannot be used to execute another asset until .* has finished executing",
+        ):
+            asyncio.run(main())
 
 
 def assert_context_unbound(context: DirectOpExecutionContext):
@@ -1352,16 +1346,16 @@ def test_context_bound_state_non_generator():
         assert_execution_properties_cleared(context)
         context.add_output_metadata({"foo": "bar"})
 
-    ctx = dg.build_op_context()
-    assert_context_unbound(ctx)
+    with dg.build_op_context() as ctx:
+        assert_context_unbound(ctx)
 
-    my_asset(ctx)
-    assert_context_unbound(ctx)
-    assert_execution_properties_exist(ctx)
+        my_asset(ctx)
+        assert_context_unbound(ctx)
+        assert_execution_properties_exist(ctx)
 
-    my_asset(ctx)
-    assert_context_unbound(ctx)
-    assert_execution_properties_exist(ctx)
+        my_asset(ctx)
+        assert_context_unbound(ctx)
+        assert_execution_properties_exist(ctx)
 
 
 def test_context_bound_state_generator():
@@ -1373,19 +1367,18 @@ def test_context_bound_state_generator():
         yield dg.Output("one", output_name="first")
         yield dg.Output("two", output_name="second")
 
-    ctx = dg.build_op_context()
+    with dg.build_op_context() as ctx:
+        result = list(generator(ctx))
+        assert result[0].value == "one"
+        assert result[1].value == "two"
+        assert_context_unbound(ctx)
+        assert_execution_properties_exist(ctx)
 
-    result = list(generator(ctx))
-    assert result[0].value == "one"
-    assert result[1].value == "two"
-    assert_context_unbound(ctx)
-    assert_execution_properties_exist(ctx)
-
-    result = list(generator(ctx))
-    assert result[0].value == "one"
-    assert result[1].value == "two"
-    assert_context_unbound(ctx)
-    assert_execution_properties_exist(ctx)
+        result = list(generator(ctx))
+        assert result[0].value == "one"
+        assert result[1].value == "two"
+        assert_context_unbound(ctx)
+        assert_execution_properties_exist(ctx)
 
 
 def test_context_bound_state_async():
@@ -1398,17 +1391,16 @@ def test_context_bound_state_async():
         await asyncio.sleep(0.01)
         return "one"
 
-    ctx = dg.build_asset_context()
+    with dg.build_asset_context() as ctx:
+        result = asyncio.run(async_asset(ctx))  # ty: ignore[invalid-argument-type]
+        assert result == "one"
+        assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
+        assert_execution_properties_exist(ctx)  # ty: ignore[invalid-argument-type]
 
-    result = asyncio.run(async_asset(ctx))  # ty: ignore[invalid-argument-type]
-    assert result == "one"
-    assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
-    assert_execution_properties_exist(ctx)  # ty: ignore[invalid-argument-type]
-
-    result = asyncio.run(async_asset(ctx))  # ty: ignore[invalid-argument-type]
-    assert result == "one"
-    assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
-    assert_execution_properties_exist(ctx)  # ty: ignore[invalid-argument-type]
+        result = asyncio.run(async_asset(ctx))  # ty: ignore[invalid-argument-type]
+        assert result == "one"
+        assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
+        assert_execution_properties_exist(ctx)  # ty: ignore[invalid-argument-type]
 
 
 def test_context_bound_state_async_generator():
@@ -1421,23 +1413,23 @@ def test_context_bound_state_async_generator():
         await asyncio.sleep(0.01)
         yield dg.Output("two", output_name="second")
 
-    ctx = dg.build_op_context()
+    with dg.build_op_context() as ctx:
 
-    async def get_results():
-        res = [output async for output in async_generator(ctx)]
-        return res
+        async def get_results():
+            res = [output async for output in async_generator(ctx)]
+            return res
 
-    result = asyncio.run(get_results())
-    assert result[0].value == "one"
-    assert result[1].value == "two"
-    assert_context_unbound(ctx)
-    assert_execution_properties_exist(ctx)
+        result = asyncio.run(get_results())
+        assert result[0].value == "one"
+        assert result[1].value == "two"
+        assert_context_unbound(ctx)
+        assert_execution_properties_exist(ctx)
 
-    result = asyncio.run(get_results())
-    assert result[0].value == "one"
-    assert result[1].value == "two"
-    assert_context_unbound(ctx)
-    assert_execution_properties_exist(ctx)
+        result = asyncio.run(get_results())
+        assert result[0].value == "one"
+        assert result[1].value == "two"
+        assert_context_unbound(ctx)
+        assert_execution_properties_exist(ctx)
 
 
 def test_bound_state_with_error_assets():
@@ -1446,18 +1438,17 @@ def test_bound_state_with_error_assets():
         assert context.asset_key.to_user_string() == "throws_error"
         raise dg.Failure("something bad happened!")
 
-    ctx = dg.build_asset_context()
+    with dg.build_asset_context() as ctx:
+        with pytest.raises(dg.Failure):
+            throws_error(ctx)
 
-    with pytest.raises(dg.Failure):
-        throws_error(ctx)
+        assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
 
-    assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
+        @dg.asset
+        def no_error(context):
+            assert context.asset_key.to_user_string() == "no_error"
 
-    @dg.asset
-    def no_error(context):
-        assert context.asset_key.to_user_string() == "no_error"
-
-    no_error(ctx)
+        no_error(ctx)
 
 
 def test_context_bound_state_with_error_ops():
@@ -1466,12 +1457,11 @@ def test_context_bound_state_with_error_ops():
         assert_context_bound(ctx)
         raise dg.Failure("something bad happened!")
 
-    ctx = dg.build_op_context()
+    with dg.build_op_context() as ctx:
+        with pytest.raises(dg.Failure):
+            throws_error(ctx)
 
-    with pytest.raises(dg.Failure):
-        throws_error(ctx)
-
-    assert_context_unbound(ctx)
+        assert_context_unbound(ctx)
 
 
 def test_context_bound_state_with_error_generator():
@@ -1481,12 +1471,11 @@ def test_context_bound_state_with_error_generator():
         yield dg.Output("one", output_name="first")
         raise dg.Failure("something bad happened!")
 
-    ctx = dg.build_op_context()
+    with dg.build_op_context() as ctx:
+        with pytest.raises(dg.Failure):
+            list(generator(ctx))
 
-    with pytest.raises(dg.Failure):
-        list(generator(ctx))
-
-    assert_context_unbound(ctx)
+        assert_context_unbound(ctx)
 
 
 def test_context_bound_state_with_error_async():
@@ -1496,12 +1485,11 @@ def test_context_bound_state_with_error_async():
         await asyncio.sleep(0.01)
         raise dg.Failure("something bad happened!")
 
-    ctx = dg.build_asset_context()
+    with dg.build_asset_context() as ctx:
+        with pytest.raises(dg.Failure):
+            asyncio.run(async_asset(ctx))  # ty: ignore[invalid-argument-type]
 
-    with pytest.raises(dg.Failure):
-        asyncio.run(async_asset(ctx))  # ty: ignore[invalid-argument-type]
-
-    assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
+        assert_context_unbound(ctx)  # ty: ignore[invalid-argument-type]
 
 
 def test_context_bound_state_with_error_async_generator():
@@ -1512,16 +1500,16 @@ def test_context_bound_state_with_error_async_generator():
         await asyncio.sleep(0.01)
         raise dg.Failure("something bad happened!")
 
-    ctx = dg.build_op_context()
+    with dg.build_op_context() as ctx:
 
-    async def get_results():
-        res = [output async for output in async_generator(ctx)]
-        return res
+        async def get_results():
+            res = [output async for output in async_generator(ctx)]
+            return res
 
-    with pytest.raises(dg.Failure):
-        asyncio.run(get_results())
+        with pytest.raises(dg.Failure):
+            asyncio.run(get_results())
 
-    assert_context_unbound(ctx)
+        assert_context_unbound(ctx)
 
 
 def test_run_tags():
