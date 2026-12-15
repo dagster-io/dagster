@@ -17,6 +17,7 @@ from dagster_cloud_cli.core.graphql_client import (
 )
 from dagster_cloud_cli.core.headers.auth import DagsterCloudInstanceScope
 from dagster_cloud_cli.core.headers.impl import get_dagster_cloud_api_headers
+from dagster_cloud_cli.core.presigned_url import PresignedUrl
 from requests.adapters import HTTPAdapter
 from upath import UPath
 from urllib3.util.retry import Retry
@@ -127,7 +128,7 @@ class ServerlessPresignedURLIOManager(UPathIOManager):
         self._session.mount("http://", put_retry_adapter)
         super().__init__(base_path=UPath("."))
 
-    def _get_presigned_url(self, key: str, method: str) -> str:
+    def _get_presigned_url(self, key: str, method: str) -> PresignedUrl:
         resp = self._session.get(
             f"{self._api_url}/gen_io_storage_url",
             headers=get_dagster_cloud_api_headers(
@@ -139,12 +140,12 @@ class ServerlessPresignedURLIOManager(UPathIOManager):
             timeout=self._timeout,
         )
         resp.raise_for_status()
-        return resp.json()["url"]
+        return PresignedUrl(resp.json()["url"])
 
     def load_from_path(self, context: InputContext, path: UPath) -> Any:
         key = path.as_posix()
         url = self._get_presigned_url(key, "GET")
-        resp = self._session.get(url, timeout=self._timeout)
+        resp = url.request("GET", session=self._session, timeout=self._timeout)
         if resp.status_code == 404:
             raise FileNotFoundError(
                 f"Could not find the input for '{context.name}'."
@@ -159,19 +160,19 @@ class ServerlessPresignedURLIOManager(UPathIOManager):
         key = path.as_posix()
         url = self._get_presigned_url(key, "PUT")
         pickled = pickle.dumps(obj, PICKLE_PROTOCOL)
-        resp = self._session.put(url, data=pickled, timeout=self._timeout)
+        resp = url.request("PUT", session=self._session, data=pickled, timeout=self._timeout)
         resp.raise_for_status()
 
     def path_exists(self, path: UPath) -> bool:
         key = path.as_posix()
         url = self._get_presigned_url(key, "HEAD")
-        resp = self._session.head(url, timeout=self._timeout)
+        resp = url.request("HEAD", session=self._session, timeout=self._timeout)
         return resp.status_code == 200
 
     def unlink(self, path: UPath) -> None:
         key = path.as_posix()
         url = self._get_presigned_url(key, "DELETE")
-        resp = self._session.delete(url, timeout=self._timeout)
+        resp = url.request("DELETE", session=self._session, timeout=self._timeout)
         resp.raise_for_status()
 
     def make_directory(self, path: UPath) -> None:

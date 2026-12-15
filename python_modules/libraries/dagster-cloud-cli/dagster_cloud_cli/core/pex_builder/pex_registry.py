@@ -14,6 +14,7 @@ from dagster_cloud_cli.core.graphql_client import (
     DEFAULT_RETRIES,
     PRESIGNED_URL_PUT_RETRY_STATUS_CODES,
 )
+from dagster_cloud_cli.core.presigned_url import PresignedUrl
 
 GENERATE_PUT_URL_QUERY = """
 mutation GenerateServerlessPexUrlMutation($filenames: [String!]!) {
@@ -34,7 +35,7 @@ mutation GenerateServerlessPexUrlMutation($filenames: [String!]!) {
 
 def get_s3_urls_for_put(
     dagster_cloud_url: str, dagster_cloud_api_token: str, filenames: list[str]
-) -> list[str] | None:
+) -> list[PresignedUrl | None] | None:
     with gql.graphql_client_from_url(dagster_cloud_url, dagster_cloud_api_token) as client:
         result = client.execute(
             GENERATE_PUT_URL_QUERY,
@@ -43,14 +44,17 @@ def get_s3_urls_for_put(
         )
 
         if result["data"]:
-            return [item["url"] for item in result["data"]["generateServerlessPexUrl"]]
+            return [
+                PresignedUrl(item["url"]) if item["url"] else None
+                for item in result["data"]["generateServerlessPexUrl"]
+            ]
         else:
             return None
 
 
 def get_s3_urls_for_get(
     dagster_cloud_url: str, dagster_cloud_api_token: str, filenames: list[str]
-) -> list[str] | None:
+) -> list[PresignedUrl | None] | None:
     with gql.graphql_client_from_url(dagster_cloud_url, dagster_cloud_api_token) as client:
         result = client.execute(
             GENERATE_GET_URL_QUERY,
@@ -59,7 +63,10 @@ def get_s3_urls_for_get(
         )
 
         if result["data"]:
-            return [item["url"] for item in result["data"]["generateServerlessPexUrl"]]
+            return [
+                PresignedUrl(item["url"]) if item["url"] else None
+                for item in result["data"]["generateServerlessPexUrl"]
+            ]
         else:
             return None
 
@@ -98,7 +105,7 @@ def get_cached_deps_details(
     if not url:
         return None
 
-    result = requests.get(url)
+    result = url.request("GET")
     if result.ok:
         data = json.loads(result.content)
         # Don't return partial information
@@ -158,10 +165,9 @@ def upload_files(dagster_cloud_url: str, dagster_cloud_api_token: str, filepaths
 
         ui.print(f"Uploading {filepath} ...")
         with open(filepath, "rb") as f:
-            response = session.put(url, data=f)
+            response = url.request("PUT", session=session, data=f)
             if response.ok:
                 ui.print(f"Upload successful: {filepath}")
             else:
                 ui.error(f"Upload failed for {filepath}: {response}")
-                ui.error(f"Upload URL: {url}")
                 ui.error(f"{response.content}")

@@ -11,6 +11,7 @@ from dagster_cloud_cli.config_utils import (
 )
 from dagster_cloud_cli.core.headers.auth import DagsterCloudInstanceScope
 from dagster_cloud_cli.core.headers.impl import get_dagster_cloud_api_headers
+from dagster_cloud_cli.core.presigned_url import PresignedUrl
 from dagster_cloud_cli.gql import url_from_config
 
 
@@ -41,9 +42,7 @@ def download_artifact(
 
     payload = response.json()
 
-    response = requests.get(
-        payload["url"],
-    )
+    response = PresignedUrl(payload["url"]).request("GET")
     response.raise_for_status()
     Path(path).write_bytes(response.content)
 
