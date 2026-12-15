@@ -4921,6 +4921,7 @@ type DagsterCloudScopedPermissionGrant {
 }
 
 enum PermissionGrant {
+  NO_ACCESS
   CATALOG_VIEWER
   VIEWER
   LAUNCHER

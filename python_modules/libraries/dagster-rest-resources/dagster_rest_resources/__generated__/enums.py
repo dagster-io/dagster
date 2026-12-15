@@ -323,6 +323,7 @@ class InstigationType(str, Enum):
 
 
 class PermissionGrant(str, Enum):
+    NO_ACCESS = "NO_ACCESS"
     CATALOG_VIEWER = "CATALOG_VIEWER"
     VIEWER = "VIEWER"
     LAUNCHER = "LAUNCHER"
