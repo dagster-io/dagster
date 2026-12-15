@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.13.34 (core) / 0.29.34 (libraries)
+
+### New
+
+- Use dedicated request helpers for S3-backed artifact and storage operations.
+- [ui] The Tokens tab and the Provisioning page now show when each token was last used.
+
+### Bugfixes
+
+- Removed dependency on `orjson` from Dagster+ packages.
+- [dagster-dbt] Removed dependency on `orjson`.
+
 ## 1.13.33 (core) / 0.29.33 (libraries)
 
 ### New
