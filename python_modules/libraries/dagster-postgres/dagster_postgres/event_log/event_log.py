@@ -1,3 +1,4 @@
+from collections import defaultdict, deque
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ContextManager, cast  # noqa: UP035
@@ -8,7 +9,12 @@ import sqlalchemy.pool as db_pool
 from dagster._config.config_schema import UserConfigSchema
 from dagster._core.errors import DagsterInvariantViolationError
 from dagster._core.event_api import EventHandlerFn
-from dagster._core.events import ASSET_CHECK_EVENTS, ASSET_EVENTS, BATCH_WRITABLE_EVENTS
+from dagster._core.events import (
+    ASSET_CHECK_EVENTS,
+    ASSET_EVENTS,
+    BATCH_WRITABLE_EVENTS,
+    DagsterEventType,
+)
 from dagster._core.events.log import EventLogEntry
 from dagster._core.storage.config import pg_config
 from dagster._core.storage.event_log import (
@@ -21,6 +27,8 @@ from dagster._core.storage.event_log import (
 from dagster._core.storage.event_log.base import EventLogCursor
 from dagster._core.storage.event_log.migration import ASSET_KEY_INDEX_COLS
 from dagster._core.storage.event_log.polling_event_watcher import SqlPollingEventWatcher
+from dagster._core.storage.event_log.schema import AssetCheckExecutionsTable
+from dagster._core.storage.event_log.sql_event_log import ASSET_CHECKS_MIGRATION_REQUIRED
 from dagster._core.storage.sql import (
     AlembicVersion,
     check_alembic_revision,
@@ -49,6 +57,11 @@ if TYPE_CHECKING:
     from dagster_postgres.auth import PgTokenProvider
 
 CHANNEL_NAME = "run_events"
+
+PLANNED_EVENT_TYPES = {
+    DagsterEventType.ASSET_MATERIALIZATION_PLANNED,
+    DagsterEventType.ASSET_CHECK_EVALUATION_PLANNED,
+}
 
 
 class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
@@ -222,8 +235,6 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
             self.store_asset_check_event(event, event_id)
 
     def store_event_batch(self, events: Sequence[EventLogEntry]) -> None:
-        from dagster import DagsterEventType
-
         check.sequence_param(events, "event", of_type=EventLogEntry)
 
         event_types = {event.get_dagster_event().event_type for event in events}
@@ -259,8 +270,105 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
                 self._store_asset_event_tags(conn, events, event_ids)
                 # We only update the asset table with the last event.
                 self._store_asset_event(conn, events[-1], event_ids[-1])
+        elif event_types <= PLANNED_EVENT_TYPES:
+            self._store_planned_event_batch(events)
         else:
             return super().store_event_batch(events)
+
+    def _store_planned_event_batch(self, events: Sequence[EventLogEntry]) -> None:
+        """Store planned events in one transaction with a fixed number of statements.
+
+        Writes the rows `store_event` would write for each event, except database-generated ids
+        and creation times. NOTIFY is delivered on commit; an error before commit rolls back the
+        whole batch.
+        """
+        # resolve partitions before taking a connection: a dynamic range reads the storage itself
+        planned_check_rows = {
+            i: self._asset_check_planned_rows(event, None)
+            for i, event in enumerate(events)
+            if event.dagster_event_type == DagsterEventType.ASSET_CHECK_EVALUATION_PLANNED
+        }
+        with self.index_transaction() as conn:
+            event_ids = self._insert_events_with_notify(conn, events)
+            planned_assets: dict[str, tuple[EventLogEntry, int]] = {}
+            for i, (event, event_id) in enumerate(zip(events, event_ids, strict=True)):
+                asset_key = event.get_dagster_event().asset_key
+                if i not in planned_check_rows and asset_key:
+                    # one upsert per key; the last event wins, as when stored one at a time
+                    planned_assets[asset_key.to_string()] = (event, event_id)
+            if planned_assets:
+                self._upsert_planned_asset_keys(conn, planned_assets)
+            if planned_check_rows:
+                self._insert_planned_asset_check_executions(
+                    conn,
+                    [
+                        dict(row, evaluation_event_storage_id=event_ids[i])
+                        for i, rows in planned_check_rows.items()
+                        for row in rows
+                    ],
+                )
+
+    def _insert_events_with_notify(
+        self, conn: Connection, events: Sequence[EventLogEntry]
+    ) -> list[int]:
+        """Insert the events in one statement and return their ids in the order of `events`.
+
+        RETURNING order is not guaranteed, so ids are matched on the serialized event; identical
+        entries are interchangeable.
+        """
+        rows = [self._event_to_row(event) for event in events]
+        notify = db.func.pg_notify(
+            CHANNEL_NAME,
+            SqlEventLogStorageTable.c.run_id + "_" + db.cast(SqlEventLogStorageTable.c.id, db.Text),
+        )
+        result = conn.execute(
+            SqlEventLogStorageTable.insert()
+            .values(rows)
+            .returning(SqlEventLogStorageTable.c.id, SqlEventLogStorageTable.c.event, notify)
+        )
+        ids_by_event: dict[str, deque[int]] = defaultdict(deque)
+        for event_id, serialized_event, _ in result.fetchall():
+            ids_by_event[serialized_event].append(int(event_id))
+        return [ids_by_event[row["event"]].popleft() for row in rows]
+
+    def _upsert_planned_asset_keys(
+        self, conn: Connection, planned_assets: Mapping[str, tuple[EventLogEntry, int]]
+    ) -> None:
+        has_asset_key_index_cols = self._has_secondary_index_on_connection(
+            conn, ASSET_KEY_INDEX_COLS
+        )
+        rows = [
+            dict(
+                asset_key=asset_key,
+                **self._get_asset_entry_values(event, event_id, has_asset_key_index_cols),
+            )
+            for asset_key, (event, event_id) in planned_assets.items()
+        ]
+        insert = postgresql.insert(AssetKeyTable).values(rows)
+        conn.execute(
+            insert.on_conflict_do_update(
+                index_elements=[AssetKeyTable.c.asset_key],
+                set_={
+                    column: insert.excluded[column] for column in rows[0] if column != "asset_key"
+                },
+            )
+        )
+
+    def _insert_planned_asset_check_executions(
+        self, conn: Connection, rows: Sequence[Mapping[str, Any]]
+    ) -> None:
+        check.invariant(
+            self._has_table_on_connection(conn, AssetCheckExecutionsTable.name),
+            ASSET_CHECKS_MIGRATION_REQUIRED,
+        )
+        if not rows:
+            return
+        # the column default would be the transaction start; store_event's insert gets its own time
+        conn.execute(
+            AssetCheckExecutionsTable.insert().values(
+                [dict(row, create_timestamp=db.func.statement_timestamp()) for row in rows]
+            )
+        )
 
     def store_asset_event(self, event: EventLogEntry, event_id: int) -> None:
         check.inst_param(event, "event", EventLogEntry)
@@ -304,7 +412,7 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
         # https://github.com/dagster-io/dagster/pull/7319
 
         values = self._get_asset_entry_values(
-            event, event_id, self.has_secondary_index(ASSET_KEY_INDEX_COLS)
+            event, event_id, self._has_secondary_index_on_connection(conn, ASSET_KEY_INDEX_COLS)
         )
         query = postgresql.insert(AssetKeyTable).values(
             asset_key=event.dagster_event.asset_key.to_string(),
@@ -361,11 +469,21 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
 
     def has_table(self, table_name: str) -> bool:
         with self._connect() as conn:
-            return bool(self._engine.dialect.has_table(conn, table_name))
+            return self._has_table_on_connection(conn, table_name)
+
+    def _has_table_on_connection(self, conn: Connection, table_name: str) -> bool:
+        return bool(self._engine.dialect.has_table(conn, table_name))
 
     def has_secondary_index(self, name: str) -> bool:
+        if name in self._secondary_index_cache:
+            return self._secondary_index_cache[name]
+        return super().has_secondary_index(name)  # fills the cache on its connection
+
+    def _has_secondary_index_on_connection(self, conn: Connection, name: str) -> bool:
         if name not in self._secondary_index_cache:
-            self._secondary_index_cache[name] = super().has_secondary_index(name)
+            self._secondary_index_cache[name] = super()._has_secondary_index_on_connection(
+                conn, name
+            )
         return self._secondary_index_cache[name]
 
     def enable_secondary_index(self, name: str) -> None:
