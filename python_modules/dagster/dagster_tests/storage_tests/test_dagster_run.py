@@ -89,16 +89,13 @@ def test_active_statuses():
 
 
 def test_suspended_status():
-    """A suspended run is in progress but not active, and is not finished.
-
-    It is not cancelable yet: terminating it would not cancel the external work.
-    """
+    """A suspended run is in progress but not active, is not finished, and can be canceled."""
     suspended = dg.DagsterRunStatus.SUSPENDED
     assert suspended in NON_ACTIVE_RUN_STATUSES
     assert suspended in IN_PROGRESS_RUN_STATUSES
     assert set(ACTIVE_RUN_STATUSES) < set(IN_PROGRESS_RUN_STATUSES)
     assert suspended in NOT_FINISHED_STATUSES
-    assert suspended not in CANCELABLE_RUN_STATUSES
+    assert suspended in CANCELABLE_RUN_STATUSES
 
     assert EVENT_TYPE_TO_PIPELINE_RUN_STATUS[DagsterEventType.RUN_SUSPENDED] == suspended
     assert (

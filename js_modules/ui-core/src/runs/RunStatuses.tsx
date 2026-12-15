@@ -19,4 +19,8 @@ export const failedStatuses = new Set([RunStatus.FAILURE, RunStatus.CANCELED]);
 
 export const doneStatuses = new Set([RunStatus.FAILURE, RunStatus.SUCCESS, RunStatus.CANCELED]);
 
-export const cancelableStatuses = new Set([RunStatus.QUEUED, RunStatus.STARTED]);
+export const cancelableStatuses = new Set([
+  RunStatus.QUEUED,
+  RunStatus.STARTED,
+  RunStatus.SUSPENDED,
+]);

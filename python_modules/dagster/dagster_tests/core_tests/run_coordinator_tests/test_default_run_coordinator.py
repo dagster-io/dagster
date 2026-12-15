@@ -75,3 +75,22 @@ def test_submit_run_checks_status(instance: DagsterInstance, coodinator: Default
 
         # assert that runs not in a NOT_STARTED state are not launched
         assert len(instance.run_launcher.queue()) == 0  # type: ignore
+
+
+@pytest.mark.parametrize("status", [DagsterRunStatus.SUSPENDED, DagsterRunStatus.QUEUED])
+def test_cancel_a_run_with_no_worker(
+    instance: DagsterInstance, coodinator: DefaultRunCoordinator, status: DagsterRunStatus
+):
+    # A suspended or queued run has no worker, so it is canceled where it waits. The mocked
+    # launcher raises if asked to terminate it.
+    with get_bar_workspace(instance) as workspace:
+        remote_job = (
+            workspace.get_code_location("bar_code_location")
+            .get_repository("bar_repo")
+            .get_full_job("foo")
+        )
+        run = _create_run(instance, remote_job, status=status)
+
+        assert coodinator.cancel_run(run.run_id)
+        stored_run = instance.get_run_by_id(run.run_id)
+        assert stored_run and stored_run.status == DagsterRunStatus.CANCELED

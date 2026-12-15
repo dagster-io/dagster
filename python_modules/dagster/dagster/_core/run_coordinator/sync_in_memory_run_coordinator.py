@@ -5,7 +5,12 @@ from typing_extensions import Self
 
 import dagster._check as check
 from dagster._config.config_schema import UserConfigSchema
-from dagster._core.run_coordinator.base import RunCoordinator, SubmitRunContext
+from dagster._core.run_coordinator.base import (
+    RunCoordinator,
+    SubmitRunContext,
+    cancel_queued_run,
+    cancel_suspended_run,
+)
 from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
 from dagster._serdes import ConfigurableClass, ConfigurableClassData
 
@@ -49,4 +54,12 @@ class SyncInMemoryRunCoordinator(RunCoordinator, ConfigurableClass):
         return run
 
     def cancel_run(self, run_id: str) -> bool:
+        run = self._instance.get_run_by_id(run_id)
+        if run is not None and run.status == DagsterRunStatus.SUSPENDED:
+            cancel_suspended_run(self._instance, run)
+            return True
+        if run is not None and run.status == DagsterRunStatus.QUEUED:
+            # Not queued by this coordinator, but a queued run has no worker for the launcher to stop.
+            cancel_queued_run(self._instance, run)
+            return True
         return self._instance.run_launcher.terminate(run_id)

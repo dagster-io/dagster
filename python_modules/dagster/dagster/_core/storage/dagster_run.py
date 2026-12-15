@@ -135,7 +135,11 @@ NOT_FINISHED_STATUSES = [
 # STARTING: Control has been ceded to the run worker, which will eventually move the run to a STARTED.
 # NOT_STARTED: Mostly replaced with STARTING. Runs are only here in the brief window between
 # creating the run and launching or enqueueing it.
-CANCELABLE_RUN_STATUSES = [DagsterRunStatus.STARTED, DagsterRunStatus.QUEUED]
+CANCELABLE_RUN_STATUSES = [
+    DagsterRunStatus.STARTED,
+    DagsterRunStatus.QUEUED,
+    DagsterRunStatus.SUSPENDED,
+]
 
 
 @whitelist_for_serdes(storage_name="PipelineRunStatsSnapshot")

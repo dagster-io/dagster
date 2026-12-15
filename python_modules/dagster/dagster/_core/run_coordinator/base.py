@@ -5,6 +5,7 @@ from dagster._core.instance import MayHaveInstanceWeakref, T_DagsterInstance
 from dagster._core.storage.dagster_run import DagsterRun
 
 if TYPE_CHECKING:
+    from dagster._core.instance import DagsterInstance
     from dagster._core.workspace.context import BaseWorkspaceRequestContext
 
 
@@ -55,3 +56,21 @@ class RunCoordinator(ABC, MayHaveInstanceWeakref[T_DagsterInstance]):
         """Do any resource cleanup that should happen when the DagsterInstance is
         cleaning itself up.
         """
+
+
+def cancel_suspended_run(instance: "DagsterInstance", run: DagsterRun) -> None:
+    """A suspended run has no worker to stop, so it is canceled where it waits."""
+    instance.report_run_canceling(
+        run,
+        message=(
+            "Canceling the run while it waits on external work. The external work was not"
+            " cancelled."
+        ),
+    )
+    instance.report_run_canceled(run)
+
+
+def cancel_queued_run(instance: "DagsterInstance", run: DagsterRun) -> None:
+    """A queued run has no worker yet, so it is canceled in the queue."""
+    instance.report_run_canceling(run, message="Canceling run from the queue.")
+    instance.report_run_canceled(run)

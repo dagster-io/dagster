@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import {LogLevelCounts} from './LogsToolbar';
 import {RUN_DAGSTER_RUN_EVENT_FRAGMENT} from './RunFragments';
+import {cancelableStatuses} from './RunStatuses';
 import {logNodeLevel} from './logNodeLevel';
 import {LogNode} from './types';
 import {
@@ -153,7 +154,7 @@ const useLogsProviderWithSubscription = (runId: string) => {
       if (local) {
         const toWrite = {
           ...local,
-          canTerminate: status === RunStatus.QUEUED || status === RunStatus.STARTED,
+          canTerminate: cancelableStatuses.has(status),
           status,
         };
 

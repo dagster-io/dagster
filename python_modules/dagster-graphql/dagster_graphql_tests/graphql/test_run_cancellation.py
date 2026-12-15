@@ -47,6 +47,16 @@ mutation($runId: String!, $terminatePolicy: TerminateRunPolicy) {
 }
 """
 
+CAN_TERMINATE_QUERY = """
+query($runId: ID!) {
+  runOrError(runId: $runId) {
+    ... on Run {
+      canTerminate
+    }
+  }
+}
+"""
+
 RUNS_CANCELLATION_QUERY = """
 mutation TerminateRuns($runIds: [String!]!) {
   terminateRuns(runIds: $runIds) {
@@ -145,6 +155,34 @@ class TestQueuedRunTermination(QueuedRunCoordinatorTestSuite):
             assert (
                 result.data["terminatePipelineExecution"]["__typename"] == "TerminateRunSuccess"
             ), str(result.data)
+
+    @pytest.mark.parametrize("policy", ["SAFE_TERMINATE", "MARK_AS_CANCELED_IMMEDIATELY"])
+    def test_cancel_suspended_run(self, graphql_context: WorkspaceRequestContext, policy: str):
+        # Both policies ask the run coordinator first, which cancels a suspended run where it waits.
+        run = create_run_for_test(
+            graphql_context.instance, job_name="foo", status=DagsterRunStatus.SUSPENDED
+        )
+
+        result = execute_dagster_graphql(
+            graphql_context, CAN_TERMINATE_QUERY, variables={"runId": run.run_id}
+        )
+        assert result.data["runOrError"]["canTerminate"] is True
+
+        result = execute_dagster_graphql(
+            graphql_context,
+            RUN_CANCELLATION_QUERY,
+            variables={"runId": run.run_id, "terminatePolicy": policy},
+        )
+        assert result.data["terminatePipelineExecution"]["__typename"] == "TerminateRunSuccess", (
+            str(result.data)
+        )
+        stored_run = graphql_context.instance.get_run_by_id(run.run_id)
+        assert stored_run and stored_run.status == DagsterRunStatus.CANCELED
+        # The run coordinator canceled it: force terminate marks a run CANCELED even when the
+        # coordinator raises, so the coordinator's own note is what shows it did the work.
+        messages = [entry.message for entry in graphql_context.instance.all_logs(run.run_id)]
+        assert any("while it waits on external work" in m for m in messages), messages
+        assert not any("Exception while attempting" in m for m in messages), messages
 
     def test_cancel_runs(self, graphql_context: WorkspaceRequestContext):
         selector = infer_job_selector(graphql_context, "infinite_loop_job")

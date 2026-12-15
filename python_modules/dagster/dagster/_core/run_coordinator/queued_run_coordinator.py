@@ -14,7 +14,12 @@ from dagster._builtins import Bool
 from dagster._config import Array, Field, Noneable, ScalarUnion, Shape
 from dagster._config.config_schema import UserConfigSchema
 from dagster._core.instance import T_DagsterInstance
-from dagster._core.run_coordinator.base import RunCoordinator, SubmitRunContext
+from dagster._core.run_coordinator.base import (
+    RunCoordinator,
+    SubmitRunContext,
+    cancel_queued_run,
+    cancel_suspended_run,
+)
 from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
 from dagster._serdes import ConfigurableClass, ConfigurableClassData
 
@@ -331,11 +336,10 @@ class QueuedRunCoordinator(RunCoordinator[T_DagsterInstance], ConfigurableClass)
         # NOTE: possible race condition if the dequeuer acts on this run at the same time
         # https://github.com/dagster-io/dagster/issues/3323
         if run.status == DagsterRunStatus.QUEUED:
-            self._instance.report_run_canceling(
-                run,
-                message="Canceling run from the queue.",
-            )
-            self._instance.report_run_canceled(run)
+            cancel_queued_run(self._instance, run)
+            return True
+        elif run.status == DagsterRunStatus.SUSPENDED:
+            cancel_suspended_run(self._instance, run)
             return True
         else:
             return self._instance.run_launcher.terminate(run_id)

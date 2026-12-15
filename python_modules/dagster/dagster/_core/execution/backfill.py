@@ -1,6 +1,6 @@
 import logging
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -23,13 +23,15 @@ from dagster._core.execution.bulk_actions import BulkActionType
 from dagster._core.instance import DynamicPartitionsStore
 from dagster._core.remote_origin import RemotePartitionSetOrigin
 from dagster._core.remote_representation.external_data import job_name_for_partition_set_snap_name
+from dagster._core.run_coordinator.base import cancel_queued_run
 from dagster._core.storage.dagster_run import (
     CANCELABLE_RUN_STATUSES,
     NOT_FINISHED_STATUSES,
+    DagsterRun,
     DagsterRunStatus,
     RunsFilter,
 )
-from dagster._core.storage.tags import BACKFILL_ID_TAG, USER_TAG
+from dagster._core.storage.tags import BACKFILL_ID_TAG, QUEUED_FOR_RESUME_TAG, USER_TAG
 from dagster._core.workspace.context import BaseWorkspaceRequestContext
 from dagster._record import record
 from dagster._serdes import whitelist_for_serdes
@@ -558,33 +560,39 @@ def cancel_backfill_runs_and_cancellation_complete(
 
     canceled_any_runs = False
 
+    # Every run read is moved out of a cancelable status or left for the next tick, so each query
+    # carries a cursor past the runs it has read, and none is read twice in one tick.
+    def pager(statuses: Sequence[DagsterRunStatus]) -> Callable[[], Sequence[DagsterRun]]:
+        cursor: str | None = None
+
+        def next_batch() -> Sequence[DagsterRun]:
+            nonlocal cursor
+            batch = instance.run_storage.get_runs(
+                filters=RunsFilter(statuses=statuses, tags={BACKFILL_ID_TAG: backfill_id}),
+                cursor=cursor,
+                limit=CANCELABLE_RUNS_BATCH_SIZE,
+                ascending=True,
+            )
+            if batch:
+                cursor = batch[-1].run_id
+            return batch
+
+        return next_batch
+
+    next_queued = pager([DagsterRunStatus.QUEUED])
+    next_others = pager(
+        [status for status in CANCELABLE_RUN_STATUSES if status != DagsterRunStatus.QUEUED]
+    )
+
     while True:
         # Cancel all cancelable runs for the backfill in batches
 
         # start with the queued runs since those will be faster to cancel
-        runs_to_cancel_in_iteration = instance.run_storage.get_runs(
-            filters=RunsFilter(
-                statuses=[DagsterRunStatus.QUEUED],
-                tags={
-                    BACKFILL_ID_TAG: backfill_id,
-                },
-            ),
-            limit=CANCELABLE_RUNS_BATCH_SIZE,
-            ascending=True,
-        )
+        runs_to_cancel_in_iteration = next_queued()
 
         if not runs_to_cancel_in_iteration:
             # once all queued runs are canceled, cancel all other cancelable runs
-            runs_to_cancel_in_iteration = instance.run_storage.get_runs(
-                filters=RunsFilter(
-                    statuses=CANCELABLE_RUN_STATUSES,
-                    tags={
-                        BACKFILL_ID_TAG: backfill_id,
-                    },
-                ),
-                limit=CANCELABLE_RUNS_BATCH_SIZE,
-                ascending=True,
-            )
+            runs_to_cancel_in_iteration = next_others()
             if not runs_to_cancel_in_iteration:
                 break
 
@@ -593,15 +601,31 @@ def cancel_backfill_runs_and_cancellation_complete(
             run_id = run.run_id
             logger.info(f"Terminating submitted run {run_id}")
 
-            # in both cases this will synchonrously set its status to CANCELING or CANCELED,
-            # ensuring that it will not be returned in the next loop
-
-            if run.status == DagsterRunStatus.QUEUED:
-                instance.report_run_canceling(
-                    run,
-                    message="Canceling run from the queue.",
-                )
-                instance.report_run_canceled(run)
+            if run.status in (DagsterRunStatus.QUEUED, DagsterRunStatus.SUSPENDED):
+                # The run launcher terminates a run by stopping its run worker, and a queued or
+                # suspended run has none, so the run coordinator cancels it instead.
+                try:
+                    canceled = instance.run_coordinator.cancel_run(run_id)
+                except Exception:
+                    logger.exception(f"The run coordinator could not cancel run {run_id}")
+                    canceled = False
+                after = instance.get_run_by_id(run_id)
+                if after is None or after.status != run.status:
+                    continue
+                if (
+                    not canceled
+                    and after.status == DagsterRunStatus.QUEUED
+                    and QUEUED_FOR_RESUME_TAG not in after.tags
+                ):
+                    # A plain queued run has no worker and no external work, so it is canceled
+                    # in the queue when the run coordinator did not cancel it.
+                    cancel_queued_run(instance, after)
+                else:
+                    # Not canceled here, which could race the run coordinator's own path.
+                    logger.warning(
+                        f"Run {run_id} is still {after.status.value} after the run coordinator"
+                        " was asked to cancel it; trying again on the next tick."
+                    )
             else:
                 instance.run_launcher.terminate(run_id)
 

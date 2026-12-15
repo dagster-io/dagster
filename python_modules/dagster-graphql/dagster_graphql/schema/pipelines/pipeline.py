@@ -23,6 +23,7 @@ from dagster._core.remote_representation.external_data import (
 )
 from dagster._core.remote_representation.represented import RepresentedJob
 from dagster._core.storage.dagster_run import (
+    CANCELABLE_RUN_STATUSES,
     DagsterRunStatsSnapshot,
     DagsterRunStatus,
     RunRecord,
@@ -839,10 +840,7 @@ class GrapheneRun(graphene.ObjectType):
         # short circuit if the pipeline run is in a terminal state
         if self.dagster_run.is_finished:
             return False
-        return (
-            self.dagster_run.status == DagsterRunStatus.QUEUED
-            or self.dagster_run.status == DagsterRunStatus.STARTED
-        )
+        return self.dagster_run.status in CANCELABLE_RUN_STATUSES
 
     def resolve_assets(self, graphene_info: ResolveInfo):
         return get_assets_for_run(graphene_info, self.dagster_run)

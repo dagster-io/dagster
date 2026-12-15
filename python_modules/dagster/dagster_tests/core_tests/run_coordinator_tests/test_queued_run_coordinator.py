@@ -179,7 +179,16 @@ class TestQueuedRunCoordinator:
 
         coordinator.submit_run(dg.SubmitRunContext(run, workspace))
 
-        coordinator.cancel_run(run.run_id)
+        assert coordinator.cancel_run(run.run_id)
+        stored_run = instance.get_run_by_id(run.run_id)
+        assert stored_run.status == DagsterRunStatus.CANCELED
+
+    def test_cancel_suspended_run(self, instance, coordinator, remote_job):
+        # A suspended run has no worker, so it is canceled where it waits. The mocked launcher
+        # raises if asked to terminate it.
+        run = self.create_run_for_test(instance, remote_job, status=DagsterRunStatus.SUSPENDED)
+
+        assert coordinator.cancel_run(run.run_id)
         stored_run = instance.get_run_by_id(run.run_id)
         assert stored_run.status == DagsterRunStatus.CANCELED
 

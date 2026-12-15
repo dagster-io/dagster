@@ -7,7 +7,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest import mock
 
 import dagster as dg
@@ -32,7 +32,11 @@ from dagster._core.execution.asset_backfill import (
     AssetBackfillData,
     get_asset_backfill_run_chunk_size,
 )
-from dagster._core.execution.backfill import BulkActionStatus, PartitionBackfill
+from dagster._core.execution.backfill import (
+    BulkActionStatus,
+    PartitionBackfill,
+    cancel_backfill_runs_and_cancellation_complete,
+)
 from dagster._core.execution.job_backfill import create_backfill_run, submit_backfill_runs
 from dagster._core.execution.plan.resume_retry import ReexecutionStrategy
 from dagster._core.remote_origin import InProcessCodeLocationOrigin, RemoteRepositoryOrigin
@@ -54,6 +58,7 @@ from dagster._core.storage.tags import (
     BACKFILL_TAGS,
     MAX_RETRIES_TAG,
     PARTITION_NAME_TAG,
+    QUEUED_FOR_RESUME_TAG,
     USER_TAG,
 )
 from dagster._core.test_utils import (
@@ -1740,6 +1745,159 @@ def test_unloadable_failing_backfill_still_cancels_runs(
     runs = instance.get_runs()
     assert len(runs) == 1
     assert runs[0].status == DagsterRunStatus.CANCELED
+
+
+@pytest.mark.parametrize(
+    ("status", "tags", "coordinator", "ends"),
+    [
+        pytest.param(
+            DagsterRunStatus.SUSPENDED, {}, "cancels", DagsterRunStatus.CANCELED, id="suspended"
+        ),
+        pytest.param(
+            DagsterRunStatus.QUEUED, {}, "cancels", DagsterRunStatus.CANCELED, id="queued"
+        ),
+        # The run coordinator did not cancel a plain queued run, so it is canceled in the queue.
+        pytest.param(
+            DagsterRunStatus.QUEUED,
+            {},
+            "returns-false",
+            DagsterRunStatus.CANCELED,
+            id="queued-left",
+        ),
+        pytest.param(
+            DagsterRunStatus.QUEUED, {}, "raises", DagsterRunStatus.CANCELED, id="queued-raises"
+        ),
+        # Any other run left as it was is retried on the next tick, not read again forever.
+        pytest.param(
+            DagsterRunStatus.SUSPENDED,
+            {},
+            "returns-false",
+            DagsterRunStatus.SUSPENDED,
+            id="suspended-left",
+        ),
+        pytest.param(
+            DagsterRunStatus.SUSPENDED,
+            {},
+            "raises",
+            DagsterRunStatus.SUSPENDED,
+            id="suspended-raises",
+        ),
+        pytest.param(
+            DagsterRunStatus.QUEUED,
+            {QUEUED_FOR_RESUME_TAG: "true"},
+            "returns-false",
+            DagsterRunStatus.QUEUED,
+            id="queued-to-resume-left",
+        ),
+        # A coordinator that accepted the cancel and has not moved the run yet is not overridden.
+        pytest.param(
+            DagsterRunStatus.QUEUED, {}, "accepts", DagsterRunStatus.QUEUED, id="queued-accepted"
+        ),
+        pytest.param(
+            DagsterRunStatus.SUSPENDED,
+            {},
+            "accepts",
+            DagsterRunStatus.SUSPENDED,
+            id="suspended-accepted",
+        ),
+    ],
+)
+def test_canceling_a_backfill_sends_its_runs_with_no_worker_to_the_run_coordinator(
+    instance: DagsterInstance,
+    status: DagsterRunStatus,
+    tags: dict[str, str],
+    coordinator: str,
+    ends: DagsterRunStatus,
+):
+    # A queued or suspended run has no worker to terminate, so the run coordinator cancels it;
+    # in Dagster+ it sends a run with external work to the host launcher.
+    origin = RemoteRepositoryOrigin(
+        InProcessCodeLocationOrigin(LoadableTargetOrigin(python_file=__file__)), "fake_repository"
+    ).get_job_origin("foo")
+    run = create_run_for_test(
+        instance,
+        tags={BACKFILL_ID_TAG: "suspended_backfill", **tags},
+        status=status,
+        remote_job_origin=origin,
+    )
+    logger = get_default_daemon_logger("BackfillDaemon")
+
+    behavior: dict[str, Any] = {
+        "cancels": {"wraps": instance.run_coordinator.cancel_run},
+        "returns-false": {"return_value": False},
+        "raises": {"side_effect": Exception("coordinator unavailable")},
+        "accepts": {"return_value": True},
+    }[coordinator]
+    with mock.patch.object(instance.run_coordinator, "cancel_run", **behavior) as cancel_run:
+        assert not cancel_backfill_runs_and_cancellation_complete(
+            instance, "suspended_backfill", logger
+        )
+        cancel_run.assert_called_once_with(run.run_id)
+        assert check.not_none(instance.get_run_by_id(run.run_id)).status == ends
+        # Finished once the run is canceled; otherwise still waiting on it.
+        assert cancel_backfill_runs_and_cancellation_complete(
+            instance, "suspended_backfill", logger
+        ) == (ends == DagsterRunStatus.CANCELED)
+
+
+@pytest.mark.parametrize(
+    ("status", "left_tags"),
+    [
+        pytest.param(DagsterRunStatus.SUSPENDED, {}, id="suspended"),
+        pytest.param(
+            DagsterRunStatus.QUEUED, {QUEUED_FOR_RESUME_TAG: "true"}, id="queued-to-resume"
+        ),
+    ],
+)
+@pytest.mark.parametrize("batch_size", [1, 0], ids=["batch-of-one", "no-limit"])
+def test_a_run_left_for_the_next_tick_does_not_hide_the_runs_behind_it(
+    instance: DagsterInstance,
+    status: DagsterRunStatus,
+    left_tags: dict[str, str],
+    batch_size: int,
+):
+    origin = RemoteRepositoryOrigin(
+        InProcessCodeLocationOrigin(LoadableTargetOrigin(python_file=__file__)), "fake_repository"
+    ).get_job_origin("foo")
+    left, behind = [
+        create_run_for_test(
+            instance,
+            tags={BACKFILL_ID_TAG: "crowded_backfill", **tags},
+            status=status,
+            remote_job_origin=origin,
+        )
+        for tags in (left_tags, {})
+    ]
+    real_cancel = instance.run_coordinator.cancel_run
+
+    def leaves_the_first(run_id: str) -> bool:
+        # accepted, but not applied yet
+        return True if run_id == left.run_id else real_cancel(run_id)
+
+    logger = get_default_daemon_logger("BackfillDaemon")
+    with (
+        mock.patch("dagster._core.execution.backfill.CANCELABLE_RUNS_BATCH_SIZE", batch_size),
+        mock.patch.object(instance.run_coordinator, "cancel_run", side_effect=leaves_the_first),
+    ):
+        # not complete: the left run still waits
+        assert not cancel_backfill_runs_and_cancellation_complete(
+            instance, "crowded_backfill", logger
+        )
+    assert check.not_none(instance.get_run_by_id(left.run_id)).status == status
+    assert check.not_none(instance.get_run_by_id(behind.run_id)).status == DagsterRunStatus.CANCELED
+
+
+def test_a_started_run_the_launcher_leaves_running_is_read_once_per_tick(instance: DagsterInstance):
+    run = create_run_for_test(
+        instance, tags={BACKFILL_ID_TAG: "stuck_backfill"}, status=DagsterRunStatus.STARTED
+    )
+    with mock.patch.object(instance.run_launcher, "terminate", return_value=False) as terminate:
+        # returns rather than reading the same run forever
+        assert not cancel_backfill_runs_and_cancellation_complete(
+            instance, "stuck_backfill", get_default_daemon_logger("BackfillDaemon")
+        )
+    terminate.assert_called_once_with(run.run_id)
+    assert check.not_none(instance.get_run_by_id(run.run_id)).status == DagsterRunStatus.STARTED
 
 
 def test_backfill_from_partitioned_job(
