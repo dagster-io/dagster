@@ -54,6 +54,7 @@ from dagster._utils.error import (
 from dagster._utils.merger import merge_dicts
 from dagster._utils.typed_dict import init_optional_typeddict
 from dagster_cloud_cli.core.errors import raise_http_error
+from dagster_cloud_cli.core.presigned_url import PresignedUrl
 from dagster_cloud_cli.core.workspace import CodeLocationDeployData
 from dagster_shared.record import copy, record
 from typing_extensions import Self
@@ -763,8 +764,9 @@ class DagsterCloudUserCodeLauncher(
                 "upload_data expected when stored_snapshot is None",
             )
             file = _file_for_format(object_bytes, upload_data.format)
-            response = self._instance.requests_managed_retries_session_for_presigned_url_puts.put(
-                url=upload_data.presigned_put_url,
+            response = PresignedUrl(upload_data.presigned_put_url).request(
+                "PUT",
+                session=self._instance.requests_managed_retries_session_for_presigned_url_puts,
                 data=file,
                 timeout=self._instance.dagster_cloud_api_timeout,
             )

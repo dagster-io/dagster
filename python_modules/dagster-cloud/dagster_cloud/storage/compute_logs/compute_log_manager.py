@@ -25,6 +25,7 @@ from dagster_cloud_cli.core.graphql_client import (
     PRESIGNED_URL_PUT_RETRY_STATUS_CODES,
 )
 from dagster_cloud_cli.core.headers.auth import DagsterCloudInstanceScope
+from dagster_cloud_cli.core.presigned_url import PresignedUrl
 from dagster_shared import seven
 from requests.adapters import HTTPAdapter
 from typing_extensions import Self
@@ -133,8 +134,9 @@ class CloudComputeLogManager(
         if resp_data.get("skip_upload"):
             return
 
-        self._upload_session.put(
-            resp_data["url"],
+        PresignedUrl(resp_data["url"]).request(
+            "PUT",
+            session=self._upload_session,
             data=data,
             timeout=self._instance.dagster_cloud_api_timeout,
         )
