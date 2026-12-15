@@ -126,6 +126,42 @@ def test_pipes_subprocess(
         assert asset_check_executions[0].status == AssetCheckExecutionRecordStatus.SUCCEEDED
 
 
+def test_pipes_subprocess_with_stdio_disabled_handles_large_output(monkeypatch, capfd):
+    class BoundedPopen(subprocess.Popen):
+        def wait(self, timeout=None):
+            try:
+                return super().wait(timeout=10 if timeout is None else timeout)
+            except subprocess.TimeoutExpired:
+                self.kill()
+                super().wait()
+                raise
+
+    monkeypatch.setattr("dagster._core.pipes.subprocess.Popen", BoundedPopen)
+    script = (
+        "import sys\n"
+        "from dagster_pipes import open_dagster_pipes\n"
+        "with open_dagster_pipes() as context:\n"
+        "    sys.stdout.write('x' * (2**20))\n"
+        "    sys.stderr.write('y' * (2**20))\n"
+        "    context.report_asset_materialization()\n"
+    )
+
+    @dg.asset
+    def noisy_asset(context: AssetExecutionContext):
+        return (
+            dg.PipesSubprocessClient(forward_stdio=False)
+            .run(command=[sys.executable, "-c", script], context=context)
+            .get_results()
+        )
+
+    result = dg.materialize([noisy_asset])
+    assert result.success
+    assert result.asset_materializations_for_node("noisy_asset")
+    captured = capfd.readouterr()
+    assert "x" * 32 not in captured.out
+    assert "y" * 32 not in captured.err
+
+
 def test_pipes_subprocess_client_no_return():
     def script_fn():
         from dagster_pipes import open_dagster_pipes
