@@ -1,5 +1,6 @@
 import tempfile
 from collections.abc import Iterator
+from unittest import mock
 
 import dagster as dg
 import dagster._check as check
@@ -28,6 +29,7 @@ from dagster._core.storage.tags import (
     ASSET_PARTITION_RANGE_START_TAG,
     RESUME_RETRY_TAG,
 )
+from dagster._utils.error import SerializableErrorInfo
 
 from dagster_tests.execution_tests.misc_execution_tests.fake_external_run import (
     FakeConnection,
@@ -38,6 +40,9 @@ from dagster_tests.execution_tests.misc_execution_tests.fake_external_run import
     set_poll_raises,
     set_state,
 )
+
+# Open-source instances don't let a run suspend unless this is set.
+SUSPENDED_RUNS_ENABLED = {"suspended_runs": {"enabled": True}}
 
 
 @pytest.fixture
@@ -123,11 +128,17 @@ def _materialized_partitions(instance: dg.DagsterInstance, run_id: str) -> list[
     )
 
 
-def _step_failure_message(instance: dg.DagsterInstance, run_id: str, step_key: str) -> str:
+def _step_failure_error(
+    instance: dg.DagsterInstance, run_id: str, step_key: str
+) -> SerializableErrorInfo:
     [failure] = [
         e for e in _events(instance, run_id) if e.is_step_failure and e.step_key == step_key
     ]
-    return check.not_none(failure.step_failure_data.error).message
+    return check.not_none(failure.step_failure_data.error)
+
+
+def _step_failure_message(instance: dg.DagsterInstance, run_id: str, step_key: str) -> str:
+    return _step_failure_error(instance, run_id, step_key).message
 
 
 def _resume(job_def: dg.JobDefinition, instance: dg.DagsterInstance, run_id: str) -> None:
@@ -143,7 +154,7 @@ def _resume(job_def: dg.JobDefinition, instance: dg.DagsterInstance, run_id: str
 
 def test_external_run_suspends_then_resumes_with_result(state_dir: str):
     job_def = _defs(state_dir, [orders_report]).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         run = _run(instance, result.run_id)
         assert run.status == DagsterRunStatus.SUSPENDED
@@ -176,9 +187,20 @@ def test_external_run_suspends_then_resumes_with_result(state_dir: str):
         assert _fetched_ids(instance, run.run_id) == [external_id]
 
 
+def test_a_run_that_cannot_suspend_fails_before_starting_external_work(state_dir: str):
+    job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
+    with dg.instance_for_test() as instance:
+        result = job_def.execute_in_process(instance=instance, raise_on_error=False)
+
+        assert _run(instance, result.run_id).status == DagsterRunStatus.FAILURE
+        assert "can't suspend" in _step_failure_message(instance, result.run_id, "orders_summary")
+        assert list_external_runs(state_dir) == {}
+        assert _launches(instance, result.run_id) == []
+
+
 def test_failed_external_work_fails_the_run(state_dir: str):
     job_def = _defs(state_dir, [orders_report]).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         [external_id] = list_external_runs(state_dir)
         set_state(state_dir, external_id, "FAILED", message="boom")
@@ -201,7 +223,7 @@ def test_a_poll_that_raises_on_resume_suspends_the_step_again(state_dir: str):
         resources={"broken": FakeEngineResource(state_dir=state_dir, behavior="broken")},
         executor=dg.in_process_executor,
     ).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         _resume(job_def, instance, result.run_id)
         assert _run(instance, result.run_id).status == DagsterRunStatus.SUSPENDED
@@ -215,7 +237,7 @@ def test_a_poll_that_raises_on_resume_suspends_the_step_again(state_dir: str):
 
 def test_a_resume_before_the_work_finished_suspends_again_without_a_new_launch(state_dir: str):
     job_def = _defs(state_dir, [orders_report]).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         _resume(job_def, instance, result.run_id)
 
@@ -241,7 +263,7 @@ def test_steps_finished_before_the_launch_do_not_run_again(state_dir: str):
     job_def = _defs(
         state_dir, [raw_orders, orders_report], spec=spec
     ).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         run = _run(instance, result.run_id)
         assert run.status == DagsterRunStatus.SUSPENDED
@@ -270,7 +292,7 @@ def test_a_step_with_two_external_runs_resumes_each_on_its_own(state_dir: str):
         resources={"fake": FakeEngineResource(state_dir=state_dir)},
         executor=dg.in_process_executor,
     ).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         run = _run(instance, result.run_id)
         assert run.status == DagsterRunStatus.SUSPENDED
@@ -315,7 +337,7 @@ def test_a_retry_after_the_external_run_failed_launches_it_again(state_dir: str)
         resources={"fake": FakeEngineResource(state_dir=state_dir)},
         executor=dg.in_process_executor,
     ).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         run_id = result.run_id
         [first_id] = list_external_runs(state_dir)
@@ -350,7 +372,7 @@ def test_a_retry_launches_again_even_if_the_engine_errors_after_reporting_the_fa
         resources={"flaky": FakeEngineResource(state_dir=state_dir, behavior="flaky")},
         executor=dg.in_process_executor,
     ).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance)
         run_id = result.run_id
         [first_id] = list_external_runs(state_dir)
@@ -376,7 +398,7 @@ def test_a_run_over_a_range_of_partitions_records_the_range(state_dir: str):
     partitions = dg.StaticPartitionsDefinition(["2026-01", "2026-02", "2026-03"])
     spec = dg.AssetSpec("monthly", partitions_def=partitions)
     job_def = _defs(state_dir, spec=spec).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(
             instance=instance,
             tags={
@@ -407,7 +429,7 @@ def test_a_retry_reattaches_to_work_its_earlier_attempt_left_running(state_dir: 
         resources={"fake": FakeEngineResource(state_dir=state_dir)},
         executor=dg.in_process_executor,
     ).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance, raise_on_error=False)
         run_id = result.run_id
         assert _run(instance, run_id).status == DagsterRunStatus.SUSPENDED
@@ -448,7 +470,7 @@ def test_work_reattached_while_its_status_was_unknown_is_launched_again_if_it_fa
         executor=dg.in_process_executor,
     ).resolve_implicit_global_asset_job_def()
     set_poll_raises(state_dir, True)
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         # The retry cannot check the first attempt's work, so it reattaches to it and suspends.
         result = job_def.execute_in_process(instance=instance, raise_on_error=False)
         run_id = result.run_id
@@ -483,7 +505,7 @@ def test_an_unpartitioned_asset_in_a_partitioned_run_records_no_ranges(state_dir
         resources={"fake": FakeEngineResource(state_dir=state_dir)},
         executor=dg.in_process_executor,
     )
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = defs.get_job_def("mixed").execute_in_process(
             instance=instance, partition_key="2026-02"
         )
@@ -495,7 +517,7 @@ def test_an_unpartitioned_asset_in_a_partitioned_run_records_no_ranges(state_dir
 
 def test_a_re_execution_from_failure_reattaches_to_work_still_running(state_dir: str):
     job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         parent = job_def.execute_in_process(instance=instance)
         [external_id] = list_external_runs(state_dir)
 
@@ -520,7 +542,7 @@ def test_reattached_work_that_failed_is_closed_before_new_work_replaces_it(state
     work, every poll would find it finished and resume the run again.
     """
     job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         parent = job_def.execute_in_process(instance=instance)
         [external_id] = list_external_runs(state_dir)
         child_id = _reexecute(job_def, instance, parent.run_id, from_failure=True)
@@ -549,7 +571,7 @@ def test_reattached_work_that_failed_is_closed_before_new_work_replaces_it(state
 
 def test_a_re_execution_from_failure_uses_work_that_already_finished(state_dir: str):
     job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         parent = job_def.execute_in_process(instance=instance)
         [external_id] = list_external_runs(state_dir)
         set_state(state_dir, external_id, "COMPLETED")
@@ -568,7 +590,7 @@ def test_a_re_execution_from_failure_uses_work_that_already_finished(state_dir: 
 def test_a_re_execution_launches_again(state_dir: str, from_failure: bool, parent_state: str):
     # Failed work is not reattached, and only a re-execution from failure reattaches at all.
     job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         parent = job_def.execute_in_process(instance=instance)
         [parent_external_id] = list_external_runs(state_dir)
         set_state(state_dir, parent_external_id, parent_state)
@@ -584,7 +606,7 @@ def test_a_partitioned_asset_records_the_partition_range_it_covers(state_dir: st
     partitions = dg.StaticPartitionsDefinition(["2026-01", "2026-02", "2026-03"])
     spec = dg.AssetSpec("monthly", partitions_def=partitions)
     job_def = _defs(state_dir, spec=spec).resolve_implicit_global_asset_job_def()
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = job_def.execute_in_process(instance=instance, partition_key="2026-02")
         assert _run(instance, result.run_id).status == DagsterRunStatus.SUSPENDED
         [launched] = _launches(instance, result.run_id)
@@ -636,7 +658,7 @@ def test_an_op_job_launches_an_external_run_with_no_assets(state_dir: str):
     def engine_job():
         report_engine_result(wait_for_engine())
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = engine_job.execute_in_process(instance=instance, raise_on_error=False)
         run = _run(instance, result.run_id)
         assert run.status == DagsterRunStatus.SUSPENDED
@@ -664,7 +686,7 @@ def test_an_op_retried_after_its_external_run_failed_launches_new_work(state_dir
     def retried_engine_job():
         retried_wait_for_engine()
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         run_id = retried_engine_job.execute_in_process(instance=instance).run_id
         [first_id] = list_external_runs(state_dir)
         set_state(state_dir, first_id, "FAILED")
@@ -691,7 +713,7 @@ def test_a_re_execution_from_failure_of_an_op_reattaches(state_dir: str):
     def engine_job():
         report_engine_result(wait_for_engine())
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         parent = engine_job.execute_in_process(instance=instance, raise_on_error=False)
         [external_id] = list_external_runs(state_dir)
 
@@ -728,7 +750,7 @@ def test_the_lookup_finds_the_launch_through_the_resource_it_is_given(state_dir:
     def two_resource_job():
         launches_through_two_resources()
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = two_resource_job.execute_in_process(instance=instance)
         fake_id, other_id, found_through_fake, found_through_other = result.output_for_node(
             "launches_through_two_resources"
@@ -753,7 +775,7 @@ def test_two_launches_in_one_attempt_start_two_external_runs(state_dir: str):
     def twice_job():
         launches_twice()
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = twice_job.execute_in_process(instance=instance)
         ids = [
             e.external_run_launched_data.handle.external_run_id
@@ -764,6 +786,26 @@ def test_two_launches_in_one_attempt_start_two_external_runs(state_dir: str):
             f"{result.run_id}_launches_twice_launch-1",
         ]
         assert sorted(list_external_runs(state_dir)) == sorted(ids)
+
+
+def test_a_step_asks_whether_its_run_can_suspend_once_per_attempt(state_dir: str):
+    # In Dagster+ the run worker asks the host, and a step can launch many external runs.
+    @dg.job(
+        resource_defs={"fake": FakeEngineResource(state_dir=state_dir)},
+        executor_def=dg.in_process_executor,
+    )
+    def twice_job():
+        launches_twice()
+
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
+        can_suspend_run = type(instance).can_suspend_run
+        with mock.patch.object(
+            type(instance), "can_suspend_run", autospec=True, side_effect=can_suspend_run
+        ) as asked:
+            result = twice_job.execute_in_process(instance=instance)
+        assert len(_launches(instance, result.run_id)) == 2
+        [call] = asked.call_args_list
+        assert call.args[1].run_id == result.run_id
 
 
 @dg.op(config_schema={"state_dir": str, "with_asset": bool})
@@ -784,6 +826,7 @@ def test_a_launch_the_host_could_not_poll_fails_before_starting_any_work(
     def bare_job():
         launches_through_a_bare_connection()
 
+    # Without suspended runs enabled: the configuration error shows before that check.
     with dg.instance_for_test() as instance:
         result = bare_job.execute_in_process(
             instance=instance,
@@ -809,8 +852,21 @@ def launches_for_an_asset(context: dg.OpExecutionContext) -> None:
     launch_external_run(context, context.resources.fake, asset_keys=[dg.AssetKey("x")])
 
 
+@pytest.mark.parametrize(
+    "overrides, in_cause, error_text",
+    [
+        # The partition error arrives as the cause of the step failure.
+        (SUSPENDED_RUNS_ENABLED, True, "no partition range"),
+        # A run that can't suspend fails on that before any partition range is computed.
+        ({}, False, "can't suspend"),
+    ],
+)
 def test_a_launch_whose_partition_ranges_raise_starts_no_work(
-    state_dir: str, monkeypatch: pytest.MonkeyPatch
+    state_dir: str,
+    monkeypatch: pytest.MonkeyPatch,
+    overrides: dict,
+    in_cause: bool,
+    error_text: str,
 ):
     # Work started with no launch event would never be polled, and a retry would start it again.
     def _raise(*_args):
@@ -825,13 +881,13 @@ def test_a_launch_whose_partition_ranges_raise_starts_no_work(
     def asset_launch_job():
         launches_for_an_asset()
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=overrides) as instance:
         result = asset_launch_job.execute_in_process(instance=instance, raise_on_error=False)
         assert _run(instance, result.run_id).status == DagsterRunStatus.FAILURE
-        [failure] = [e for e in _events(instance, result.run_id) if e.is_step_failure]
-        error = check.not_none(failure.step_failure_data.error)
-        assert "no partition range" in check.not_none(error.cause).message
+        error = _step_failure_error(instance, result.run_id, "launches_for_an_asset")
+        assert error_text in (check.not_none(error.cause).message if in_cause else error.message)
         assert list_external_runs(state_dir) == {}
+        assert _launches(instance, result.run_id) == []
 
 
 class OtherEngineConnection(FakeConnection):
@@ -852,7 +908,7 @@ def test_a_launch_is_not_recorded_under_a_resource_for_another_engine(state_dir:
     def other_engine_job():
         launches_through_another_engine()
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = other_engine_job.execute_in_process(
             instance=instance,
             raise_on_error=False,
@@ -882,7 +938,7 @@ def test_a_connection_is_polled_through_the_one_step_resource_that_provides_one(
     def connection_job():
         launches_through_its_resources_connection()
 
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         result = connection_job.execute_in_process(instance=instance)
         assert _run(instance, result.run_id).status == DagsterRunStatus.SUSPENDED
         [launched] = _launches(instance, result.run_id)

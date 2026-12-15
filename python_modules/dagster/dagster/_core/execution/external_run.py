@@ -48,7 +48,8 @@ def launch_external_run(
 
     The host polls the run through one of the step's resources: ``connection`` itself when it is
     one, otherwise the one step resource that provides a connection. With neither, this raises
-    ``Failure`` before launching, since nothing could poll the run later.
+    ``Failure`` before launching, since nothing could poll the run later. It also raises
+    ``Failure`` before launching when the instance says the run can't suspend.
 
     Args:
         context: The step's context.
@@ -62,7 +63,16 @@ def launch_external_run(
     """
     engine = external_run_connection_from(connection)
     resource_key = _polling_resource_key(context, connection)
-    step_key = context.get_step_execution_context().step.key
+    step_context = context.get_step_execution_context()
+    step_key = step_context.step.key
+    if not step_context.can_suspend_run:
+        # Checked before launching, so a run that could never resume leaves no work running.
+        raise Failure(
+            "This run can't suspend while external work runs, so the step did not start it. In"
+            " Dagster+, the organization must have suspended runs enabled, and every agent serving"
+            " the run must support them. In open-source Dagster, set suspended_runs.enabled in"
+            " dagster.yaml; nothing there resumes a suspended run on its own yet."
+        )
     # computed before launching, so an error here cannot leave started work with no record of it
     partition_ranges_by_asset_key = {key: _partition_ranges(context, key) for key in asset_keys}
     handle = engine.launch(

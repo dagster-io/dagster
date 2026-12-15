@@ -99,6 +99,14 @@ HAS_RUN_QUERY = """
     }
 """
 
+CAN_SUSPEND_RUN_QUERY = """
+    query canSuspendRunQuery($runId: String!) {
+        runs {
+            canSuspendRun(runId: $runId)
+        }
+    }
+"""
+
 HAS_PIPELINE_SNAPSHOT_QUERY = """
     query hasPipelineSnapshotQuery($pipelineSnapshotId: String!) {
         runs {

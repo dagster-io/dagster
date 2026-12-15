@@ -37,6 +37,7 @@ from urllib3 import Retry
 from dagster_cloud.agent import AgentQueuesConfig
 from dagster_cloud.auth.constants import decode_agent_token
 from dagster_cloud.storage.client import dagster_cloud_api_config, parse_user_code_tokens
+from dagster_cloud.storage.runs import GraphQLRunStorage
 from dagster_cloud.util import get_env_names_from_config, is_isolated_run
 
 if TYPE_CHECKING:
@@ -550,6 +551,10 @@ class DagsterCloudAgentInstance(DagsterCloudInstance):
         is required for some OSS peices like the k8s executor.
         """
         return self.user_code_launcher.run_launcher()
+
+    def can_suspend_run(self, run: DagsterRun) -> bool:
+        """Dagster+ decides per organization and agent queue, so the host answers."""
+        return check.inst(self.run_storage, GraphQLRunStorage).can_suspend_run(run.run_id)
 
     def get_run_launcher_for_run(self, run: DagsterRun) -> RunLauncher:
         # If the run is isolated, use the isolated run launcher, which is specific to whatever agent

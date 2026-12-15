@@ -1049,6 +1049,13 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
         return self.job_def.asset_layer.get_assets_def_for_node(self.node_handle)
 
     @cached_property
+    def can_suspend_run(self) -> bool:
+        """Whether the instance lets this run suspend, read once per step attempt: in Dagster+ the
+        run worker asks the host, and a step can launch many external runs.
+        """
+        return self.instance.can_suspend_run(self.dagster_run)
+
+    @cached_property
     def entity_partitions_def(self) -> PartitionsDefinition | None:
         """If the current step is executing a partitioned asset, returns the PartitionsDefinition
         for that asset. If there are one or more partitioned assets executing in the step, they're

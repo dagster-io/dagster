@@ -45,6 +45,7 @@ from dagster_cloud.storage.runs.queries import (
     ADD_RUN_MUTATION,
     ADD_RUN_TAGS_MUTATION,
     ADD_RUN_TELEMETRY_MUTATION,
+    CAN_SUSPEND_RUN_QUERY,
     GET_BACKFILL_QUERY,
     GET_BACKFILLS_QUERY,
     GET_DAEMON_HEARTBEATS_QUERY,
@@ -381,6 +382,12 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
             HAS_RUN_QUERY, variables={"runId": check.str_param(run_id, "run_id")}
         )
         return res["data"]["runs"]["hasRun"]
+
+    def can_suspend_run(self, run_id: str) -> bool:
+        res = self._execute_query(
+            CAN_SUSPEND_RUN_QUERY, variables={"runId": check.str_param(run_id, "run_id")}
+        )
+        return res["data"]["runs"]["canSuspendRun"]
 
     def has_job_snapshot(self, pipeline_snapshot_id: str) -> bool:  # ty: ignore[invalid-method-override], fix me!
         res = self._execute_query(

@@ -98,7 +98,7 @@ query RunEventsQuery($runId: ID!) {
 
 
 def test_external_run_events_and_suspension_render_in_run_logs():
-    with dg.instance_for_test() as instance:
+    with dg.instance_for_test(overrides={"suspended_runs": {"enabled": True}}) as instance:
         result = defs.resolve_implicit_global_asset_job_def().execute_in_process(instance=instance)
         # What a resumed attempt writes once it has read the result.
         [launch] = instance.all_logs(

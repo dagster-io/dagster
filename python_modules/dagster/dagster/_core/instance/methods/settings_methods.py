@@ -12,6 +12,7 @@ from dagster._core.instance.config import (
 if TYPE_CHECKING:
     from dagster._core.launcher import RunLauncher
     from dagster._core.run_coordinator import RunCoordinator
+    from dagster._core.storage.dagster_run import DagsterRun
 
 
 class SettingsMethods:
@@ -156,6 +157,14 @@ class SettingsMethods:
     @property
     def run_retries_retry_on_asset_or_op_failure(self) -> bool:
         return self.get_settings("run_retries").get("retry_on_asset_or_op_failure", True)
+
+    def can_suspend_run(self, run: "DagsterRun") -> bool:
+        """Whether a step of ``run`` may start external work and suspend the run until it finishes.
+
+        Off unless ``suspended_runs.enabled`` is set, since nothing in open-source Dagster resumes
+        a suspended run on its own yet.
+        """
+        return self.get_settings("suspended_runs").get("enabled", False)
 
     @property
     def auto_materialize_enabled(self) -> bool:
