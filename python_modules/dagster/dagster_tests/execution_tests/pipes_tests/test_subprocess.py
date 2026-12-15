@@ -143,7 +143,7 @@ def test_pipes_subprocess_with_stdio_disabled_handles_large_output(monkeypatch, 
         "with open_dagster_pipes() as context:\n"
         "    sys.stdout.write('x' * (2**20))\n"
         "    sys.stderr.write('y' * (2**20))\n"
-        "    context.report_asset_materialization()\n"
+        "    context.report_asset_materialization(metadata={'source': 'child'})\n"
     )
 
     @dg.asset
@@ -151,12 +151,13 @@ def test_pipes_subprocess_with_stdio_disabled_handles_large_output(monkeypatch, 
         return (
             dg.PipesSubprocessClient(forward_stdio=False)
             .run(command=[sys.executable, "-c", script], context=context)
-            .get_results()
+            .get_results(implicit_materializations=False)
         )
 
     result = dg.materialize([noisy_asset])
     assert result.success
-    assert result.asset_materializations_for_node("noisy_asset")
+    (materialization,) = result.asset_materializations_for_node("noisy_asset")
+    assert materialization.metadata["source"] == dg.MetadataValue.text("child")
     captured = capfd.readouterr()
     assert "x" * 32 not in captured.out
     assert "y" * 32 not in captured.err
