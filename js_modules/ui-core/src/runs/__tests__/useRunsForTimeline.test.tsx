@@ -1,8 +1,16 @@
 import {MockedProvider, MockedResponse} from '@apollo/client/testing';
-import {waitFor} from '@testing-library/react';
+import {act, waitFor} from '@testing-library/react';
 import {renderHook} from '@testing-library/react-hooks';
+import {GraphQLError} from 'graphql';
 import {ReactNode} from 'react';
 
+import {
+  ApolloClient,
+  ApolloLink,
+  ApolloProvider,
+  InMemoryCache,
+  Observable,
+} from '../../apollo-client';
 import {AppContext, AppContextValue} from '../../app/AppContext';
 import {
   buildDryRunInstigationTick,
@@ -27,7 +35,10 @@ import {
 } from '../../graphql/types';
 import {buildQueryMock, getMockResultFn} from '../../testing/mocking';
 import {ONE_HOUR_S, getHourlyBuckets} from '../HourlyDataCache/HourlyDataCache';
-import {CompletedRunTimelineQueryVersion} from '../types/useRunsForTimeline.types';
+import {
+  CompletedRunTimelineQueryVersion,
+  FutureTicksQueryVariables,
+} from '../types/useRunsForTimeline.types';
 import {
   COMPLETED_RUN_TIMELINE_QUERY,
   FUTURE_TICKS_QUERY,
@@ -104,59 +115,58 @@ const mockOngoingRuns = ({
     },
   });
 
-const mockFutureTicks = (start: number, end: number) =>
-  buildQueryMock({
-    query: FUTURE_TICKS_QUERY,
-    variables: {
-      tickCursor: start,
-      ticksUntil: end,
-    },
-    data: {
-      workspaceOrError: buildWorkspace({
-        locationEntries: [
-          buildWorkspaceLocationEntry({
-            id: '1',
-            name: 'repo1',
-            loadStatus: RepositoryLocationLoadStatus.LOADED,
-            locationOrLoadError: buildRepositoryLocation({
+const buildFutureTicksData = (tickTimestamp: number) => ({
+  workspaceOrError: buildWorkspace({
+    locationEntries: [
+      buildWorkspaceLocationEntry({
+        id: '1',
+        name: 'repo1',
+        loadStatus: RepositoryLocationLoadStatus.LOADED,
+        locationOrLoadError: buildRepositoryLocation({
+          id: '1',
+          name: 'repo1',
+          repositories: [
+            buildRepository({
               id: '1',
               name: 'repo1',
-              repositories: [
-                buildRepository({
+              pipelines: new Array(4).fill(null).map((_, idx) =>
+                buildPipeline({
+                  id: `${idx}`,
+                  name: `pipeline${idx}`,
+                  isJob: true,
+                }),
+              ),
+              schedules: [
+                buildSchedule({
                   id: '1',
-                  name: 'repo1',
-                  pipelines: new Array(4).fill(null).map((_, idx) =>
-                    buildPipeline({
-                      id: `${idx}`,
-                      name: `pipeline${idx}`,
-                      isJob: true,
-                    }),
-                  ),
-                  schedules: [
-                    buildSchedule({
-                      id: '1',
-                      name: 'schedule1',
-                      pipelineName: 'pipeline1',
-                      scheduleState: buildInstigationState({
-                        id: '1',
-                        status: InstigationStatus.RUNNING,
+                  name: 'schedule1',
+                  pipelineName: 'pipeline1',
+                  scheduleState: buildInstigationState({
+                    id: '1',
+                    status: InstigationStatus.RUNNING,
+                  }),
+                  futureTicks: buildDryRunInstigationTicks({
+                    results: [
+                      buildDryRunInstigationTick({
+                        timestamp: tickTimestamp,
                       }),
-                      futureTicks: buildDryRunInstigationTicks({
-                        results: [
-                          buildDryRunInstigationTick({
-                            timestamp: 1624410000,
-                          }),
-                        ],
-                      }),
-                    }),
-                  ],
+                    ],
+                  }),
                 }),
               ],
             }),
-          }),
-        ],
+          ],
+        }),
       }),
-    },
+    ],
+  }),
+});
+
+const mockFutureTicks = (start: number, end: number) =>
+  buildQueryMock({
+    query: FUTURE_TICKS_QUERY,
+    variables: {tickCursor: start, ticksUntil: end},
+    data: buildFutureTicksData(1624410000),
   });
 
 function buildMocks(runsFilter?: RunsFilter) {
@@ -260,6 +270,252 @@ describe('useRunsForTimeline', () => {
           isRetry: false,
         },
       ],
+    });
+  });
+
+  describe('future ticks', () => {
+    type TimelineProps = {rangeMs: readonly [number, number]; showTicks?: boolean};
+
+    const SECOND_MS = 1000;
+    const MINUTE_MS = 60 * SECOND_MS;
+    const HOUR_MS = 60 * MINUTE_MS;
+    // Just after a five minute mark, so ~4 minutes pass before the fetched window moves.
+    const START_MS = 1000 * HOUR_MS + 10 * SECOND_MS;
+
+    beforeEach(() => {
+      jest.useFakeTimers({now: START_MS});
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    // Mirrors useTimelineRange: the hour window plus an hour of lookahead, shifted by paging.
+    const timelineRange = ({windowHours = 12, offsetMs = 0} = {}) =>
+      [Date.now() - windowHours * HOUR_MS + offsetMs, Date.now() + HOUR_MS + offsetMs] as const;
+
+    const setup = async ({
+      showTicks,
+      rangeMs = timelineRange(),
+      delayMs = () => 300,
+      fails = () => false,
+    }: {
+      showTicks?: boolean;
+      rangeMs?: readonly [number, number];
+      // Called with the 1-based number of the ticks request.
+      delayMs?: (request: number) => number;
+      fails?: (request: number) => boolean;
+    } = {}) => {
+      const requests: {cursorMs: number; untilMs: number}[] = [];
+
+      const respondToTicks = (variables: FutureTicksQueryVariables) => {
+        const cursor = variables.tickCursor ?? 0;
+        const until = variables.ticksUntil ?? 0;
+        requests.push({cursorMs: cursor * 1000, untilMs: until * 1000});
+        const response = fails(requests.length)
+          ? {errors: [new GraphQLError('Timed out')]}
+          : // The last tick of the requested window.
+            {data: buildFutureTicksData(until - 10 * 60)};
+        return {response, delay: delayMs(requests.length)};
+      };
+
+      const respondTo = (operationName: string, variables: FutureTicksQueryVariables) => {
+        if (operationName === 'FutureTicksQuery') {
+          return respondToTicks(variables);
+        }
+        if (operationName === 'OngoingRunTimelineQuery') {
+          return {response: {data: {ongoing: buildRuns({results: []})}}, delay: 50};
+        }
+        return {response: {data: {completed: buildRuns({results: []})}}, delay: 50};
+      };
+
+      const link = new ApolloLink(
+        ({operationName, variables}) =>
+          new Observable((observer) => {
+            const {response, delay} = respondTo(operationName, variables);
+            const timeout = setTimeout(() => {
+              observer.next(response);
+              observer.complete();
+            }, delay);
+            return () => clearTimeout(timeout);
+          }),
+      );
+      const client = new ApolloClient({link, cache: new InMemoryCache({addTypename: false})});
+
+      const wrapper = ({children}: {children?: ReactNode} & TimelineProps) => (
+        <ApolloProvider client={client}>{children}</ApolloProvider>
+      );
+      const initialProps: TimelineProps = {rangeMs, showTicks};
+      const {result, rerender} = renderHook((props: TimelineProps) => useRunsForTimeline(props), {
+        wrapper,
+        initialProps,
+      });
+
+      const hasScheduledTick = () =>
+        result.current.jobs.some((job) => job.runs.some((run) => run.status === 'SCHEDULED'));
+
+      const wait = (ms: number) =>
+        act(async () => {
+          await jest.advanceTimersByTimeAsync(ms);
+        });
+
+      const update = async (props: TimelineProps) => {
+        rerender(props);
+        await wait(2 * SECOND_MS);
+      };
+
+      // Let time pass, with the range sliding forward as it does on the overview timeline.
+      const slide = async (ms: number, onStep?: () => void) => {
+        const endMs = Date.now() + ms;
+        while (Date.now() < endMs) {
+          await wait(Math.min(31 * SECOND_MS, endMs - Date.now()));
+          rerender({rangeMs: timelineRange(), showTicks});
+          onStep?.();
+        }
+        await wait(0);
+      };
+
+      // What the refresh button on the timeline's countdown does.
+      const refetch = () =>
+        act(async () => {
+          const refetched = result.current.refreshState.refetch();
+          await jest.advanceTimersByTimeAsync(2 * SECOND_MS);
+          await refetched;
+        });
+
+      await wait(2 * SECOND_MS);
+      return {requests, hasScheduledTick, wait, update, slide, refetch};
+    };
+
+    it('fetches ticks from now through the range end, and shows them', async () => {
+      const {requests, hasScheduledTick} = await setup();
+      expect(requests).toHaveLength(1);
+      // The range starts 12h ago, but ticks before now are never shown.
+      expect(requests[0]?.cursorMs).toBe(START_MS);
+      expect(requests[0]?.untilMs).toBeGreaterThanOrEqual(START_MS + HOUR_MS);
+      expect(hasScheduledTick()).toBe(true);
+    });
+
+    it('does not fetch ticks when showTicks is false', async () => {
+      const {requests, slide, refetch} = await setup({showTicks: false});
+      await slide(3 * MINUTE_MS);
+      await refetch();
+      expect(requests).toHaveLength(0);
+    });
+
+    it('refetches ticks when the timeline is refreshed manually', async () => {
+      const {requests, wait, refetch} = await setup();
+      await wait(10 * SECOND_MS);
+      expect(requests).toHaveLength(1);
+      await refetch();
+      expect(requests).toHaveLength(2);
+    });
+
+    it('hides ticks when showTicks is turned off', async () => {
+      const {hasScheduledTick, update} = await setup();
+      expect(hasScheduledTick()).toBe(true);
+      await update({rangeMs: timelineRange(), showTicks: false});
+      expect(hasScheduledTick()).toBe(false);
+    });
+
+    it('does not fetch ticks when the range ends in the past', async () => {
+      const {requests, wait, refetch} = await setup({
+        rangeMs: [START_MS - 2 * HOUR_MS, START_MS - HOUR_MS],
+      });
+      await wait(3 * MINUTE_MS);
+      await refetch();
+      expect(requests).toHaveLength(0);
+    });
+
+    it('fetches about once a minute while the range slides forward with now', async () => {
+      const {requests, hasScheduledTick, slide} = await setup();
+      let missing = 0;
+      await slide(10 * MINUTE_MS, () => {
+        missing += hasScheduledTick() ? 0 : 1;
+      });
+      // Once a minute, plus one each time the fetched window moves (every five minutes).
+      expect(requests.length).toBeGreaterThanOrEqual(10);
+      expect(requests.length).toBeLessThanOrEqual(12);
+      expect(missing).toBe(0);
+    });
+
+    it('always requests ticks through the end of the sliding range', async () => {
+      const {requests, slide} = await setup();
+      await slide(10 * MINUTE_MS, () => {
+        expect(requests[requests.length - 1]?.untilMs).toBeGreaterThanOrEqual(timelineRange()[1]);
+      });
+    });
+
+    it('does not refetch when the window size changes', async () => {
+      const {requests, update} = await setup();
+      await update({rangeMs: timelineRange({windowHours: 24})});
+      await update({rangeMs: timelineRange({windowHours: 1})});
+      expect(requests).toHaveLength(1);
+    });
+
+    it('refetches right away when paging later or back to now, but not when paging earlier', async () => {
+      const {requests, hasScheduledTick, update} = await setup();
+
+      const later = timelineRange({offsetMs: 24 * HOUR_MS});
+      await update({rangeMs: later});
+      expect(requests).toHaveLength(2);
+      // Starts at the paged range, not at now, so the server skips the ticks in between.
+      expect(requests[1]?.cursorMs).toBeLessThanOrEqual(later[0]);
+      expect(requests[1]?.cursorMs).toBeGreaterThan(later[0] - 5 * MINUTE_MS);
+      expect(requests[1]?.untilMs).toBeGreaterThanOrEqual(later[1]);
+      expect(hasScheduledTick()).toBe(true);
+
+      await update({rangeMs: timelineRange({offsetMs: -12 * HOUR_MS})});
+      expect(requests).toHaveLength(2);
+      expect(hasScheduledTick()).toBe(false);
+
+      await update({rangeMs: timelineRange()});
+      expect(requests).toHaveLength(3);
+      expect(hasScheduledTick()).toBe(true);
+    });
+
+    it('waits for a slow fetch instead of superseding it', async () => {
+      const {requests, hasScheduledTick, slide} = await setup({delayMs: () => 90 * SECOND_MS});
+      await slide(80 * SECOND_MS);
+      expect(requests).toHaveLength(1);
+      expect(hasScheduledTick()).toBe(false);
+
+      await slide(15 * SECOND_MS);
+      expect(requests).toHaveLength(1);
+      expect(hasScheduledTick()).toBe(true);
+    });
+
+    it('ignores a slow response that arrives after a newer one', async () => {
+      const {requests, hasScheduledTick, update, wait} = await setup({
+        delayMs: (request) => (request === 1 ? 20 * SECOND_MS : 300),
+      });
+      await update({rangeMs: timelineRange({offsetMs: 24 * HOUR_MS})});
+      expect(requests).toHaveLength(2);
+      expect(hasScheduledTick()).toBe(true);
+
+      // The first response's ticks are all before the range that is now shown.
+      await wait(25 * SECOND_MS);
+      expect(requests).toHaveLength(2);
+      expect(hasScheduledTick()).toBe(true);
+    });
+
+    it('retries a failed fetch at the next refresh', async () => {
+      const {requests, hasScheduledTick, slide} = await setup({fails: (request) => request === 1});
+      expect(hasScheduledTick()).toBe(false);
+
+      await slide(40 * SECOND_MS);
+      expect(requests).toHaveLength(1);
+
+      await slide(30 * SECOND_MS);
+      expect(requests).toHaveLength(2);
+      expect(hasScheduledTick()).toBe(true);
+    });
+
+    it('keeps showing the previous ticks when a refetch fails', async () => {
+      const {requests, hasScheduledTick, slide} = await setup({fails: (request) => request === 2});
+      await slide(70 * SECOND_MS);
+      expect(requests).toHaveLength(2);
+      expect(hasScheduledTick()).toBe(true);
     });
   });
 

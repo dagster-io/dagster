@@ -8,7 +8,7 @@ import {RUN_TIME_FRAGMENT} from './RunUtils';
 import {overlap} from './batchRunsForTimeline';
 import {fetchPaginatedBucketData, fetchPaginatedData} from './fetchPaginatedBucketData';
 import {getAutomationForRun} from './getAutomationForRun';
-import {QueryResult, gql, useApolloClient} from '../apollo-client';
+import {gql, useApolloClient} from '../apollo-client';
 import {
   CompletedRunTimelineQuery,
   CompletedRunTimelineQueryVariables,
@@ -20,7 +20,12 @@ import {
   RunTimelineFragment,
 } from './types/useRunsForTimeline.types';
 import {AppContext} from '../app/AppContext';
-import {FIFTEEN_SECONDS, useRefreshAtInterval} from '../app/QueryRefresh';
+import {
+  FIFTEEN_SECONDS,
+  RefreshState,
+  handleRefreshError,
+  useRefreshAtInterval,
+} from '../app/QueryRefresh';
 import {HIDDEN_ASSET_GROUP_JOB_LABEL, isHiddenAssetGroupJob} from '../asset-graph/Utils';
 import {InstigationStatus, RunsFilter} from '../graphql/types';
 import {SCHEDULE_FUTURE_TICKS_FRAGMENT} from '../instance/NextTick';
@@ -32,6 +37,9 @@ import {RepoAddress} from '../workspace/types';
 import {workspacePipelinePath} from '../workspace/workspacePath';
 
 const BATCH_LIMIT = 500;
+
+const FUTURE_TICKS_REFRESH_MS = 60 * 1000;
+const FUTURE_TICKS_ROUNDING_MS = 5 * 60 * 1000;
 
 export const useRunsForTimeline = ({
   rangeMs,
@@ -233,7 +241,6 @@ export const useRunsForTimeline = ({
   // fetchIdRef will help us tell if this fetch is the most recent fetch.
   const fetchIdRef = useRef(0);
   const ongoingRunFetchIdRef = useRef(0);
-  const futureTicksFetchIdRef = useRef(0);
   const fetchOngoingRunsQueryData = useCallback(async () => {
     const id = ++ongoingRunFetchIdRef.current;
     setOngoingRunsData(({data}) => ({
@@ -303,29 +310,41 @@ export const useRunsForTimeline = ({
     }
   }, [client, runsFilter, batchLimit]);
 
-  const [futureTicksQueryData, setFutureTicksQueryData] = useState<
-    Pick<QueryResult<FutureTicksQuery>, 'data' | 'error' | 'called' | 'loading'>
-  >({data: undefined, called: true, loading: true, error: undefined});
+  const [futureTicksData, setFutureTicksData] = useState<FutureTicksQuery>();
+  const futureTicksFetchIdRef = useRef(0);
 
-  const fetchFutureTicks = useCallback(async () => {
-    const id = ++futureTicksFetchIdRef.current;
-    const queryData = await client.query<FutureTicksQuery, FutureTicksQueryVariables>({
-      query: FUTURE_TICKS_QUERY,
-      variables: showTicks
-        ? {tickCursor: startSec, ticksUntil: _end / 1000.0}
-        : {tickCursor: startSec, ticksUntil: startSec},
-      fetchPolicy: 'no-cache',
-    });
-    if (id === futureTicksFetchIdRef.current) {
-      setFutureTicksQueryData({...queryData, called: true});
-    }
-  }, [startSec, _end, client, showTicks]);
+  // Ticks before "now" are never shown, so only a range paged into the future starts the
+  // window at its own start. Both ends are rounded, so a range sliding with "now" refetches at
+  // most once per 5-minute step.
+  const ticksFromMs =
+    start > Date.now()
+      ? Math.floor(start / FUTURE_TICKS_ROUNDING_MS) * FUTURE_TICKS_ROUNDING_MS
+      : 0;
+  const ticksUntil = (Math.ceil(_end / FUTURE_TICKS_ROUNDING_MS) * FUTURE_TICKS_ROUNDING_MS) / 1000;
+
+  // Ticks before "now" are never shown, so there is nothing to fetch for past ranges.
+  const ticksEnabled = showTicks && _end > Date.now();
+
+  const ticksRefreshState = useRefreshAtInterval({
+    refresh: useCallback(async () => {
+      const id = ++futureTicksFetchIdRef.current;
+      const {data} = await client.query<FutureTicksQuery, FutureTicksQueryVariables>({
+        query: FUTURE_TICKS_QUERY,
+        variables: {tickCursor: Math.max(Date.now(), ticksFromMs) / 1000, ticksUntil},
+        fetchPolicy: 'no-cache',
+      });
+      if (id === futureTicksFetchIdRef.current) {
+        setFutureTicksData(data);
+      }
+    }, [client, ticksFromMs, ticksUntil]),
+    intervalMs: FUTURE_TICKS_REFRESH_MS,
+    enabled: ticksEnabled,
+    leading: true,
+  });
 
   useBlockTraceUntilTrue('CompletedRunTimelineQuery', !completedRunsQueryData.loading);
 
-  const {data: futureTicksData} = futureTicksQueryData;
-
-  const {workspaceOrError} = futureTicksData || {workspaceOrError: undefined};
+  const workspaceOrError = showTicks ? futureTicksData?.workspaceOrError : undefined;
 
   const [loading, setLoading] = useState(true);
 
@@ -580,14 +599,9 @@ export const useRunsForTimeline = ({
     );
   }, [unsortedJobs]);
 
-  const lastFetchRef = useRef({ongoing: 0, future: 0});
-  const lastRangeMs = useRef([0, 0] as readonly [number, number]);
-  if (Math.abs(lastRangeMs.current[0] - rangeMs[0]) > 30000) {
-    lastFetchRef.current.future = 0;
-  }
-  lastRangeMs.current = rangeMs;
+  const lastFetchRef = useRef({ongoing: 0});
 
-  const refreshState = useRefreshAtInterval({
+  const runsRefreshState = useRefreshAtInterval({
     refresh: useCallback(async () => {
       const loadId = ++fetchIdRef.current;
       setLoading(true);
@@ -599,22 +613,34 @@ export const useRunsForTimeline = ({
             lastFetchRef.current.ongoing = Date.now();
           }
         })(),
-        // Only fetch future ticks once a minute
-        (async () => {
-          // If the the time range is in the past then future ticks are not visible on the timeline
-          if (_end > Date.now() && lastFetchRef.current.future < Date.now() - 60 * 1000) {
-            fetchFutureTicks();
-          }
-        })(),
         fetchCompletedRunsQueryData(),
       ]);
       if (loadId === fetchIdRef.current) {
         setLoading(false);
       }
-    }, [fetchCompletedRunsQueryData, fetchFutureTicks, fetchOngoingRunsQueryData, _end]),
+    }, [fetchCompletedRunsQueryData, fetchOngoingRunsQueryData]),
     intervalMs: refreshInterval,
     leading: true,
   });
+
+  // A manual refresh (e.g. the countdown's refresh button) should refetch ticks too.
+  const {refetch: refetchTicks} = ticksRefreshState;
+  const refreshState = useMemo((): RefreshState => {
+    // useRefreshAtInterval never returns the Apollo query variant.
+    if ('networkStatus' in runsRefreshState) {
+      return runsRefreshState;
+    }
+    return {
+      ...runsRefreshState,
+      refetch: async () => {
+        // A failed tick fetch shouldn't report the runs refresh as failed.
+        await Promise.all([
+          runsRefreshState.refetch(),
+          ticksEnabled ? refetchTicks().catch(handleRefreshError) : undefined,
+        ]);
+      },
+    };
+  }, [runsRefreshState, refetchTicks, ticksEnabled]);
 
   return {
     jobs: jobsWithRuns,
