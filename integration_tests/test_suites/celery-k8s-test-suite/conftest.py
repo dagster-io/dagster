@@ -25,7 +25,7 @@ cluster_provider = define_cluster_provider_fixture(
         "docker.io/busybox:1.37.0",
         "docker.io/bitnamilegacy/rabbitmq:3.8.12",
         "docker.io/library/postgres:14.25",
-        "docker.io/bitnamilegacy/redis:6.0.16",
+        "docker.io/bitnamilegacy/redis:7.4.3",
         f"docker.io/{LOCALSTACK_IMAGE}",
     ]
 )

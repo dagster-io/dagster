@@ -923,9 +923,11 @@ redis:
   # To manage redis via helm, set `internal` to `true`. To use an external redis, set `internal` to `false`.
   # Note: If `internal` is true, then redis pod will be created regardless of `enabled` flag.
   internal: false
+
+  # Celery's Redis transport (kombu >= 5.7) needs Redis 6.2 or later.
   image:
     repository: "bitnamilegacy/redis"
-    tag: "6.0.16"
+    tag: "7.4.3"
     pullPolicy: IfNotPresent
 
   usePassword: false
