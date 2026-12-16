@@ -495,6 +495,8 @@ class DagsterCloudUserCodeLauncher(
 
         # periodically reconciles to make desired = actual
         self._desired_entries: dict[DeploymentAndLocation, UserCodeLauncherEntry] = {}
+        # set once the agent has fetched the workspace, so readiness isn't signaled on an empty pass
+        self._has_desired_entries = False
         self._actual_entries: dict[DeploymentAndLocation, UserCodeLauncherEntry] = {}
         self._last_refreshed_actual_entries = 0
         self._last_cleaned_up_dangling_code_servers = 0
@@ -517,6 +519,7 @@ class DagsterCloudUserCodeLauncher(
 
         self._in_progress_reconcile_start_time = time.time()
         self._reconcile_count = 0
+        self._ready_to_serve_requests = False
         self._reconcile_grpc_metadata_shutdown_event = threading.Event()
         self._reconcile_grpc_metadata_thread = None
 
@@ -1518,6 +1521,7 @@ class DagsterCloudUserCodeLauncher(
                 key_to_keep: self._desired_entries[key_to_keep] for key_to_keep in keys_to_keep
             }
             self._desired_entries = merge_dicts(metadata_to_keep, desired_metadata)
+            self._has_desired_entries = True
             self._control_plane_error_locations = control_plane_error_locations
             self._control_plane_outdated_locations = control_plane_outdated_locations
             if upload_outdated:
@@ -1584,17 +1588,12 @@ class DagsterCloudUserCodeLauncher(
 
     def reconcile(self) -> None:
         with self._metadata_lock:
-            desired_entries = (
-                self._desired_entries.copy() if self._desired_entries is not None else None
-            )
+            desired_entries = self._desired_entries.copy()
+            has_desired_entries = self._has_desired_entries
             upload_locations = self._upload_locations.copy()
             self._upload_locations = set()
             control_plane_error_locations = self._control_plane_error_locations.copy()
             control_plane_outdated_locations = self._control_plane_outdated_locations.copy()
-
-        if desired_entries is None:
-            # Wait for the first time the desired metadata is set before reconciling
-            return
 
         now = get_current_timestamp()
 
@@ -1635,16 +1634,21 @@ class DagsterCloudUserCodeLauncher(
             upload_locations,
             check_on_pending_delete_servers=self._reconcile_count % self._reconcile_interval == 0,
         )
-        if self._reconcile_count == 0 and self._requires_healthcheck:
-            try:
-                self._write_readiness_sentinel()
-            except:
-                self._logger.exception("Failed to write readiness sentinel file.")
+        # Without a healthcheck there's no old agent to cover for this one, so start claiming
+        # right away; each request still waits for its own location's server.
+        if not self._ready_to_serve_requests and (
+            has_desired_entries or not self._requires_healthcheck
+        ):
+            if self._requires_healthcheck:
+                try:
+                    self._write_readiness_sentinel()
+                except:
+                    self._logger.exception("Failed to write readiness sentinel file.")
 
-        if self._reconcile_count == 0:
             self._logger.info(
                 f"Started polling for requests from {self._instance.dagster_cloud_url}"
             )
+            self._ready_to_serve_requests = True
 
         self._in_progress_reconcile_start_time = None
         self._reconcile_count += 1
@@ -1668,7 +1672,10 @@ class DagsterCloudUserCodeLauncher(
 
     @property
     def ready_to_serve_requests(self) -> bool:
-        # thread-safe since reconcile_count is an integer
+        return self._ready_to_serve_requests
+
+    @property
+    def has_reconciled(self) -> bool:
         return self._reconcile_count > 0
 
     @property

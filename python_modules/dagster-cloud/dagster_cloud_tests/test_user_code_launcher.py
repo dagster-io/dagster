@@ -1937,6 +1937,56 @@ def test_dont_upload_on_start(user_code_launcher, monkeypatch):
     assert not user_code_launcher._upload_locations
 
 
+def test_readiness_waits_for_workspace_metadata(
+    agent_instance: DagsterCloudAgentInstance, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(UserCodeTestLauncher.SENTINEL_BASE_DIR_ENV_VAR, str(tmp_path))
+    sentinel = tmp_path / "finished_initial_reconciliation_sentinel.txt"
+
+    with UserCodeTestLauncher(requires_healthcheck=True) as launcher:
+        launcher.register_instance(agent_instance)
+        launcher.start(run_reconcile_thread=False)
+
+        # Neither an empty pass nor an upload-only pass makes the agent ready
+        assert not launcher.has_reconciled
+        launcher.reconcile()
+        assert launcher.has_reconciled
+        assert not launcher.ready_to_serve_requests
+        assert not sentinel.exists()
+        key = ("dep1", "location1")
+        entry = UserCodeLauncherEntry(
+            CodeLocationDeployData("test_image:tag1", python_file="foo.py"), time.time()
+        )
+        launcher.add_upload_metadata_for_deployment(
+            "dep1",
+            {key: entry},
+            control_plane_error_locations=set(),
+            control_plane_outdated_locations={key},
+        )
+        launcher.reconcile()
+        assert not launcher.ready_to_serve_requests
+        assert not sentinel.exists()
+
+        launcher.update_grpc_metadata(
+            {key: entry},
+            control_plane_error_locations=set(),
+            control_plane_outdated_locations=set(),
+        )
+        assert not launcher.ready_to_serve_requests
+
+        launcher.reconcile()
+        assert launcher.ready_to_serve_requests
+        assert sentinel.exists()
+        assert not isinstance(launcher.get_grpc_endpoints()[key], SerializableErrorInfo)
+
+    # Without a healthcheck, the agent is ready after the first pass, before the workspace loads
+    with UserCodeTestLauncher(requires_healthcheck=False) as launcher:
+        launcher.register_instance(agent_instance)
+        launcher.start(run_reconcile_thread=False)
+        launcher.reconcile()
+        assert launcher.ready_to_serve_requests
+
+
 def test_pex_metadata(user_code_launcher: UserCodeTestLauncher):
     user_code_launcher.start()
 

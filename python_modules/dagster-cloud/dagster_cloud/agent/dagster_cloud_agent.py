@@ -384,7 +384,8 @@ class DagsterCloudAgent:
             with raise_interrupts_as(KeyboardInterrupt):
                 pass
 
-            if user_code_launcher.ready_to_serve_requests:
+            # heartbeat as soon as the agent is running, before it's ready to claim requests
+            if user_code_launcher.has_reconciled:
                 try:
                     self._check_add_heartbeat(agent_uuid, heartbeat_interval_seconds)
                 except Exception:
