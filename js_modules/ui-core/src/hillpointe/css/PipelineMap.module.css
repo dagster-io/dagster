@@ -4,7 +4,6 @@
 .map {
   overflow-x: auto;
   padding: 32px;
-  background: linear-gradient(135deg, var(--color-background-light), var(--color-background-blue));
 }
 
 .canvas {
@@ -24,47 +23,35 @@
 .edges path {
   fill: none;
   stroke: var(--color-accent-gray);
-  stroke-width: 1.5;
-  opacity: 0.45;
+  stroke-width: 1;
+  opacity: 0.3;
 }
 
 .edges path.flowing {
-  stroke: var(--color-accent-blue);
-  opacity: 0.8;
+  opacity: 0.6;
 }
 
-/* The travelling streak: slow while idle, quick and brighter while the table it feeds refreshes. */
+/* The travelling streak: slow and faint while idle, quicker and brighter while the table it feeds refreshes. */
 .edges path.streak {
   stroke: var(--color-accent-blue);
-  stroke-width: 3;
+  stroke-width: 2;
   stroke-linecap: round;
-  stroke-dasharray: 5 95;
-  opacity: 1;
-  animation: travel 3.5s linear infinite;
+  stroke-dasharray: 3 97;
+  opacity: 0.7;
+  animation: travel 6s linear infinite;
 }
 
 .edges path.streak.flowing {
-  stroke-width: 4;
-  animation-duration: 1.2s;
-}
-
-/* A wide, faint copy under the streak gives it a glow without an SVG filter. */
-.edges path.halo {
-  stroke-width: 10;
-  opacity: 0.25;
-}
-
-.edges path.halo.flowing {
-  stroke-width: 14;
-  opacity: 0.4;
+  opacity: 1;
+  animation-duration: 2s;
 }
 
 @keyframes travel {
   from {
-    stroke-dashoffset: 5;
+    stroke-dashoffset: 3;
   }
   to {
-    stroke-dashoffset: -95;
+    stroke-dashoffset: -97;
   }
 }
 
@@ -105,9 +92,7 @@
   background: var(--color-background-lighter);
   color: var(--color-text-default);
   min-width: 0;
-  transition:
-    border-color 400ms,
-    box-shadow 400ms;
+  transition: border-color 400ms;
 }
 
 .node:hover {
@@ -148,38 +133,24 @@
 
 .done .dot {
   background: var(--color-accent-green);
-  box-shadow: 0 0 6px var(--color-accent-green);
-}
-
-.failed {
-  border-color: var(--color-accent-red);
 }
 
 .failed .dot {
   background: var(--color-accent-red);
-  box-shadow: 0 0 6px var(--color-accent-red);
-}
-
-.queued {
-  border-style: dashed;
-  border-color: var(--color-accent-blue);
 }
 
 .running {
   border-color: var(--color-accent-blue);
-  animation: glow 1.2s ease-in-out infinite alternate;
 }
 
 .running .dot {
   background: var(--color-accent-blue);
+  animation: pulse 1.2s ease-in-out infinite alternate;
 }
 
-@keyframes glow {
-  from {
-    box-shadow: 0 0 0 var(--color-accent-blue);
-  }
+@keyframes pulse {
   to {
-    box-shadow: 0 0 12px var(--color-accent-blue);
+    opacity: 0.35;
   }
 }
 
@@ -194,7 +165,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .running {
+  .running .dot {
     animation: none;
   }
 

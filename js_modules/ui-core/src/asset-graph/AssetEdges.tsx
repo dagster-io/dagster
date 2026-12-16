@@ -1,6 +1,5 @@
 import {Colors} from '@dagster-io/ui-components';
 import {useWorker} from '@koale/useworker';
-import clsx from 'clsx';
 import {Fragment, memo, useEffect, useRef, useState} from 'react';
 
 import {buildSVGPathHorizontal, buildSVGPathVertical} from './Utils';
@@ -241,22 +240,14 @@ const AssetEdgeSet = memo(({edges, color, strokeWidth, direction, blocks}: Asset
             markerEnd={`url(#arrow${btoa(color)})`}
           />
           {blocks ? (
-            <>
-              <path
-                d={d}
-                pathLength={100}
-                strokeWidth={strokeWidth + 8}
-                fill="none"
-                className={clsx(styles.block, styles.halo)}
-              />
-              <path
-                d={d}
-                pathLength={100}
-                strokeWidth={strokeWidth + 1}
-                fill="none"
-                className={styles.block}
-              />
-            </>
+            <path
+              d={d}
+              pathLength={100}
+              strokeWidth={strokeWidth}
+              fill="none"
+              className={styles.block}
+              style={{animationDelay: `-${((idx * 1.618) % 6).toFixed(2)}s`}}
+            />
           ) : null}
         </Fragment>
       );

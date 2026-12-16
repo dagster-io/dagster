@@ -211,18 +211,18 @@ const PipelineMapRoot = () => {
       <div className={clsx(pageStyles.card, styles.map)}>
         <div className={styles.canvas} ref={canvasRef}>
           <svg className={styles.edges}>
-            {edges.map((edge) => {
+            {edges.map((edge, idx) => {
               const flowing = states.get(edge.to) === 'running' && styles.flowing;
               return (
                 <g key={`${edge.from}-${edge.to}`}>
                   <path d={edge.d} className={clsx(flowing)} />
-                  {/* A streak that travels the line, with a faint wider copy under it as a glow. */}
+                  {/* A streak that travels the line. Each starts at its own point so they do not march in step. */}
                   <path
                     d={edge.d}
                     pathLength={100}
-                    className={clsx(styles.streak, styles.halo, flowing)}
+                    className={clsx(styles.streak, flowing)}
+                    style={{animationDelay: `-${((idx * 1.618) % 6).toFixed(2)}s`}}
                   />
-                  <path d={edge.d} pathLength={100} className={clsx(styles.streak, flowing)} />
                 </g>
               );
             })}

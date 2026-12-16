@@ -2,21 +2,17 @@
 .block {
   stroke: var(--color-accent-blue);
   stroke-linecap: round;
-  stroke-dasharray: 5 95;
-  animation: travel 3.5s linear infinite;
-}
-
-/* A wide, faint copy under the block gives it a glow without an SVG filter. */
-.halo {
-  opacity: 0.3;
+  stroke-dasharray: 3 97;
+  opacity: 0.8;
+  animation: travel 6s linear infinite;
 }
 
 @keyframes travel {
   from {
-    stroke-dashoffset: 5;
+    stroke-dashoffset: 3;
   }
   to {
-    stroke-dashoffset: -95;
+    stroke-dashoffset: -97;
   }
 }
 
