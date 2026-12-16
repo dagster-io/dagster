@@ -720,7 +720,7 @@ class DirectOpExecutionContext(OpExecutionContext, BaseDirectExecutionContext):
         if output_name is None:
             output_defs = self.op_def.output_defs
             if len(output_defs) > 1 and self.has_assets_def:
-                check_output_names = self.assets_def.check_specs_by_output_name.keys()
+                check_output_names = self.assets_def.node_check_specs_by_output_name.keys()
                 output_defs = [
                     output_def
                     for output_def in output_defs
