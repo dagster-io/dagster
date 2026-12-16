@@ -31,6 +31,7 @@ from dagster._serdes import whitelist_for_serdes
 
 if TYPE_CHECKING:
     from dagster._core.execution.plan.plan import StepHandleUnion
+    from dagster._core.snap.execution_plan_snapshot import ExecutionStepSnap
 
 
 @whitelist_for_serdes
@@ -226,6 +227,29 @@ def _in_tracking_dict(handle: "StepHandleUnion", tracking: TrackingDict) -> bool
         return handle.to_key() in tracking
 
 
+def _mapping_keys_for_unresolved_step(
+    step_snap: "ExecutionStepSnap",
+    dynamic_outputs: Mapping[str, Mapping[str, Sequence[str] | None]],
+    initial_dynamic_mappings: Mapping[str, Mapping[str, Sequence[str] | None]],
+) -> Sequence[str]:
+    """The mapping keys an unresolved step resolves to, taken from the dynamic output its inputs
+    depend on. Mappings observed in the run's logs take precedence over the mappings the run
+    inherited from its parent in its initial known state.
+    """
+    mapping_keys: list[str] = []
+    for step_input in step_snap.inputs:
+        source = step_input.source
+        if isinstance(source, (FromPendingDynamicStepOutput, FromUnresolvedStepOutput)):
+            step_mappings = dynamic_outputs.get(
+                source.resolved_by_step_key,
+                initial_dynamic_mappings.get(source.resolved_by_step_key, {}),
+            )
+            for mapping_key in step_mappings.get(source.resolved_by_output_name) or []:
+                if mapping_key not in mapping_keys:
+                    mapping_keys.append(mapping_key)
+    return mapping_keys
+
+
 def _derive_state_of_past_run(
     instance: DagsterInstance,
     parent_run: DagsterRun,
@@ -391,17 +415,12 @@ def _derive_state_of_past_run(
         if isinstance(step_handle, UnresolvedStepHandle) and step_handle not in to_retry.get(
             step_key, set()
         ):
-            for step_input in step_snap.inputs:
-                source = step_input.source
-                if isinstance(source, (FromPendingDynamicStepOutput, FromUnresolvedStepOutput)):
-                    mapping_keys = dynamic_outputs.get(
-                        source.resolved_by_step_key,
-                        initial_dynamic_mappings.get(source.resolved_by_step_key, {}),
-                    ).get(source.resolved_by_output_name)
-                    for mapping_key in mapping_keys or []:
-                        resolved_handle = step_handle.resolve(mapping_key)
-                        if not _in_tracking_dict(resolved_handle, all_steps_in_parent_run_logs):
-                            _update_tracking_dict(to_retry, resolved_handle)
+            for mapping_key in _mapping_keys_for_unresolved_step(
+                step_snap, dynamic_outputs, initial_dynamic_mappings
+            ):
+                resolved_handle = step_handle.resolve(mapping_key)
+                if not _in_tracking_dict(resolved_handle, all_steps_in_parent_run_logs):
+                    _update_tracking_dict(to_retry, resolved_handle)
 
     steps_to_retry = [
         step_handle.to_key() for step_set in to_retry.values() for step_handle in step_set

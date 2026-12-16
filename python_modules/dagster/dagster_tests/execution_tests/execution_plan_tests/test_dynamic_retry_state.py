@@ -225,6 +225,46 @@ def test_retry_state_does_not_retry_completed_dynamic_siblings(
     }
 
 
+def test_retry_state_resumes_chained_dynamic_maps_per_mapping_key(
+    retry_instance: dg.DagsterInstance,
+) -> None:
+    @dg.op(out=dg.DynamicOut())
+    def emit():
+        for key in ["a", "b", "c"]:
+            yield dg.DynamicOutput(key, mapping_key=key)
+
+    @dg.op
+    def first(value):
+        return value
+
+    @dg.op
+    def second(value):
+        return value
+
+    @dg.op
+    def gather(values):
+        return values
+
+    @dg.job
+    def chained_job():
+        gather(emit().map(first).map(second).collect())
+
+    events = [
+        *_successful_step_events(chained_job.name, "emit", mapping_keys=["a", "b", "c"]),
+        *_successful_step_events(chained_job.name, "first[a]"),
+        *_successful_step_events(chained_job.name, "second[a]"),
+        *_successful_step_events(chained_job.name, "first[b]"),
+        _event(chained_job.name, "first[c]", DagsterEventType.STEP_START),
+    ]
+
+    steps, state = _retry_state(retry_instance, chained_job, events)
+
+    # second[b] never started although first[b] succeeded; first[c] was interrupted.
+    assert set(steps) == {"first[c]", "second[b]", "second[c]", "gather"}
+    assert len(steps) == 4
+    assert state.dynamic_mappings == {"emit": {"result": ["a", "b", "c"]}}
+
+
 def _define_two_output_retry_job() -> dg.JobDefinition:
     @dg.op(out={"left": dg.DynamicOut(), "right": dg.DynamicOut()})
     def emit_two():
