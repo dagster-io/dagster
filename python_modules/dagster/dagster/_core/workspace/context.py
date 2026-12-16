@@ -5,6 +5,7 @@ import sys
 import threading
 import warnings
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from functools import cached_property
@@ -167,6 +168,11 @@ class BaseWorkspaceRequestContext(LoadingContext):
     @cached_property
     def dynamic_partitions_loader(self) -> CachingDynamicPartitionsLoader:
         return CachingDynamicPartitionsLoader(self.instance)
+
+    @cached_property
+    def usage_counters(self) -> Counter[str]:
+        """Running totals for limits that apply across a whole request."""
+        return Counter()
 
     @cached_property
     def stale_status_loader(self) -> CachingStaleStatusResolver:

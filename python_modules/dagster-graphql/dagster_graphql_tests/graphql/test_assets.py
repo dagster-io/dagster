@@ -34,6 +34,7 @@ from dagster._core.definitions.partitions.definition import (
     StaticPartitionsDefinition,
 )
 from dagster._core.definitions.partitions.utils import MultiPartitionKey
+from dagster._core.errors import DagsterRequestLimitExceededError
 from dagster._core.event_api import EventRecordsFilter
 from dagster._core.events import (
     AssetFailedToMaterializeData,
@@ -1341,12 +1342,10 @@ class TestAssetAwareEventLog(ExecutingGraphQLContextTestMatrix):
     def test_asset_nodes_connection_invalid_limit(self, graphql_context: WorkspaceRequestContext):
         # limit <= 0 and limit > max must be rejected. The upper bound is configurable
         # via DAGSTER_ASSET_NODES_CONNECTION_MAX_LIMIT.
-        from dagster._core.errors import DagsterInvariantViolationError
-
         repository_selector = infer_repository_selector(graphql_context)
 
         for bad_limit in (0, -1):
-            with pytest.raises(DagsterInvariantViolationError, match="limit must be between"):
+            with pytest.raises(DagsterRequestLimitExceededError, match="limit must be between"):
                 execute_dagster_graphql(
                     graphql_context,
                     GET_REPO_ASSET_NODES_CONNECTION,
@@ -1367,7 +1366,7 @@ class TestAssetAwareEventLog(ExecutingGraphQLContextTestMatrix):
 
             # Above the lowered max — rejected.
             with pytest.raises(
-                DagsterInvariantViolationError, match="limit must be between 1 and 3"
+                DagsterRequestLimitExceededError, match="limit must be between 1 and 3"
             ):
                 execute_dagster_graphql(
                     graphql_context,
@@ -2110,6 +2109,122 @@ class TestAssetAwareEventLog(ExecutingGraphQLContextTestMatrix):
         assert len(asset_node["latestMaterializationByPartition"]) == 2
         assert asset_node["latestMaterializationByPartition"][0] is None
         assert asset_node["latestMaterializationByPartition"][1] is None
+
+    def test_latest_materialization_per_partition_limit(
+        self, graphql_context: WorkspaceRequestContext
+    ):
+        _create_partitioned_run(graphql_context, "partition_materialization_job", partition_key="c")
+        selector = infer_job_selector(graphql_context, "partition_materialization_job")
+
+        def _query(partitions):
+            # The limit is per request, and these queries share one context.
+            graphql_context.usage_counters.clear()
+            result = execute_dagster_graphql(
+                graphql_context,
+                GET_LATEST_MATERIALIZATION_PER_PARTITION,
+                variables={"pipelineSelector": selector, "partitions": partitions},
+            )
+            assert result.data
+            return result.data["assetNodes"][0]["latestMaterializationByPartition"]
+
+        # A materialization for a key that isn't in the definition (e.g. a deleted partition).
+        graphql_context.instance.report_runless_asset_event(
+            AssetMaterialization(asset_key="yield_partition_materialization", partition="z")
+        )
+
+        # The asset has 4 partitions, a-d. With `partitions` omitted, storage is only queried
+        # for those keys, not every partition ever materialized.
+        storage = graphql_context.instance.event_log_storage
+        with mock.patch.object(
+            storage,
+            "get_latest_storage_id_by_partition",
+            wraps=storage.get_latest_storage_id_by_partition,
+        ) as storage_spy:
+            all_partitions = _query(None)
+        assert [m["partition"] if m else None for m in all_partitions] == [None, None, "c", None]
+        assert storage_spy.call_args.args[2] == {"a", "b", "c", "d"}
+        assert _query([]) == []
+
+        with mock.patch.dict(
+            os.environ, {"DAGSTER_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS": "3"}
+        ):
+            # Duplicates count once against the limit and are preserved in the output.
+            within_limit = _query(["a", "b", "c", "c"])
+            assert [m["partition"] if m else None for m in within_limit] == [None, None, "c", "c"]
+
+            # Over the limit, the request fails before reading storage.
+            with mock.patch.object(
+                storage,
+                "get_latest_storage_id_by_partition",
+                wraps=storage.get_latest_storage_id_by_partition,
+            ) as storage_spy:
+                with pytest.raises(
+                    DagsterRequestLimitExceededError,
+                    match=r"called without `partitions` on asset .* which has 4 partitions \(limit: 3 per",
+                ):
+                    _query(None)
+
+                with pytest.raises(
+                    DagsterRequestLimitExceededError,
+                    match=r"was passed 4 partitions .* \(limit: 3 per",
+                ):
+                    _query(["a", "b", "c", "d"])
+            storage_spy.assert_not_called()
+
+    def test_latest_materialization_per_partition_limit_dynamic(
+        self, graphql_context: WorkspaceRequestContext
+    ):
+        graphql_context.instance.add_dynamic_partitions("foo", ["k1", "k2", "k3", "k4"])
+        graphql_context.instance.add_dynamic_partitions("dynamic", ["1", "2"])
+        graphql_context.clear_loaders()
+
+        def _query(job_name):
+            graphql_context.usage_counters.clear()
+            result = execute_dagster_graphql(
+                graphql_context,
+                GET_LATEST_MATERIALIZATION_PER_PARTITION,
+                variables={"pipelineSelector": infer_job_selector(graphql_context, job_name)},
+            )
+            assert result.data
+            return [node["latestMaterializationByPartition"] for node in result.data["assetNodes"]]
+
+        # Dynamic: 4 keys. Multi-partitioned with a dynamic dimension: 2 dynamic x 3 static.
+        assert [len(m) for m in _query("dynamic_partitioned_assets_job")] == [4, 4]
+        assert [len(m) for m in _query("dynamic_in_multipartitions_success_job")] == [6, 6]
+
+        with mock.patch.dict(
+            os.environ, {"DAGSTER_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS": "5"}
+        ):
+            with pytest.raises(
+                DagsterRequestLimitExceededError, match=r"which has 6 partitions \("
+            ):
+                _query("dynamic_in_multipartitions_success_job")
+
+        # The limit is summed across assets: each asset's 6 partitions fit, but the
+        # request's 12 don't. Only the first asset reads storage.
+        storage = graphql_context.instance.event_log_storage
+        with (
+            mock.patch.dict(
+                os.environ, {"DAGSTER_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS": "11"}
+            ),
+            mock.patch.object(
+                storage,
+                "get_latest_storage_id_by_partition",
+                wraps=storage.get_latest_storage_id_by_partition,
+            ) as storage_spy,
+        ):
+            with pytest.raises(
+                DagsterRequestLimitExceededError,
+                match=r"which has 6 partitions, bringing the total for this request to 12",
+            ):
+                _query("dynamic_in_multipartitions_success_job")
+        assert storage_spy.call_count == 1
+
+        with mock.patch.dict(
+            os.environ, {"DAGSTER_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS": "3"}
+        ):
+            with pytest.raises(DagsterRequestLimitExceededError, match=r"which has 4 partitions"):
+                _query("dynamic_partitioned_assets_job")
 
     def test_latest_run_for_partition(self, graphql_context: WorkspaceRequestContext):
         run_id = _create_partitioned_run(

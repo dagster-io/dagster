@@ -39,6 +39,7 @@ from dagster._core.definitions.partitions.snap import MultiPartitionsSnap, Parti
 from dagster._core.definitions.selector import JobSelector
 from dagster._core.definitions.sensor_definition import SensorType
 from dagster._core.definitions.temporal_context import TemporalContext
+from dagster._core.errors import DagsterRequestLimitExceededError
 from dagster._core.event_api import AssetRecordsFilter
 from dagster._core.events import DagsterEventType
 from dagster._core.remote_representation.external import RemoteJob, RemoteRepository, RemoteSensor
@@ -166,6 +167,51 @@ def get_manifest_description_max_chars() -> int:
             "DAGSTER_MANIFEST_DESCRIPTION_MAX_CHARS",
             str(DEFAULT_MANIFEST_DESCRIPTION_MAX_CHARS),
         )
+    )
+
+
+# Each partition loads a full materialization event, so an asset with tens of thousands of
+# partitions can OOM the webserver in a single request. The limit is shared by all
+# latestMaterializationByPartition fields in a request, so multi-asset pages can't multiply it.
+DEFAULT_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS = 10000
+_LATEST_MATERIALIZATION_BY_PARTITION_USAGE_KEY = "latest_materialization_by_partition"
+
+
+def get_latest_materialization_by_partition_max_partitions() -> int:
+    return int(
+        os.getenv(
+            "DAGSTER_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS",
+            str(DEFAULT_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS),
+        )
+    )
+
+
+def _latest_materialization_by_partition_limit_message(
+    asset_key: str,
+    num_partitions: int,
+    request_total: int,
+    max_partitions: int,
+    *,
+    requested_partitions: bool,
+) -> str:
+    if requested_partitions:
+        problem = f"was passed {num_partitions} partitions for asset {asset_key}"
+    else:
+        problem = (
+            f"was called without `partitions` on asset {asset_key}, "
+            f"which has {num_partitions} partitions"
+        )
+    if request_total > num_partitions:
+        problem += f", bringing the total for this request to {request_total}"
+    return (
+        f"latestMaterializationByPartition {problem} (limit: {max_partitions} per request, "
+        "summed across all assets). "
+        f"Pass `partitions` with at most {max_partitions} keys per request; to fetch all of "
+        "them, page through `partitionKeyConnection(limit:, ascending:, cursor:)` and request "
+        "each page's keys in a separate request. "
+        "On self-hosted deployments, the limit is set by the "
+        "DAGSTER_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS environment variable "
+        "on the webserver."
     )
 
 
@@ -552,6 +598,15 @@ class GrapheneAssetNode(graphene.ObjectType):
                 end_idx=end_idx,
             )
         return []
+
+    def _get_num_partitions(self, graphene_info: ResolveInfo) -> int:
+        partitions_snap = self._asset_node_snap.partitions
+        if not partitions_snap:
+            return 0
+        with partition_loading_context(
+            dynamic_partitions_store=graphene_info.context.dynamic_partitions_loader
+        ):
+            return partitions_snap.get_partitions_definition().get_num_partitions()
 
     def is_multipartitioned(self) -> bool:
         partitions_snap = self._asset_node_snap.partitions
@@ -1115,12 +1170,41 @@ class GrapheneAssetNode(graphene.ObjectType):
         graphene_info: ResolveInfo,
         partitions: Sequence[str] | None = None,
     ) -> Sequence[GrapheneMaterializationEvent | None]:
+        requested_partitions = partitions is not None
+        # Count before building keys, so oversized time-window assets are rejected cheaply.
+        num_partitions = (
+            len(set(partitions))
+            if partitions is not None
+            else self._get_num_partitions(graphene_info)
+        )
+        max_partitions = get_latest_materialization_by_partition_max_partitions()
+        usage_counters = graphene_info.context.usage_counters
+        request_total = (
+            usage_counters[_LATEST_MATERIALIZATION_BY_PARTITION_USAGE_KEY] + num_partitions
+        )
+        if request_total > max_partitions:
+            raise DagsterRequestLimitExceededError(
+                _latest_materialization_by_partition_limit_message(
+                    self._asset_node_snap.asset_key.to_user_string(),
+                    num_partitions,
+                    request_total,
+                    max_partitions,
+                    requested_partitions=requested_partitions,
+                )
+            )
+        usage_counters[_LATEST_MATERIALIZATION_BY_PARTITION_USAGE_KEY] = request_total
+
+        if partitions is None:
+            partitions = self._get_partition_keys(graphene_info)
+        if not partitions:
+            return []
+
         latest_storage_ids = sorted(
             (
                 graphene_info.context.instance.event_log_storage.get_latest_storage_id_by_partition(
                     self._asset_node_snap.asset_key,
                     DagsterEventType.ASSET_MATERIALIZATION,
-                    set(partitions) if partitions else None,
+                    set(partitions),
                 )
             ).values()
         )
@@ -1141,7 +1225,6 @@ class GrapheneAssetNode(graphene.ObjectType):
 
         # return materializations in the same order as the provided partitions, None if
         # materialization does not exist
-        partitions = self._get_partition_keys(graphene_info) if partitions is None else partitions
         ordered_materializations = [
             latest_materialization_by_partition.get(partition) for partition in partitions
         ]

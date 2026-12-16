@@ -6,7 +6,7 @@ import graphene
 from dagster import _check as check
 from dagster._core.definitions.assets.graph.asset_graph_differ import AssetGraphDiffer
 from dagster._core.definitions.sensor_definition import SensorType
-from dagster._core.errors import DagsterInvariantViolationError
+from dagster._core.errors import DagsterRequestLimitExceededError
 from dagster._core.remote_representation.code_location import CodeLocation, GrpcServerCodeLocation
 from dagster._core.remote_representation.external import RemoteRepository
 from dagster._core.remote_representation.feature_flags import get_feature_flags_for_location
@@ -436,7 +436,7 @@ class GrapheneRepository(graphene.ObjectType):
     ) -> GrapheneAssetNodeConnection:
         max_limit = _get_asset_nodes_connection_max_limit()
         if limit <= 0 or limit > max_limit:
-            raise DagsterInvariantViolationError(
+            raise DagsterRequestLimitExceededError(
                 f"assetNodesConnection limit must be between 1 and {max_limit} (got {limit}). "
                 "The upper bound is configured via the "
                 "DAGSTER_ASSET_NODES_CONNECTION_MAX_LIMIT environment variable."

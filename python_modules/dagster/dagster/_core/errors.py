@@ -205,6 +205,10 @@ class DagsterInvariantViolationError(DagsterError):
     """
 
 
+class DagsterRequestLimitExceededError(DagsterInvariantViolationError):
+    """A request asked for more than a configured limit allows. Servers report it as a 400."""
+
+
 class DagsterExecutionStepNotFoundError(DagsterError):
     """Thrown when the user specifies execution step keys that do not exist."""
 

@@ -136,6 +136,22 @@ def test_graphql_view(instance):
         assert b"No GraphQL query found in the request" in res.content
 
 
+def test_graphql_request_limit_is_a_bad_request(instance):
+    with load_workspace_process_context_from_yaml_paths(
+        instance, [file_relative_path(__file__, "./workspace.yaml")]
+    ) as workspace_process_context:
+        client = TestClient(create_app_from_workspace_process_context(workspace_process_context))
+        res = client.post(
+            "/graphql",
+            json={
+                "query": "{ repositoriesOrError { ... on RepositoryConnection { nodes {"
+                " assetNodesConnection(limit: 0) { nodes { id } } } } } }"
+            },
+        )
+        assert res.status_code == 400, res.content
+        assert "assetNodesConnection limit must be between" in res.json()["errors"][0]["message"]
+
+
 def test_graphql_view_at_path_prefix(instance):
     with load_workspace_process_context_from_yaml_paths(
         instance, [file_relative_path(__file__, "./workspace.yaml")]

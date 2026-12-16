@@ -7,6 +7,7 @@ from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 import dagster._check as check
+from dagster._core.errors import DagsterRequestLimitExceededError
 from dagster._serdes import pack_value
 from dagster._utils.error import serializable_error_info_from_exc_info
 from dagster_graphql.implementation.utils import ErrorCapture
@@ -381,8 +382,10 @@ class GraphQLServer(ABC, Generic[TRequestContext]):
 
         if resolver_errors:
             for error in resolver_errors:
+                if isinstance(error.original_error, DagsterRequestLimitExceededError):
+                    user_error = True
                 # if thrown from a field, has an original error
-                if error.original_error:
+                elif error.original_error:
                     server_error = True
                 else:
                     # syntax error, invalid query, etc
