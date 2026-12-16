@@ -245,14 +245,14 @@ const AssetEdgeSet = memo(({edges, color, strokeWidth, direction, blocks}: Asset
               <path
                 d={d}
                 pathLength={100}
-                strokeWidth={strokeWidth + 14}
+                strokeWidth={strokeWidth + 8}
                 fill="none"
                 className={clsx(styles.block, styles.halo)}
               />
               <path
                 d={d}
                 pathLength={100}
-                strokeWidth={strokeWidth + 4}
+                strokeWidth={strokeWidth + 1}
                 fill="none"
                 className={styles.block}
               />

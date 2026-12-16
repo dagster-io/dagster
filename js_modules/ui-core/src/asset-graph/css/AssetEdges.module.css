@@ -1,8 +1,8 @@
-/* Hillpointe: a block travels each lineage line, from the upstream table to the downstream one. */
+/* Hillpointe: a streak travels each lineage line, from the upstream table to the downstream one. */
 .block {
   stroke: var(--color-accent-blue);
   stroke-linecap: round;
-  stroke-dasharray: 3 97;
+  stroke-dasharray: 5 95;
   animation: travel 3.5s linear infinite;
 }
 
@@ -13,10 +13,10 @@
 
 @keyframes travel {
   from {
-    stroke-dashoffset: 3;
+    stroke-dashoffset: 5;
   }
   to {
-    stroke-dashoffset: -97;
+    stroke-dashoffset: -95;
   }
 }
 

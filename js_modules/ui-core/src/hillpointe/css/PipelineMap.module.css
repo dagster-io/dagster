@@ -1,7 +1,16 @@
 /* Pipeline map. Every colour is a theme token, so it follows the selected theme. */
 
+/* The panel scrolls sideways when the chain of tables is longer than the screen. */
 .map {
+  overflow-x: auto;
+  padding: 32px;
+  background: linear-gradient(135deg, var(--color-background-light), var(--color-background-blue));
+}
+
+.canvas {
   position: relative;
+  width: max-content;
+  min-width: 100%;
 }
 
 .edges {
@@ -16,116 +25,139 @@
   fill: none;
   stroke: var(--color-accent-gray);
   stroke-width: 1.5;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .edges path.flowing {
   stroke: var(--color-accent-blue);
-  opacity: 1;
+  opacity: 0.8;
 }
 
-/* The travelling block: slow while idle, quick and glowing while the job it feeds is running. */
-.edges path.block {
+/* The travelling streak: slow while idle, quick and brighter while the table it feeds refreshes. */
+.edges path.streak {
   stroke: var(--color-accent-blue);
-  stroke-width: 4;
+  stroke-width: 3;
   stroke-linecap: round;
-  stroke-dasharray: 4 96;
+  stroke-dasharray: 5 95;
   opacity: 1;
   animation: travel 3.5s linear infinite;
 }
 
-.edges path.block.flowing {
-  stroke-width: 6;
+.edges path.streak.flowing {
+  stroke-width: 4;
   animation-duration: 1.2s;
 }
 
-/* A wide, faint copy under the block gives it a glow without an SVG filter. */
+/* A wide, faint copy under the streak gives it a glow without an SVG filter. */
 .edges path.halo {
-  stroke-width: 14;
-  opacity: 0.3;
+  stroke-width: 10;
+  opacity: 0.25;
 }
 
 .edges path.halo.flowing {
-  stroke-width: 20;
-  opacity: 0.45;
+  stroke-width: 14;
+  opacity: 0.4;
 }
 
 @keyframes travel {
   from {
-    stroke-dashoffset: 4;
+    stroke-dashoffset: 5;
   }
   to {
-    stroke-dashoffset: -96;
+    stroke-dashoffset: -95;
   }
 }
 
-/* Jobs that feed each other: one column per step of the chain, with room for the lines. */
+/* Tables that feed each other: one column per step of the chain, with room for the lines. */
 .columns {
-  display: grid;
-  gap: 64px;
+  position: relative;
+  display: flex;
+  gap: 120px;
   align-items: center;
 }
 
 .column {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--rows), auto);
+  grid-auto-columns: 220px;
+  gap: 16px 24px;
+}
+
+/* No table feeds another: a plain grid of cards. */
+.flat {
+  position: relative;
+}
+
+.flatGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.node {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-/* No job feeds another: a plain grid of cards. */
-.grid .flat {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-
-.active {
-  border-color: var(--color-accent-blue);
-  box-shadow: 0 0 16px var(--color-background-blue-hover);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chip {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 20px;
-  padding: 1px 8px;
+  gap: 4px;
+  padding: 10px 14px;
   border-radius: 6px;
   border: 1px solid var(--color-keyline-default);
   background: var(--color-background-lighter);
-  color: var(--color-text-light);
-  max-width: 100%;
+  color: var(--color-text-default);
+  min-width: 0;
+  transition:
+    border-color 400ms,
+    box-shadow 400ms;
+}
+
+.node:hover {
+  text-decoration: none;
+  color: var(--color-text-default);
+  border-color: var(--color-accent-blue);
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.name span,
+.sub {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition:
-    background-color 400ms,
-    border-color 400ms,
-    color 400ms;
 }
 
-.chip:hover {
-  text-decoration: none;
-  color: var(--color-text-default);
+.sub {
+  font-size: 12px;
+  color: var(--color-text-light);
+  padding-left: 18px;
 }
 
-.done {
-  border-color: var(--color-accent-green);
-  background: var(--color-background-green);
-  color: var(--color-text-green);
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent-gray);
+}
+
+.done .dot {
+  background: var(--color-accent-green);
+  box-shadow: 0 0 6px var(--color-accent-green);
 }
 
 .failed {
   border-color: var(--color-accent-red);
-  background: var(--color-background-red);
-  color: var(--color-text-red);
+}
+
+.failed .dot {
+  background: var(--color-accent-red);
+  box-shadow: 0 0 6px var(--color-accent-red);
 }
 
 .queued {
@@ -135,9 +167,11 @@
 
 .running {
   border-color: var(--color-accent-blue);
-  background: var(--color-background-blue);
-  color: var(--color-text-default);
   animation: glow 1.2s ease-in-out infinite alternate;
+}
+
+.running .dot {
+  background: var(--color-accent-blue);
 }
 
 @keyframes glow {
@@ -145,19 +179,17 @@
     box-shadow: 0 0 0 var(--color-accent-blue);
   }
   to {
-    box-shadow: 0 0 10px var(--color-accent-blue);
+    box-shadow: 0 0 12px var(--color-accent-blue);
   }
 }
 
 @media (max-width: 768px) {
-  .columns {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+  .map {
+    padding: 16px;
   }
 
-  .edges {
-    display: none;
+  .columns {
+    gap: 56px;
   }
 }
 
@@ -166,7 +198,7 @@
     animation: none;
   }
 
-  .edges path.block {
+  .edges path.streak {
     display: none;
   }
 }

@@ -1,6 +1,6 @@
 import {Box, NonIdealState, Spinner, Tag} from '@dagster-io/ui-components';
 import clsx from 'clsx';
-import {useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {CSSProperties, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 
 import pageStyles from './css/HillpointeRoot.module.css';
@@ -20,6 +20,9 @@ import {useDocumentTitle} from '../hooks/useDocumentTitle';
 
 type State = 'running' | 'queued' | 'failed' | 'done' | 'idle';
 
+// A column taller than this many tables is split into side-by-side columns.
+const MAX_ROWS = 12;
+
 const stateOf = (live: LiveDataForNode | undefined, dayStart: number): State => {
   if (!live) {
     return 'idle';
@@ -36,11 +39,35 @@ const stateOf = (live: LiveDataForNode | undefined, dayStart: number): State => 
   return Number(live.lastMaterialization?.timestamp ?? 0) >= dayStart ? 'done' : 'idle';
 };
 
+const ago = (timestamp: number) => {
+  const minutes = Math.max(1, Math.round((Date.now() - timestamp) / 60000));
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours} hr ago` : `${Math.round(hours / 24)} days ago`;
+};
+
+const describe = (state: State, live: LiveDataForNode | undefined) => {
+  if (state === 'running') {
+    return 'refreshing';
+  }
+  if (state === 'queued') {
+    return 'queued';
+  }
+  if (state === 'failed') {
+    return 'failed';
+  }
+  const last = Number(live?.lastMaterialization?.timestamp ?? 0);
+  return last ? ago(last) : 'never refreshed';
+};
+
 type Edge = {from: string; to: string; d: string};
 
 /**
- * The asset graph as a wall map: one card per job, a chip per table, and a line
- * wherever one job's tables feed another's. Chips light up as tables refresh.
+ * The asset graph as a wall map: a small card per table, laid out left to right
+ * in the order tables feed each other. Cards light up as tables refresh, and a
+ * streak travels each line from the table that feeds to the table that is fed.
  */
 const PipelineMapRoot = () => {
   useTrackPageView();
@@ -51,83 +78,78 @@ const PipelineMapRoot = () => {
   const assetKeys = useMemo(() => assets.map((a) => a.assetKey), [assets]);
   const {liveDataByNode} = useAssetsLiveData(assetKeys);
 
-  // Group tables by the job that builds them; a table in no job falls back to its asset group.
-  const {groups, links, levels} = useMemo(() => {
+  const {levels, links} = useMemo(() => {
     const graph = buildGraphData(assets);
-    const groupOf = new Map<string, string>();
-    const members = new Map<string, typeof assets>();
-    assets.forEach((asset) => {
-      const name = asset.jobNames.find((job) => !isHiddenAssetGroupJob(job)) ?? asset.groupName;
-      groupOf.set(toGraphId(asset.assetKey), name);
-      members.set(name, [...(members.get(name) ?? []), asset]);
-    });
+    const parents = (id: string) => Object.keys(graph.upstream[id] ?? {});
 
-    const links = new Set<string>();
-    const parents = new Map<string, Set<string>>();
-    Object.entries(graph.upstream).forEach(([id, ups]) => {
-      const to = groupOf.get(id);
-      Object.keys(ups).forEach((upId) => {
-        const from = groupOf.get(upId);
-        if (from && to && from !== to) {
-          links.add(`${from}\n${to}`);
-          parents.set(to, (parents.get(to) ?? new Set()).add(from));
-        }
-      });
-    });
-
-    // Column of a job: one past its deepest upstream job. `seen` guards against cycles.
+    // Column of a table: one past its deepest upstream table. `seen` guards against cycles.
     const depth = new Map<string, number>();
-    const depthOf = (name: string, seen: Set<string>): number => {
-      const known = depth.get(name);
+    const depthOf = (id: string, seen: Set<string>): number => {
+      const known = depth.get(id);
       if (known !== undefined) {
         return known;
       }
       let d = 0;
-      parents.get(name)?.forEach((parent) => {
-        if (!seen.has(parent)) {
-          d = Math.max(d, 1 + depthOf(parent, new Set(seen).add(name)));
+      parents(id).forEach((parent) => {
+        if (graph.nodes[parent] && !seen.has(parent)) {
+          d = Math.max(d, 1 + depthOf(parent, new Set(seen).add(id)));
         }
       });
-      depth.set(name, d);
+      depth.set(id, d);
       return d;
     };
 
-    const levels: string[][] = [];
-    [...members.keys()].sort().forEach((name) => {
-      const d = depthOf(name, new Set());
-      (levels[d] = levels[d] ?? []).push(name);
+    // Within a column, keep each job's tables together.
+    const nodes = assets
+      .map((asset) => ({
+        id: toGraphId(asset.assetKey),
+        asset,
+        name: asset.assetKey.path[asset.assetKey.path.length - 1] ?? '',
+        job: asset.jobNames.find((job) => !isHiddenAssetGroupJob(job)) ?? asset.groupName,
+      }))
+      .sort((a, b) => a.job.localeCompare(b.job) || a.name.localeCompare(b.name));
+
+    const levels: (typeof nodes)[] = [];
+    nodes.forEach((node) => {
+      const d = depthOf(node.id, new Set());
+      (levels[d] = levels[d] ?? []).push(node);
     });
-    return {groups: members, links: [...links].map((l) => l.split('\n')), levels};
+
+    const links: [string, string][] = [];
+    nodes.forEach((node) =>
+      parents(node.id).forEach((parent) => {
+        if (graph.nodes[parent]) {
+          links.push([parent, node.id]);
+        }
+      }),
+    );
+    return {levels, links};
   }, [assets]);
 
   const dayStart = new Date().setHours(0, 0, 0, 0);
+  const liveOf = (id: string) => liveDataByNode[tokenForAssetKey({path: JSON.parse(id)})];
   const states = new Map<string, State>();
-  assets.forEach((a) =>
-    states.set(
-      toGraphId(a.assetKey),
-      stateOf(liveDataByNode[tokenForAssetKey(a.assetKey)], dayStart),
-    ),
-  );
-  const groupRunning = (name: string) =>
-    (groups.get(name) ?? []).some((a) => states.get(toGraphId(a.assetKey)) === 'running');
+  levels.flat().forEach((node) => states.set(node.id, stateOf(liveOf(node.id), dayStart)));
 
   // Lines are drawn from the measured position of each card.
-  const mapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState<Edge[]>([]);
   useLayoutEffect(() => {
-    const map = mapRef.current;
-    if (!map) {
+    const canvas = canvasRef.current;
+    if (!canvas) {
       return;
     }
     const measure = () => {
-      const origin = map.getBoundingClientRect();
-      const box = (name: string) =>
-        map.querySelector(`[data-group="${CSS.escape(name)}"]`)?.getBoundingClientRect();
+      const origin = canvas.getBoundingClientRect();
+      const boxes = new Map<string, DOMRect>();
+      canvas
+        .querySelectorAll<HTMLElement>('[data-node]')
+        .forEach((el) => boxes.set(el.dataset.node ?? '', el.getBoundingClientRect()));
       const next: Edge[] = [];
       links.forEach(([from, to]) => {
-        const a = from && box(from);
-        const b = to && box(to);
-        if (!a || !b || !from || !to) {
+        const a = boxes.get(from);
+        const b = boxes.get(to);
+        if (!a || !b) {
           return;
         }
         const x1 = a.right - origin.left;
@@ -141,7 +163,7 @@ const PipelineMapRoot = () => {
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(map);
+    observer.observe(canvas);
     return () => observer.disconnect();
   }, [links, levels]);
 
@@ -186,68 +208,58 @@ const PipelineMapRoot = () => {
         </Box>
       </Box>
 
-      <div className={styles.map} ref={mapRef}>
-        <svg className={styles.edges}>
-          {edges.map((edge) => {
-            const flowing = groupRunning(edge.to) && styles.flowing;
-            return (
-              <g key={`${edge.from}-${edge.to}`}>
-                <path d={edge.d} className={clsx(flowing)} />
-                {/* A block that travels the line, from the job that feeds to the job that is fed. */}
-                <path
-                  d={edge.d}
-                  pathLength={100}
-                  className={clsx(styles.block, styles.halo, flowing)}
-                />
-                <path d={edge.d} pathLength={100} className={clsx(styles.block, flowing)} />
-              </g>
-            );
-          })}
-        </svg>
-        <div
-          className={connected ? styles.columns : styles.grid}
-          style={connected ? {gridTemplateColumns: `repeat(${levels.length}, 1fr)`} : undefined}
-        >
-          {levels.map((names, level) => (
-            <div key={level} className={connected ? styles.column : styles.flat}>
-              {names.map((name) => {
-                const members = groups.get(name) ?? [];
-                const done = members.filter(
-                  (a) => states.get(toGraphId(a.assetKey)) === 'done',
-                ).length;
-                return (
-                  <div
-                    key={name}
-                    data-group={name}
-                    className={clsx(pageStyles.card, groupRunning(name) && styles.active)}
-                  >
-                    <div className={pageStyles.cardHeader}>
-                      <span className={pageStyles.cardTitle}>{name}</span>
-                      <span className={pageStyles.muted}>
-                        {done} of {members.length}
+      <div className={clsx(pageStyles.card, styles.map)}>
+        <div className={styles.canvas} ref={canvasRef}>
+          <svg className={styles.edges}>
+            {edges.map((edge) => {
+              const flowing = states.get(edge.to) === 'running' && styles.flowing;
+              return (
+                <g key={`${edge.from}-${edge.to}`}>
+                  <path d={edge.d} className={clsx(flowing)} />
+                  {/* A streak that travels the line, with a faint wider copy under it as a glow. */}
+                  <path
+                    d={edge.d}
+                    pathLength={100}
+                    className={clsx(styles.streak, styles.halo, flowing)}
+                  />
+                  <path d={edge.d} pathLength={100} className={clsx(styles.streak, flowing)} />
+                </g>
+              );
+            })}
+          </svg>
+          <div className={connected ? styles.columns : styles.flat}>
+            {levels.map((nodes, level) => (
+              <div
+                key={level}
+                className={connected ? styles.column : styles.flatGrid}
+                style={
+                  {
+                    '--rows': Math.ceil(nodes.length / Math.ceil(nodes.length / MAX_ROWS)),
+                  } as CSSProperties
+                }
+              >
+                {nodes.map((node) => {
+                  const state = states.get(node.id) ?? 'idle';
+                  return (
+                    <Link
+                      key={node.id}
+                      data-node={node.id}
+                      to={assetDetailsPathForKey(node.asset.assetKey)}
+                      className={clsx(styles.node, styles[state])}
+                    >
+                      <span className={styles.name}>
+                        <i className={styles.dot} />
+                        <span>{node.name}</span>
                       </span>
-                    </div>
-                    <div className={styles.chips}>
-                      {[...members]
-                        .sort((a, b) => toGraphId(a.assetKey).localeCompare(toGraphId(b.assetKey)))
-                        .map((asset) => (
-                          <Link
-                            key={toGraphId(asset.assetKey)}
-                            to={assetDetailsPathForKey(asset.assetKey)}
-                            className={clsx(
-                              styles.chip,
-                              styles[states.get(toGraphId(asset.assetKey)) ?? 'idle'],
-                            )}
-                          >
-                            {asset.assetKey.path[asset.assetKey.path.length - 1]}
-                          </Link>
-                        ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+                      <span className={styles.sub}>
+                        {node.job} · {describe(state, liveOf(node.id))}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
