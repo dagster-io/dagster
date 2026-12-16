@@ -58,6 +58,23 @@ def _is_simple_cron(
     return False
 
 
+# February has 29 days in leap years
+_MAX_DAYS_IN_MONTH = {
+    1: 31,
+    2: 29,
+    3: 31,
+    4: 30,
+    5: 31,
+    6: 30,
+    7: 31,
+    8: 31,
+    9: 30,
+    10: 31,
+    11: 30,
+    12: 31,
+}
+
+
 def is_valid_cron_string(cron_string: str) -> bool:
     if not CroniterShim.is_valid(cron_string):
         return False
@@ -70,9 +87,15 @@ def is_valid_cron_string(cron_string: str) -> bool:
     if len(expanded) != 5:
         return False
 
-    if len(expanded[3]) == 1 and expanded[3][0] == 2:  # February
-        if len(expanded[2]) == 1 and expanded[2][0] in {30, 31}:  # 30th or 31st of February
-            return False
+    # reject schedules whose days of the month never occur in any of their months, e.g. the 30th
+    # of February or the 31st of April
+    days, months = expanded[2], expanded[3]
+    if (
+        all(isinstance(day, int) for day in days)
+        and all(isinstance(month, int) for month in months)
+        and not any(day <= _MAX_DAYS_IN_MONTH[month] for day in days for month in months)
+    ):
+        return False
 
     return True
 

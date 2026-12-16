@@ -57,6 +57,15 @@ def test_invalid_cron_schedule():
         assert schedule.name == "my_pipeline_schedule"
 
 
+def test_cron_schedule_that_never_fires():
+    # April has no 31st, so this schedule would never have a tick
+    with pytest.raises(
+        dg.DagsterInvalidDefinitionError,
+        match="invalid cron schedule",
+    ):
+        dg.ScheduleDefinition(job_name="my_pipeline", cron_schedule="0 0 31 4 *")
+
+
 def test_weird_cron_inteval():
     with pytest.warns(
         UserWarning,
