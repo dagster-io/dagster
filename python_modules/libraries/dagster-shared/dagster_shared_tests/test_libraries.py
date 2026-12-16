@@ -122,3 +122,14 @@ def test_core_version_from_library_version():
     assert core_version_from_library_version("0.17.16pre0") == "1.1.16rc0"
     assert core_version_from_library_version("0.17.16rc0") == "1.1.16rc0"
     assert core_version_from_library_version("0.17.16post0") == "1.1.16post0"
+
+
+def test_library_version_converters_dev_releases():
+    # Dev releases are prereleases with no `.pre` segment, so the converters
+    # must not assume `pre` is set when `is_prerelease` is true.
+    assert library_version_from_core_version("1.1.16.dev0") == "0.17.16.dev0"
+    assert library_version_from_core_version("1.1.16a0.dev0") == "0.17.16a0.dev0"
+    assert library_version_from_core_version("1.1.16post1.dev0") == "0.17.16post1.dev0"
+    assert core_version_from_library_version("0.17.16.dev0") == "1.1.16.dev0"
+    assert core_version_from_library_version("0.17.16a0.dev0") == "1.1.16a0.dev0"
+    assert core_version_from_library_version("0.17.16post1.dev0") == "1.1.16post1.dev0"

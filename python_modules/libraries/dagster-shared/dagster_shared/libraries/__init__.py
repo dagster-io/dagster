@@ -5,7 +5,6 @@ from typing import Any
 
 from packaging.version import Version
 
-from dagster_shared import check
 from dagster_shared.version import __version__
 
 
@@ -73,13 +72,14 @@ def library_version_from_core_version(core_version: str) -> str:
     if release[0] >= 1:
         library_version = ".".join(["0", str(16 + release[1]), str(release[2])])
 
-        if parsed_version.is_prerelease:
-            library_version = library_version + "".join(
-                [str(pre) for pre in check.not_none(parsed_version.pre)]
-            )
+        if parsed_version.pre is not None:
+            library_version = library_version + "".join([str(pre) for pre in parsed_version.pre])
 
-        if parsed_version.is_postrelease:
+        if parsed_version.post is not None:
             library_version = library_version + "post" + str(parsed_version.post)
+
+        if parsed_version.dev is not None:
+            library_version = library_version + ".dev" + str(parsed_version.dev)
 
         return library_version
     else:
@@ -93,13 +93,14 @@ def core_version_from_library_version(library_version: str) -> str:
     if release[0] < 1 and len(release) > 1:
         core_version = ".".join(["1", str(release[1] - 16), str(release[2])])
 
-        if parsed_version.is_prerelease:
-            core_version = core_version + "".join(
-                [str(pre) for pre in check.not_none(parsed_version.pre)]
-            )
+        if parsed_version.pre is not None:
+            core_version = core_version + "".join([str(pre) for pre in parsed_version.pre])
 
-        if parsed_version.is_postrelease:
+        if parsed_version.post is not None:
             core_version = core_version + "post" + str(parsed_version.post)
+
+        if parsed_version.dev is not None:
+            core_version = core_version + ".dev" + str(parsed_version.dev)
 
         return core_version
     else:
