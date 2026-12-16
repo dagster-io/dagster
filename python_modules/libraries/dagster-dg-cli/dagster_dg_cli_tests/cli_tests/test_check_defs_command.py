@@ -136,7 +136,7 @@ def test_no_implicit_yaml_check_from_dg_check_defs_in_workspace_context() -> Non
         ) as tmpdir,
     ):
         with pushd(Path(tmpdir).parent):
-            result = runner.invoke("check", "defs", catch_exceptions=False)
+            result = runner.invoke("check", "defs", "--use-active-venv", catch_exceptions=False)
             assert result.exit_code != 0, str(result.output)
 
             # yaml check was skipped, defs check failed

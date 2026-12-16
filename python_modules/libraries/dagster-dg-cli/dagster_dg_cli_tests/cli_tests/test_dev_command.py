@@ -4,8 +4,15 @@ import textwrap
 from pathlib import Path
 
 import pytest
-from dagster_dg_core.context import DG_PROJECT_PYTHON_EXECUTABLE_ENV_VAR
-from dagster_dg_core.utils import activate_venv, discover_repo_root, is_windows, pushd
+from dagster_dg_cli.cli.utils import _workspace_entry_for_project
+from dagster_dg_core.context import DG_PROJECT_PYTHON_EXECUTABLE_ENV_VAR, DgContext
+from dagster_dg_core.utils import (
+    activate_venv,
+    discover_repo_root,
+    get_venv_executable,
+    is_windows,
+    pushd,
+)
 from dagster_shared.utils import environ
 from dagster_test.components.test_utils.test_cases import BASIC_INVALID_VALUE, BASIC_MISSING_VALUE
 from dagster_test.dg_utils.utils import (
@@ -312,3 +319,37 @@ def test_dev_uses_active_venv_when_flag_set():
                 assert "Using active Python environment:" in combined_output, (
                     f"Expected log message about using active Python environment, but got:\n{combined_output}"
                 )
+
+
+def test_dev_workspace_project_python_executable_validation():
+    with (
+        ProxyRunner.test() as runner,
+        isolated_example_project_foo_bar(runner, in_workspace=True) as project_path,
+    ):
+        project_root = project_path.resolve()
+        workspace_root = Path.cwd().resolve()
+        while not (workspace_root / "dg.toml").exists():
+            workspace_root = workspace_root.parent
+
+        # No venv in the project: fail with an actionable error instead of crashing in Popen.
+        with pushd(workspace_root):
+            result = runner.invoke("dev")
+        assert_runner_result(result, exit_0=False)
+        assert "Python executable for project `foo-bar` not found" in result.output
+        assert str(project_root / get_venv_executable(Path(".venv"))) in result.output
+        assert "--use-active-venv" in result.output
+
+        # A venv python that is a symlink to a base interpreter must be passed through unresolved,
+        # or the code server would run outside the venv. Windows venvs don't use symlinks.
+        if is_windows():
+            return
+        venv_python = project_root / get_venv_executable(Path(".venv"))
+        venv_python.parent.mkdir(parents=True)
+        base_python = project_root / "base_python"
+        base_python.write_text("")
+        venv_python.symlink_to(base_python)
+        workspace_context = DgContext.for_workspace_or_project_environment(workspace_root, {})
+        entry = _workspace_entry_for_project(
+            workspace_context.with_root_path(project_root), use_executable_path=True
+        )
+        assert entry["python_module"]["executable_path"] == str(venv_python)

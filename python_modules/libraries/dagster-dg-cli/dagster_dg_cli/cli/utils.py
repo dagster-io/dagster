@@ -17,7 +17,7 @@ from dagster_dg_core.config import (
     merge_container_context_configs,
     normalize_cli_config,
 )
-from dagster_dg_core.context import DgContext
+from dagster_dg_core.context import DG_PROJECT_PYTHON_EXECUTABLE_ENV_VAR, DgContext
 from dagster_dg_core.shared_options import dg_global_options, dg_path_options
 from dagster_dg_core.utils import (
     DgClickCommand,
@@ -286,7 +286,18 @@ def _workspace_entry_for_project(
         "location_name": dg_context.code_location_name,
     }
     if use_executable_path:
-        entry["executable_path"] = str(dg_context.project_python_executable)
+        # Don't resolve symlinks: a venv's python is usually a symlink to the base interpreter,
+        # and launching the resolved path would run outside the venv.
+        exe_path = dg_context.project_python_executable
+        if not exe_path.is_file():
+            exit_with_error(
+                f"Python executable for project `{dg_context.project_name}` not found at"
+                f" {exe_path}. Create the project's virtual environment (e.g. run `uv sync` in"
+                f" {dg_context.root_path}), set {DG_PROJECT_PYTHON_EXECUTABLE_ENV_VAR} in the"
+                " project's `.env` file, or pass `--use-active-venv` to use the active Python"
+                " environment."
+            )
+        entry["executable_path"] = str(exe_path)
     return {key: entry}
 
 
