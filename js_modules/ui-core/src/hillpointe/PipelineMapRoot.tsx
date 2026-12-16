@@ -188,13 +188,16 @@ const PipelineMapRoot = () => {
 
       <div className={styles.map} ref={mapRef}>
         <svg className={styles.edges}>
-          {edges.map((edge) => (
-            <path
-              key={`${edge.from}-${edge.to}`}
-              d={edge.d}
-              className={clsx(groupRunning(edge.to) && styles.flowing)}
-            />
-          ))}
+          {edges.map((edge) => {
+            const flowing = groupRunning(edge.to) && styles.flowing;
+            return (
+              <g key={`${edge.from}-${edge.to}`}>
+                <path d={edge.d} className={clsx(flowing)} />
+                {/* A block that travels the line, from the job that feeds to the job that is fed. */}
+                <path d={edge.d} pathLength={100} className={clsx(styles.block, flowing)} />
+              </g>
+            );
+          })}
         </svg>
         <div
           className={connected ? styles.columns : styles.grid}
