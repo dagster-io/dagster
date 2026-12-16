@@ -2,12 +2,17 @@ import shutil
 import tempfile
 import textwrap
 from pathlib import Path
-from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 from dagster_dg_cli.cli.utils import _workspace_entry_for_project
-from dagster_dg_core.context import DG_PROJECT_PYTHON_EXECUTABLE_ENV_VAR
-from dagster_dg_core.utils import activate_venv, discover_repo_root, is_windows, pushd
+from dagster_dg_core.context import DG_PROJECT_PYTHON_EXECUTABLE_ENV_VAR, DgContext
+from dagster_dg_core.utils import (
+    activate_venv,
+    discover_repo_root,
+    get_venv_executable,
+    is_windows,
+    pushd,
+)
 from dagster_shared.utils import environ
 from dagster_test.components.test_utils.test_cases import BASIC_INVALID_VALUE, BASIC_MISSING_VALUE
 from dagster_test.dg_utils.utils import (
@@ -316,95 +321,35 @@ def test_dev_uses_active_venv_when_flag_set():
                 )
 
 
-# ---------------------------------------------------------------------------
-# Tests for missing .venv executable validation (Bug #32923)
-# ---------------------------------------------------------------------------
+def test_dev_workspace_project_python_executable_validation():
+    with (
+        ProxyRunner.test() as runner,
+        isolated_example_project_foo_bar(runner, in_workspace=True) as project_path,
+    ):
+        project_root = project_path.resolve()
+        workspace_root = Path.cwd().resolve()
+        while not (workspace_root / "dg.toml").exists():
+            workspace_root = workspace_root.parent
 
+        # No venv in the project: fail with an actionable error instead of crashing in Popen.
+        with pushd(workspace_root):
+            result = runner.invoke("dev")
+        assert_runner_result(result, exit_0=False)
+        assert "Python executable for project `foo-bar` not found" in result.output
+        assert str(project_root / get_venv_executable(Path(".venv"))) in result.output
+        assert "--use-active-venv" in result.output
 
-def _make_mock_dg_context(
-    project_python_executable: Path,
-    project_name: str = "my-project",
-) -> MagicMock:
-    """Create a mock DgContext with the required attributes for _workspace_entry_for_project."""
-    mock_ctx = MagicMock()
-    mock_ctx.config.project = True  # truthy to pass the guard
-    mock_ctx.code_location_target_module_name = f"{project_name}.definitions"
-    mock_ctx.root_module_name = project_name.replace("-", "_")
-    mock_ctx.code_location_name = project_name
-    mock_ctx.get_path_for_local_module.return_value = Path(f"/workspace/{project_name}/src")
-
-    # project_python_executable is a cached_property on the real DgContext, act as a property
-    type(mock_ctx).project_python_executable = PropertyMock(return_value=project_python_executable)
-    type(mock_ctx).project_name = PropertyMock(return_value=project_name)
-    return mock_ctx
-
-
-def test_workspace_entry_exits_with_error_when_venv_executable_missing(tmp_path):
-    """Bug #32923: When a project's .venv executable does not exist,
-    _workspace_entry_for_project should exit with a clear error message
-    instead of letting subprocess.Popen raise FileNotFoundError.
-    """
-    non_existent_exe = tmp_path / ".venv" / "Scripts" / "python.exe"
-    mock_ctx = _make_mock_dg_context(
-        project_python_executable=non_existent_exe,
-        project_name="my-project",
-    )
-
-    with pytest.raises(SystemExit) as exc_info:
-        _workspace_entry_for_project(mock_ctx, use_executable_path=True)
-
-    assert exc_info.value.code == 1
-
-
-def test_workspace_entry_error_message_contains_actionable_guidance(tmp_path, capsys):
-    """The error message should guide users to create the .venv or use --use-active-venv."""
-    non_existent_exe = tmp_path / ".venv" / "Scripts" / "python.exe"
-    mock_ctx = _make_mock_dg_context(
-        project_python_executable=non_existent_exe,
-        project_name="test-project",
-    )
-
-    with pytest.raises(SystemExit):
-        _workspace_entry_for_project(mock_ctx, use_executable_path=True)
-
-    captured = capsys.readouterr()
-    err_output = captured.err
-    assert "test-project" in err_output
-    assert "python -m venv .venv" in err_output
-    assert "dg dev --use-active-venv" in err_output
-
-
-def test_workspace_entry_succeeds_with_valid_executable(tmp_path):
-    """When the executable exists, _workspace_entry_for_project should return
-    the entry dict without error.
-    """
-    exe_path = tmp_path / ".venv" / "Scripts" / "python.exe"
-    exe_path.parent.mkdir(parents=True, exist_ok=True)
-    exe_path.write_text("")  # create a dummy file
-
-    mock_ctx = _make_mock_dg_context(
-        project_python_executable=exe_path,
-        project_name="good-project",
-    )
-
-    result = _workspace_entry_for_project(mock_ctx, use_executable_path=True)
-    assert "python_module" in result
-    entry = result["python_module"]
-    assert entry["executable_path"] == str(exe_path.resolve())
-    assert entry["location_name"] == "good-project"
-
-
-def test_workspace_entry_skips_validation_when_use_executable_path_is_false(tmp_path):
-    """When use_executable_path is False, the executable path is not checked
-    and no error should occur even if the .venv doesn't exist.
-    """
-    non_existent_exe = tmp_path / ".venv" / "Scripts" / "python.exe"
-    mock_ctx = _make_mock_dg_context(
-        project_python_executable=non_existent_exe,
-        project_name="no-venv-project",
-    )
-
-    # Should succeed without checking the executable
-    result = _workspace_entry_for_project(mock_ctx, use_executable_path=False)
-    assert "python_module" in result
-    assert "executable_path" not in result["python_module"]
+        # A venv python that is a symlink to a base interpreter must be passed through unresolved,
+        # or the code server would run outside the venv. Windows venvs don't use symlinks.
+        if is_windows():
+            return
+        venv_python = project_root / get_venv_executable(Path(".venv"))
+        venv_python.parent.mkdir(parents=True)
+        base_python = project_root / "base_python"
+        base_python.write_text("")
+        venv_python.symlink_to(base_python)
+        workspace_context = DgContext.for_workspace_or_project_environment(workspace_root, {})
+        entry = _workspace_entry_for_project(
+            workspace_context.with_root_path(project_root), use_executable_path=True
+        )
+        assert entry["python_module"]["executable_path"] == str(venv_python)
