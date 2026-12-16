@@ -29,6 +29,7 @@ const HillpointeRoot = lazy(() => import('../hillpointe/HillpointeRoot'));
 const JobTimingsRoot = lazy(() => import('../hillpointe/JobTimingsRoot'));
 const RunCompareRoot = lazy(() => import('../hillpointe/RunCompareRoot'));
 const FridayReportRoot = lazy(() => import('../hillpointe/FridayReportRoot'));
+const PipelineMapRoot = lazy(() => import('../hillpointe/PipelineMapRoot'));
 
 export const ContentRoot = memo(() => {
   const {pathname} = useLocation();
@@ -109,6 +110,9 @@ export const ContentRoot = memo(() => {
             </Route>
             <Route path="/hillpointe/friday">
               <FridayReportRoot />
+            </Route>
+            <Route path="/hillpointe/map">
+              <PipelineMapRoot />
             </Route>
             <Route path="/hillpointe">
               <HillpointeRoot />

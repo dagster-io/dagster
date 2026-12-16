@@ -240,6 +240,20 @@ export const getTopGroups = (config: NavigationGroupConfig): NavigationGroup[] =
           ),
         },
         {
+          key: 'pipeline-map',
+          label: 'Pipeline map',
+          element: (
+            <NavItemWithLink
+              icon={<Icon name="lineage" />}
+              label="Pipeline map"
+              href="/hillpointe/map"
+              isActive={(_, currentLocation) =>
+                currentLocation.pathname.startsWith('/hillpointe/map')
+              }
+            />
+          ),
+        },
+        {
           key: 'hp-status',
           label: 'HP Status',
           element: (
