@@ -19,6 +19,7 @@ from dagster._core.execution.backfill import BulkActionStatus
 from dagster._core.nux import get_has_seen_nux
 from dagster._core.remote_representation.external import CompoundID
 from dagster._core.scheduler.instigation import InstigatorStatus, InstigatorType
+from dagster._core.storage.compute_log_manager import CapturedLogData
 from dagster._core.storage.event_log.base import AssetRecord
 from dagster._core.workspace.permissions import Permissions
 
@@ -1285,6 +1286,8 @@ class GrapheneQuery(graphene.ObjectType):
     def resolve_capturedLogsMetadata(
         self, graphene_info: ResolveInfo, logKey: Sequence[str]
     ) -> GrapheneCapturedLogsMetadata:
+        if not graphene_info.context.can_view_captured_logs(logKey):
+            return GrapheneCapturedLogsMetadata()
         return get_captured_log_metadata(graphene_info, logKey)
 
     def resolve_capturedLogs(
@@ -1294,6 +1297,9 @@ class GrapheneQuery(graphene.ObjectType):
         cursor: str | None = None,
         limit: int | None = None,
     ) -> GrapheneCapturedLogs:
+        # Logs the viewer can't see look the same as logs that don't exist
+        if not graphene_info.context.can_view_captured_logs(logKey):
+            return from_captured_log_data(CapturedLogData(log_key=logKey))
         log_data = get_compute_log_manager(graphene_info).get_log_data(
             logKey, cursor=cursor, max_bytes=limit
         )

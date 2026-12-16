@@ -18,6 +18,7 @@ from dagster._core.events import (
 )
 from dagster._core.events.log import EventLogEntry
 from dagster._core.instance import DagsterInstance
+from dagster._core.storage.compute_log_manager import CapturedLogData
 from dagster._core.storage.dagster_run import CANCELABLE_RUN_STATUSES
 from dagster._core.workspace.permissions import Permissions
 from dagster._utils.error import serializable_error_info_from_exc_info
@@ -50,8 +51,6 @@ from dagster_graphql.implementation.utils import (
 )
 
 if TYPE_CHECKING:
-    from dagster._core.storage.compute_log_manager import CapturedLogData
-
     from dagster_graphql.schema.errors import GrapheneRunNotFoundError
     from dagster_graphql.schema.logs.compute_logs import GrapheneCapturedLogs
     from dagster_graphql.schema.pipelines.subscription import (
@@ -313,6 +312,11 @@ async def gen_captured_log_data(
     graphene_info: "ResolveInfo", log_key: Sequence[str], cursor: str | None = None
 ) -> AsyncIterator["GrapheneCapturedLogs"]:
     from dagster_graphql.schema.logs.compute_logs import from_captured_log_data
+
+    # The check can hit storage, so keep it off the event loop
+    if not await run_in_threadpool(graphene_info.context.can_view_captured_logs, log_key):
+        yield from_captured_log_data(CapturedLogData(log_key=log_key))
+        return
 
     instance = graphene_info.context.instance
 
