@@ -117,3 +117,24 @@ def test_instigation_logger_logs_weird_record_ok(capsys):
         assert matching_records and matching_records[0]["non_json"] == "non-jsonable-object"
 
         instance.compute_log_manager.delete_logs(log_key=log_key)
+
+
+def test_instigation_logger_renders_non_json_serializable_args(capsys):
+    log_key = ["test-backfill", "123"]
+    asset_keyed_data = {dg.AssetKey(["foo"]): {"partition": "2024-01-01"}}
+
+    with dg.instance_for_test() as instance:
+        with InstigationLogger(log_key=log_key, instance=instance) as logger:
+            logger.info("Updated data for %s: %s", "abc", asset_keyed_data)
+            logger.info("mismatched %s %s", "only-one-arg")  # noqa: PLE1206
+            assert logger.has_captured_logs()
+
+        assert "Exception writing to logger event stream" not in capsys.readouterr().err
+
+        records = get_instigation_log_records(instance, log_key)
+        assert len(records) == 2
+        assert records[0]["msg"] == f"Updated data for abc: {asset_keyed_data}"
+        assert "args" not in records[0]
+        assert records[1]["msg"] == "mismatched %s %s ('only-one-arg',)"
+
+        instance.compute_log_manager.delete_logs(log_key=log_key)

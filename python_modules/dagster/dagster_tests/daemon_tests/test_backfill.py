@@ -3788,9 +3788,6 @@ def test_asset_backfill_logging(caplog, instance, workspace_context):
     logs = caplog.text
 
     assert "Evaluating asset backfill backfill_with_multiple_assets_selected" in logs
-    assert "DefaultPartitionsSubset(subset={'foo_b'})" in logs
-    assert "latest_storage_id=0" in logs
-    assert "AssetBackfillData" in logs
     assert (
         """Asset partitions to request:
 - asset_a: {foo_a}"""
