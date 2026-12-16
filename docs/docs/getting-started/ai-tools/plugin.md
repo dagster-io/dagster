@@ -4,7 +4,7 @@ description: Access all of Dagster's AI tooling with the Dagster plugin
 sidebar_position: 10
 ---
 
-The `dagster` plugin bundles the [`dagster-expert` skill](/getting-started/ai-tools/skills) and the [Dagster+ MCP server](/getting-started/ai-tools/dagster-mcp). The plugin is compatible with Claude Code, Cursor, OpenAI Codex, GitHub Copilot, OpenCode, Pi, and other Agent Skills-compatible tools.
+The `dagster` plugin bundles the [`dagster-expert` skill](/getting-started/ai-tools/skills) and the [Dagster+ MCP server](/getting-started/ai-tools/dagster-mcp). The plugin is compatible with Claude Code, OpenAI Codex, Cursor, GitHub Copilot, OpenCode, Pi, and other Agent Skills-compatible tools.
 
 ## Installing the Dagster plugin
 
@@ -56,21 +56,12 @@ The `dagster` plugin bundles the [`dagster-expert` skill](/getting-started/ai-to
    :::
 
 </TabItem>
-<TabItem value="cursor" label="Cursor">
-
-The Dagster plugin can be installed from the official Cursor marketplace:
-
-1. Install Cursor from [cursor.com](https://cursor.com) and sign in.
-
-2. Open the [Customize](https://cursor.com/docs/customize-cursor) page in Cursor.
-
-3. Search for `Dagster`, then click `Add` to add the `Dagster` plugin.
-
-   ![Cursor plugin marketplace showing the Dagster plugin being added](/img/getting-started/ai-tools/cursor-marketplace.png)
-
-</TabItem>
 
 <TabItem value="codex" label="Codex">
+
+The Dagster plugin can be added to Codex by adding the official [Dagster plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ad6392fe4cc8191b649b146b00fcd6d) to your OpenAI account. Then see steps 4 and 5 for verification and how to authenticate the Dagster+ MCP server (optional).
+
+To install the plugin manually:
 
 1. Install [Codex](https://openai.com/codex/) from the official setup guide and sign in.
 
@@ -115,6 +106,20 @@ The Dagster plugin can be installed from the official Cursor marketplace:
    An authentication flow should immediately open and prompt you to allow the MCP server to access your Dagster+ account. Start a `codex` session and type `/mcp`. You should see `dagster-plus` listed as **connected**.
 
    ![Codex MCP server list showing dagster-plus MCP server](/img/getting-started/ai-tools/codex-mcp.png)
+
+</TabItem>
+
+<TabItem value="cursor" label="Cursor">
+
+The Dagster plugin can be installed from the official Cursor marketplace:
+
+1. Install Cursor from [cursor.com](https://cursor.com) and sign in.
+
+2. Open the [Customize](https://cursor.com/docs/customize-cursor) page in Cursor.
+
+3. Search for `Dagster`, then click `Add` to add the `Dagster` plugin.
+
+   ![Cursor plugin marketplace showing the Dagster plugin being added](/img/getting-started/ai-tools/cursor-marketplace.png)
 
 </TabItem>
 

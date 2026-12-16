@@ -51,6 +51,10 @@ To manually add the MCP server:
 </TabItem>
 <TabItem value="codex" label="Codex">
 
+The Dagster+ MCP server can be added to Codex by adding the official [Dagster plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ad6392fe4cc8191b649b146b00fcd6d) to your OpenAI account. Then see step 4 for verification instructions. EU users will need to manually specify the URL for the EU MCP server, see step 2.
+
+To install only the MCP server:
+
 1. Install [Codex](https://openai.com/codex/) from the official setup guide and sign in.
 
 2. Within your terminal, run the following command:
