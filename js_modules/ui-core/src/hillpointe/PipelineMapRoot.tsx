@@ -194,6 +194,11 @@ const PipelineMapRoot = () => {
               <g key={`${edge.from}-${edge.to}`}>
                 <path d={edge.d} className={clsx(flowing)} />
                 {/* A block that travels the line, from the job that feeds to the job that is fed. */}
+                <path
+                  d={edge.d}
+                  pathLength={100}
+                  className={clsx(styles.block, styles.halo, flowing)}
+                />
                 <path d={edge.d} pathLength={100} className={clsx(styles.block, flowing)} />
               </g>
             );

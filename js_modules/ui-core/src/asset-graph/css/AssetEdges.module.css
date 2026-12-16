@@ -1,0 +1,27 @@
+/* Hillpointe: a block travels each lineage line, from the upstream table to the downstream one. */
+.block {
+  stroke: var(--color-accent-blue);
+  stroke-linecap: round;
+  stroke-dasharray: 3 97;
+  animation: travel 3.5s linear infinite;
+}
+
+/* A wide, faint copy under the block gives it a glow without an SVG filter. */
+.halo {
+  opacity: 0.3;
+}
+
+@keyframes travel {
+  from {
+    stroke-dashoffset: 3;
+  }
+  to {
+    stroke-dashoffset: -97;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .block {
+    display: none;
+  }
+}

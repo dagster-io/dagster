@@ -37,7 +37,17 @@
 .edges path.block.flowing {
   stroke-width: 6;
   animation-duration: 1.2s;
-  filter: drop-shadow(0 0 4px var(--color-accent-blue));
+}
+
+/* A wide, faint copy under the block gives it a glow without an SVG filter. */
+.edges path.halo {
+  stroke-width: 14;
+  opacity: 0.3;
+}
+
+.edges path.halo.flowing {
+  stroke-width: 20;
+  opacity: 0.45;
 }
 
 @keyframes travel {

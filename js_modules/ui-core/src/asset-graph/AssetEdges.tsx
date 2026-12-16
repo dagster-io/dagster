@@ -1,8 +1,10 @@
 import {Colors} from '@dagster-io/ui-components';
 import {useWorker} from '@koale/useworker';
+import clsx from 'clsx';
 import {Fragment, memo, useEffect, useRef, useState} from 'react';
 
 import {buildSVGPathHorizontal, buildSVGPathVertical} from './Utils';
+import styles from './css/AssetEdges.module.css';
 import {AssetLayoutDirection, AssetLayoutEdge} from './layout';
 import {useUpdatingRef} from '../hooks/useUpdatingRef';
 
@@ -189,6 +191,7 @@ export const AssetEdges = ({
         edges={edgesToShow}
         strokeWidth={strokeWidth}
         direction={direction}
+        blocks
       />
       <AssetEdgeSet
         color={Colors.lineageEdgeHighlighted()}
@@ -205,9 +208,10 @@ interface AssetEdgeSetProps {
   color: string;
   direction: AssetLayoutDirection;
   strokeWidth: number;
+  blocks?: boolean;
 }
 
-const AssetEdgeSet = memo(({edges, color, strokeWidth, direction}: AssetEdgeSetProps) => (
+const AssetEdgeSet = memo(({edges, color, strokeWidth, direction, blocks}: AssetEdgeSetProps) => (
   <>
     <defs>
       <marker
@@ -222,19 +226,40 @@ const AssetEdgeSet = memo(({edges, color, strokeWidth, direction}: AssetEdgeSetP
         <path d="M 0 0 L 8 5 L 0 10 z" fill={color} />
       </marker>
     </defs>
-    {edges.map((edge, idx) => (
-      <path
-        key={idx}
-        d={
-          (direction === 'horizontal'
-            ? buildSVGPathHorizontal({source: edge.from, target: edge.to})
-            : buildSVGPathVertical({source: edge.from, target: edge.to})) ?? undefined
-        }
-        stroke={color}
-        strokeWidth={strokeWidth}
-        fill="none"
-        markerEnd={`url(#arrow${btoa(color)})`}
-      />
-    ))}
+    {edges.map((edge, idx) => {
+      const d =
+        (direction === 'horizontal'
+          ? buildSVGPathHorizontal({source: edge.from, target: edge.to})
+          : buildSVGPathVertical({source: edge.from, target: edge.to})) ?? undefined;
+      return (
+        <Fragment key={idx}>
+          <path
+            d={d}
+            stroke={color}
+            strokeWidth={strokeWidth}
+            fill="none"
+            markerEnd={`url(#arrow${btoa(color)})`}
+          />
+          {blocks ? (
+            <>
+              <path
+                d={d}
+                pathLength={100}
+                strokeWidth={strokeWidth + 14}
+                fill="none"
+                className={clsx(styles.block, styles.halo)}
+              />
+              <path
+                d={d}
+                pathLength={100}
+                strokeWidth={strokeWidth + 4}
+                fill="none"
+                className={styles.block}
+              />
+            </>
+          ) : null}
+        </Fragment>
+      );
+    })}
   </>
 ));
