@@ -918,7 +918,12 @@ def test_list_services(aws_mock, monkeypatch, caplog):
         execution_role_arn="test",
     )
 
-    assert len(client.list_services()) == 2
+    services = {service.name: service for service in client.list_services()}
+    assert set(services) == {"tagged", "untagged"}
+    # Tags come back on the listing's DescribeServices response. (Moto omits createdAt.)
+    with mock.patch.object(client.ecs, "describe_services") as describe_services:
+        assert services["tagged"].tags == {"foo": "bar"}
+    describe_services.assert_not_called()
 
     # Backcompat: If we can't use the Resource Groups Tagging API
     # warn once and flip to legacy mode
@@ -985,9 +990,10 @@ def test_list_services_validates_tagged_arns_with_describe_services(client):
     ]
     describe_calls = []
 
-    def _describe_services(cluster, services):
+    def _describe_services(cluster, services, include):
         describe_calls.append(services)
         assert cluster == "test"
+        assert include == ["TAGS"]
         return {
             "services": [
                 {
@@ -1020,6 +1026,80 @@ def test_list_services_validates_tagged_arns_with_describe_services(client):
     assert result[0].arn == f"{account}/test/svc-0"
     # A short ARN is expanded to this cluster, matching how Service normalizes it.
     assert result[-1].arn == f"{account}/test/short-arn"
+
+
+def test_list_services_reads_tags_and_create_time_from_batched_describe(client):
+    """Services without dagster ECS tags (short-ARN accounts) fall back to Cloud Map tags."""
+    account = "arn:aws:ecs:us-east-1:123456789012:service"
+    names = [f"svc-{i}" for i in range(12)] + ["untagged", "deleted"]
+    created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    describe_calls = []
+
+    def _description(name):
+        description = {
+            "serviceName": name,
+            "serviceArn": f"{account}/test/{name}",
+            "status": "ACTIVE",
+            "createdAt": created_at,
+            "serviceRegistries": [{"registryArn": f"arn:sd:{name}"}],
+            "events": [{"message": "steady state"}] * 100,
+        }
+        if name == "untagged":
+            # A tag added outside the agent doesn't count as the agent's tags.
+            description["tags"] = [{"key": "cost-center", "value": "eng"}]
+        else:
+            description["tags"] = [
+                {"key": "dagster/location_name", "value": name},
+                {"key": "dagster/agent_id", "value": "agent-1"},
+            ]
+        return description
+
+    def _describe_services(cluster, services, include):
+        describe_calls.append(services)
+        assert include == ["TAGS"]
+        # "deleted" went away between ListServices and DescribeServices.
+        return {
+            "services": [
+                _description(arn.split("/")[-1]) for arn in services if not arn.endswith("deleted")
+            ],
+            "failures": [{"arn": f"{account}/test/deleted", "reason": "MISSING"}],
+        }
+
+    with (
+        mock.patch.object(client.ecs, "get_paginator") as mock_ecs_paginator,
+        mock.patch.object(
+            client.ecs, "describe_services", side_effect=_describe_services
+        ) as describe_services,
+        mock.patch.object(
+            client.service_discovery,
+            "list_tags_for_resource",
+            return_value={"Tags": [{"Key": "dagster/agent_id", "Value": "agent-2"}]},
+        ) as list_tags,
+    ):
+        mock_ecs_paginator.return_value.paginate.return_value = [
+            {"serviceArns": [f"{account}/test/{name}" for name in names[:12]]},
+            {"serviceArns": [f"{account}/test/{name}" for name in names[12:]]},
+        ]
+        services = client.list_services()
+
+        assert [len(batch) for batch in describe_calls] == [10, 2, 2]
+        assert [service.name for service in services] == names[:-1]
+
+        tagged = services[0]
+        assert tagged.tags == {"dagster/location_name": "svc-0", "dagster/agent_id": "agent-1"}
+        assert tagged.create_timestamp == created_at.timestamp()
+        assert tagged.service_discovery_arn == "arn:sd:svc-0"
+        list_tags.assert_not_called()
+        # Handles keep only the fields they read, not the service events.
+        assert all("events" not in service._description for service in services)
+
+        untagged = services[-1]
+        assert untagged.tags == {"dagster/agent_id": "agent-2"}
+        # Read again: tags are cached, so Cloud Map is only called once.
+        assert untagged.tags == {"dagster/agent_id": "agent-2"}
+        list_tags.assert_called_once_with(ResourceARN="arn:sd:untagged")
+
+        assert describe_services.call_count == 3
 
 
 def test_delete_service_golden_path(aws_mock):

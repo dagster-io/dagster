@@ -1,14 +1,24 @@
 import logging
+from collections.abc import Mapping
+from typing import Any
 
 from dagster._utils.cached_method import cached_method
 
 
 class Service:
-    def __init__(self, client, arn, service_registry_arn=None):
+    def __init__(
+        self,
+        client,
+        arn,
+        service_registry_arn=None,
+        description: Mapping[str, Any] | None = None,
+    ):
+        """``description``: this service's DescribeServices entry, fetched with ``include=["TAGS"]``."""
         self.client = client
         self.arn = self._long_arn(arn)
         self.name = arn.split("/")[-1]
         self._service_registry_arn = service_registry_arn
+        self._description = description
 
     def __eq__(self, other):
         return isinstance(other, self.__class__) and self.arn == other.arn
@@ -25,7 +35,21 @@ class Service:
         return hostname
 
     @property
-    def tags(self):
+    @cached_method
+    def tags(self) -> dict[str, str | None]:
+        # Cross-account, only services in the agent's own namespace count as its servers; without
+        # this, the sweep could delete servers of agents registered under other namespaces.
+        if self.client.uses_cross_account_service_discovery and not self.service_discovery_arn:
+            return {}
+
+        # The agent always writes its tags to the Cloud Map registry, but to the ECS service only in
+        # long-ARN accounts (see Client.taggable), so fall back when ECS has no dagster tags.
+        ecs_tags = {
+            tag["key"]: tag.get("value") for tag in (self._description or {}).get("tags", [])
+        }
+        if any(key.startswith("dagster/") for key in ecs_tags):
+            return ecs_tags
+
         if not self.service_discovery_arn:
             return {}
 
@@ -54,10 +78,12 @@ class Service:
             # ECS could not attach the registry, so ask Cloud Map for the service by name.
             return self.client.get_service_discovery_arn(self.name)
 
-        service = self.client.ecs.describe_services(
-            cluster=self.client.cluster_name,
-            services=[self.arn],
-        ).get("services", [{}])[0]
+        service = self._description
+        if service is None:
+            service = self.client.ecs.describe_services(
+                cluster=self.client.cluster_name,
+                services=[self.arn],
+            ).get("services", [{}])[0]
 
         registries = service.get("serviceRegistries") or [{}]
         arn = registries[0].get("registryArn")
@@ -90,6 +116,9 @@ class Service:
     @property
     @cached_method
     def create_timestamp(self) -> float | None:
+        if self._description is not None:
+            return self._description["createdAt"].timestamp()
+
         response = self.client.ecs.describe_services(
             cluster=self.client.cluster_name, services=[self.name]
         )

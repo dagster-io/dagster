@@ -798,6 +798,61 @@ def test_service_tags_cross_account_resolve_through_cloud_map_by_name(cross_acco
     list_tags.assert_called_once_with(ResourceARN=SD_SERVICE_ARN)
 
 
+def test_untagged_described_service_cross_account_resolves_tags_by_name(cross_account_client):
+    """A handle from a full listing has no ECS tags in a short-ARN account, and cross-account
+    its description carries no registry, so the Cloud Map fallback still goes by name.
+    """
+    client = cross_account_client
+    service = Service(
+        arn="arn:aws:ecs:us-east-1:123456789012:service/test/svc",
+        client=client,
+        description={"serviceName": "svc", "serviceRegistries": []},
+    )
+    with (
+        mock.patch.object(
+            client.service_discovery,
+            "list_services",
+            return_value={"Services": [{"Name": "svc", "Arn": SD_SERVICE_ARN, "Id": "srv-fake"}]},
+        ),
+        mock.patch.object(
+            client.service_discovery,
+            "list_tags_for_resource",
+            return_value={"Tags": [{"Key": "dagster/agent_id", "Value": "agent-1"}]},
+        ) as list_tags,
+        mock.patch.object(client.ecs, "describe_services") as describe_services,
+    ):
+        assert service.tags == {"dagster/agent_id": "agent-1"}
+    list_tags.assert_called_once_with(ResourceARN=SD_SERVICE_ARN)
+    describe_services.assert_not_called()
+
+
+def test_cross_account_ecs_tags_count_only_for_services_in_the_agent_namespace(
+    cross_account_client,
+):
+    client = cross_account_client
+    ecs_tags = [{"key": "dagster/location_name", "value": "loc"}]
+
+    def _service(name):
+        return Service(
+            arn=f"arn:aws:ecs:us-east-1:123456789012:service/test/{name}",
+            client=client,
+            description={"serviceName": name, "serviceRegistries": [], "tags": ecs_tags},
+        )
+
+    with (
+        mock.patch.object(
+            client.service_discovery,
+            "list_services",
+            return_value={"Services": [{"Name": "ours", "Arn": SD_SERVICE_ARN, "Id": "srv-fake"}]},
+        ),
+        mock.patch.object(client.service_discovery, "list_tags_for_resource") as list_tags,
+    ):
+        assert _service("ours").tags == {"dagster/location_name": "loc"}
+        # Registered under another agent's namespace, so the sweep must not see it.
+        assert _service("theirs").tags == {}
+    list_tags.assert_not_called()
+
+
 def _instance_not_found(client):
     return client.service_discovery.exceptions.InstanceNotFound(
         {"Error": {"Code": "InstanceNotFound", "Message": "gone"}}, "DeregisterInstance"
