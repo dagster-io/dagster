@@ -42,7 +42,7 @@ def script_fn():
     # are set, we know we are in the new cluster case and load params via the env vars.
     def is_notebook():
         try:
-            from pyspark.dbutils import DBUtils  # ty: ignore[unresolved-import]
+            from pyspark.dbutils import DBUtils  # ty: ignore[import-not-found]
 
             dbutils = DBUtils(spark)  # ty: ignore[unresolved-reference] # noqa: F821
             dbutils.widgets.get(DAGSTER_PIPES_CONTEXT_ENV_VAR)

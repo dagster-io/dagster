@@ -678,7 +678,7 @@ class K8sUserCodeLauncher(DagsterCloudUserCodeLauncher[K8sHandle], ConfigurableC
     def _default_sentinel_dir(self) -> str:
         return "/tmp"
 
-    async def _wait_for_new_server_ready(  # ty: ignore[invalid-method-override], fix me!
+    async def _wait_for_new_server_ready(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         self,
         deployment_name: str,
         location_name: str,

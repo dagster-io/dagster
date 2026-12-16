@@ -334,7 +334,7 @@ def test_load_from_instance(
     res = materialize(all_assets)
 
     materializations = [
-        event.event_specific_data.materialization  # ty: ignore[unresolved-attribute]
+        event.event_specific_data.materialization  # ty: ignore[missing-attribute, missing-union-attribute]
         for event in res.events_for_node("airbyte_sync_87b7fe85_a22c_420e_8d74_b30e7ede77df")
         if event.event_type_value == "ASSET_MATERIALIZATION"
     ]

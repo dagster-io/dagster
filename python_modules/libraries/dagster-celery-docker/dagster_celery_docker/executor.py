@@ -240,7 +240,7 @@ def create_docker_task(celery_app, **task_kwargs):
         docker_image = (
             docker_config["image"]
             if docker_config.get("image")
-            else dagster_run.job_code_origin.repository_origin.container_image  # ty: ignore[unresolved-attribute]
+            else dagster_run.job_code_origin.repository_origin.container_image  # ty: ignore[missing-attribute, missing-union-attribute]
         )
 
         if not docker_image:

@@ -449,10 +449,10 @@ respect-ignore-files = true
 # can't see `message` or `path` as accepted kwargs. graphene doesn't ship
 # `@dataclass_transform`-decorated bases, so ty reports every such kwarg as
 # `unknown-argument` (and positional forms as `too-many-positional-arguments`).
-# Additionally, ty 0.0.35 doesn't narrow pydantic discriminated unions through
-# `match result.typename__: case 'X':`, causing unresolved-attribute,
-# invalid-argument-type, and not-subscriptable errors. Disable these rules for
-# both subtrees.
+# Additionally, ty doesn't narrow pydantic discriminated unions through
+# `match result.typename__: case 'X':`, causing missing-attribute,
+# missing-union-attribute, invalid-argument-type, and not-subscriptable errors.
+# Disable these rules for both subtrees.
 [[tool.ty.overrides]]
 include = [
   "python_modules/dagster-graphql/dagster_graphql/schema/**",
@@ -465,10 +465,11 @@ include = [
 # positional form.
 unknown-argument = "ignore"
 too-many-positional-arguments = "ignore"
-# All three below are caused by ty 0.0.35 not narrowing pydantic
+# All four below are caused by ty not narrowing pydantic
 # discriminated unions through `match result.typename__: case "X":`,
 # which is the dominant pattern in schema files. Revisit when ty
 # adds discriminated-union narrowing.
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 not-subscriptable = "ignore"

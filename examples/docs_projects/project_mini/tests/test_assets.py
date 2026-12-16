@@ -1,13 +1,13 @@
 from typing import Any
 
 import dagster as dg
-from project_mini.defs.dynamic_fanout.dynamic_fanout import (  # ty: ignore[unresolved-import]
+from project_mini.defs.dynamic_fanout.dynamic_fanout import (  # ty: ignore[import-not-found]
     aggregate_unit_results,
     extract_processing_units,
     final_report,
     process_single_unit,
 )
-from project_mini.defs.partitions_vs_config.with_config import CustomerConfig, customer_orders  # ty: ignore[unresolved-import]
+from project_mini.defs.partitions_vs_config.with_config import CustomerConfig, customer_orders  # ty: ignore[import-not-found]
 
 # --- dynamic_fanout helper functions ---
 

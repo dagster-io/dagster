@@ -56,13 +56,13 @@ class DgApiSensorApi:
                                 else None
                             ),
                         )
-                        for s in result.results  # ty: ignore[unresolved-attribute]
+                        for s in result.results  # ty: ignore[missing-attribute]
                     ]
                     return DgApiSensorList(items=items)
                 case "RepositoryNotFoundError":
-                    raise DagsterPlusClientError(f"Error listing sensors: {result.message}")  # ty: ignore[unresolved-attribute]
+                    raise DagsterPlusClientError(f"Error listing sensors: {result.message}")  # ty: ignore[missing-attribute]
                 case "PythonError":
-                    raise DagsterPlusServerError(f"Error listing sensors: {result.message}")  # ty: ignore[unresolved-attribute]
+                    raise DagsterPlusServerError(f"Error listing sensors: {result.message}")  # ty: ignore[missing-attribute]
                 case _ as unreachable:
                     assert_never(unreachable)
         else:
@@ -71,7 +71,7 @@ class DgApiSensorApi:
             match result.typename__:
                 case "RepositoryConnection":
                     items = []
-                    for repo in result.nodes:  # ty: ignore[unresolved-attribute]
+                    for repo in result.nodes:  # ty: ignore[missing-attribute]
                         for s in repo.sensors:
                             items.append(
                                 self._build_sensor(
@@ -84,9 +84,9 @@ class DgApiSensorApi:
                             )
                     return DgApiSensorList(items=items)
                 case "RepositoryNotFoundError":
-                    raise DagsterPlusClientError(f"Error listing sensors: {result.message}")  # ty: ignore[unresolved-attribute]
+                    raise DagsterPlusClientError(f"Error listing sensors: {result.message}")  # ty: ignore[missing-attribute]
                 case "PythonError":
-                    raise DagsterPlusServerError(f"Error listing sensors: {result.message}")  # ty: ignore[unresolved-attribute]
+                    raise DagsterPlusServerError(f"Error listing sensors: {result.message}")  # ty: ignore[missing-attribute]
                 case _ as unreachable:
                     assert_never(unreachable)
 
@@ -111,17 +111,17 @@ class DgApiSensorApi:
                     repo_location_name=repository_location_name,
                     repo_name=repository_name,
                     next_tick_timestamp=(
-                        result.sensor_state.next_tick.timestamp  # ty: ignore[unresolved-attribute]
-                        if result.sensor_state.next_tick  # ty: ignore[unresolved-attribute]
+                        result.sensor_state.next_tick.timestamp  # ty: ignore[missing-attribute]
+                        if result.sensor_state.next_tick  # ty: ignore[missing-attribute]
                         else None
                     ),
                 )
             case "SensorNotFoundError":
-                raise DagsterPlusClientError(f"Sensor not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Sensor not found: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error fetching sensor: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error fetching sensor: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching sensor: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching sensor: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -140,7 +140,7 @@ class DgApiSensorApi:
             case "RepositoryConnection":
                 origins = [
                     (repo.location.name, repo.name)
-                    for repo in result.nodes  # ty: ignore[unresolved-attribute]
+                    for repo in result.nodes  # ty: ignore[missing-attribute]
                     for s in repo.sensors
                     if s.name == sensor_name
                 ]
@@ -155,9 +155,9 @@ class DgApiSensorApi:
                     )
                 return origins[0]
             case "RepositoryNotFoundError":
-                raise DagsterPlusClientError(f"Error listing repositories: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error listing repositories: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error listing repositories: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error listing repositories: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -178,15 +178,15 @@ class DgApiSensorApi:
         match result.typename__:
             case "Sensor":
                 return DgApiSensorStateResult(
-                    name=result.name,  # ty: ignore[unresolved-attribute]
-                    status=result.sensor_state.status,  # ty: ignore[unresolved-attribute]
+                    name=result.name,  # ty: ignore[missing-attribute]
+                    status=result.sensor_state.status,  # ty: ignore[missing-attribute]
                 )
             case "SensorNotFoundError":
-                raise DagsterPlusClientError(f"Sensor not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Sensor not found: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error starting sensor: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error starting sensor: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error starting sensor: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error starting sensor: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -196,14 +196,14 @@ class DgApiSensorApi:
 
         match result.typename__:
             case "StopSensorMutationResult":
-                state = result.instigation_state  # ty: ignore[unresolved-attribute]
+                state = result.instigation_state  # ty: ignore[missing-attribute]
                 if state is None:
                     raise DagsterPlusServerError("Error stopping sensor: no sensor state returned")
                 return DgApiSensorStateResult(name=state.name, status=state.status)
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error stopping sensor: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error stopping sensor: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error stopping sensor: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error stopping sensor: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

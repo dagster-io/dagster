@@ -1,7 +1,7 @@
 import dagster as dg
 
 from project_multi_workspace_databricks.definitions import (
-    defs,  # ty: ignore[unresolved-import]
+    defs,  # ty: ignore[import-not-found]
 )
 
 

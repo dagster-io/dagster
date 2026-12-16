@@ -86,7 +86,7 @@ class PipesSubprocessClient(PipesClient, TreatAsResourceParam):
         return True
 
     @public
-    def run(  # ty: ignore[invalid-method-override]
+    def run(  # ty: ignore[incompatible-method-override]
         self,
         *,
         context: OpExecutionContext | AssetExecutionContext,

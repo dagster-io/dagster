@@ -1,11 +1,11 @@
 import dagster as dg
-from project_datastage.components.data_stage_job_component import (  # ty: ignore[unresolved-import]
+from project_datastage.components.data_stage_job_component import (  # ty: ignore[import-not-found]
     DataStageJobComponent,
     DataStageProject,
     DataStageTranslator,
     datastage_assets,
 )
-from project_datastage.components.scheduled_job_component import ScheduledJobComponent  # ty: ignore[unresolved-import]
+from project_datastage.components.scheduled_job_component import ScheduledJobComponent  # ty: ignore[import-not-found]
 
 
 def test_translator_asset_key():

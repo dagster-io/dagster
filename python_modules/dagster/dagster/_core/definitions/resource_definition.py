@@ -318,7 +318,7 @@ class _ResourceDecoratorCallable:
         missing_positional = validate_expected_params(params, any_name)
         if missing_positional:
             raise DagsterInvalidDefinitionError(
-                f"@resource decorated function '{resource_fn.__name__}' expects a single "  # ty: ignore[unresolved-attribute]
+                f"@resource decorated function '{resource_fn.__name__}' expects a single "  # ty: ignore[missing-attribute]
                 "positional argument."
             )
 
@@ -327,7 +327,7 @@ class _ResourceDecoratorCallable:
         required_extras = list(filter(is_required_param, extras))
         if required_extras:
             raise DagsterInvalidDefinitionError(
-                f"@resource decorated function '{resource_fn.__name__}' expects only a single"  # ty: ignore[unresolved-attribute]
+                f"@resource decorated function '{resource_fn.__name__}' expects only a single"  # ty: ignore[missing-attribute]
                 " positional required argument. Got required extra params"
                 f" {', '.join(positional_arg_name_list(required_extras))}"
             )

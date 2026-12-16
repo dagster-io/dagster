@@ -58,7 +58,7 @@ class PipesGlueClient(PipesClient, TreatAsResourceParam):
         return True
 
     @public
-    def run(  # ty: ignore[invalid-method-override]
+    def run(  # ty: ignore[incompatible-method-override]
         self,
         *,
         context: OpExecutionContext | AssetExecutionContext,
@@ -91,7 +91,7 @@ class PipesGlueClient(PipesClient, TreatAsResourceParam):
         ) as session:
             pipes_args = session.get_bootstrap_cli_arguments()
 
-            params["Arguments"].update(pipes_args)  # ty: ignore[unresolved-attribute]
+            params["Arguments"].update(pipes_args)  # ty: ignore[missing-attribute, missing-union-attribute]
 
             # Note: AWS Glue doesn't have a concept of Tags so we can't inject Dagster tags from session.default_remote_invocation_info
 
@@ -199,5 +199,5 @@ class PipesGlueClient(PipesClient, TreatAsResourceParam):
             context.log.warning(f"Successfully stopped Glue job run {run_id}.")
         else:
             context.log.warning(
-                f"Something went wrong during Glue job run termination: {response['errors']}"  # ty: ignore[invalid-key]
+                f"Something went wrong during Glue job run termination: {response['errors']}"  # ty: ignore[invalid-typed-dict-key]
             )

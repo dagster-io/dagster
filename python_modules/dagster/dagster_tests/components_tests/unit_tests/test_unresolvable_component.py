@@ -10,7 +10,7 @@ class UnresolvableComponent(dg.Component, dg.Model):
 
     some_field: str
 
-    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions: ...  # ty: ignore[empty-body]
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
 
 
 def test_unresolvable_component():

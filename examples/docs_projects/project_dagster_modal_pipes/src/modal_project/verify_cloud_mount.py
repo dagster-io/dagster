@@ -9,7 +9,7 @@ Example Usage
 import os
 import subprocess
 
-import modal  # ty: ignore[unresolved-import]
+import modal  # ty: ignore[import-not-found]
 
 app = modal.App(
     image=modal.Image.debian_slim(python_version="3.11").pip_install(

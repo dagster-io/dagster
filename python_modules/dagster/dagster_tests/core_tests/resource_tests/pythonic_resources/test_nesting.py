@@ -36,7 +36,7 @@ def test_nested_resources() -> None:
         base_writer: Writer
         indent: int
 
-        def output(self, obj: Any) -> None:  # ty: ignore[invalid-method-override]
+        def output(self, obj: Any) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             self.base_writer.output(json.dumps(obj, indent=self.indent))
 
     @dg.asset

@@ -51,9 +51,9 @@ class DgApiIssueApi:
             case "Issue":
                 return self._build_issue(result)  # ty: ignore[invalid-argument-type]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error fetching issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error fetching issue: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching issue: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -80,14 +80,14 @@ class DgApiIssueApi:
         match result.typename__:
             case "IssueConnection":
                 return DgApiIssueList(
-                    items=[self._build_issue(i) for i in result.issues],  # ty: ignore[unresolved-attribute]
-                    cursor=result.cursor,  # ty: ignore[unresolved-attribute]
-                    has_more=result.has_more,  # ty: ignore[unresolved-attribute]
+                    items=[self._build_issue(i) for i in result.issues],  # ty: ignore[missing-attribute]
+                    cursor=result.cursor,  # ty: ignore[missing-attribute]
+                    has_more=result.has_more,  # ty: ignore[missing-attribute]
                 )
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error listing issues: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error listing issues: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error listing issues: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error listing issues: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -111,11 +111,11 @@ class DgApiIssueApi:
 
         match result.typename__:
             case "CreateIssueSuccess":
-                return self._build_issue(result.issue)  # ty: ignore[unresolved-attribute]
+                return self._build_issue(result.issue)  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error creating issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error creating issue: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error creating issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error creating issue: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -137,11 +137,11 @@ class DgApiIssueApi:
 
         match result.typename__:
             case "UpdateIssueSuccess":
-                return self._build_issue(result.issue)  # ty: ignore[unresolved-attribute]
+                return self._build_issue(result.issue)  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error updating issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error updating issue: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error updating issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error updating issue: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -158,11 +158,11 @@ class DgApiIssueApi:
 
         match result.typename__:
             case "UpdateIssueSuccess":
-                return self._build_issue(result.issue)  # ty: ignore[unresolved-attribute]
+                return self._build_issue(result.issue)  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error adding link to issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error adding link to issue: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error adding link to issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error adding link to issue: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -179,13 +179,13 @@ class DgApiIssueApi:
 
         match result.typename__:
             case "UpdateIssueSuccess":
-                return self._build_issue(result.issue)  # ty: ignore[unresolved-attribute]
+                return self._build_issue(result.issue)  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(
-                    f"Error removing link from issue: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error removing link from issue: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "PythonError":
-                raise DagsterPlusServerError(f"Error removing link from issue: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error removing link from issue: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -194,7 +194,7 @@ class DgApiIssueApi:
         for lo in issue.linked_objects:
             match lo.typename__:
                 case "Asset":
-                    linked_objects.append(DgApiIssueLinkedAsset(asset_key="/".join(lo.key.path)))  # ty: ignore[unresolved-attribute]
+                    linked_objects.append(DgApiIssueLinkedAsset(asset_key="/".join(lo.key.path)))  # ty: ignore[missing-attribute]
                 case "Run":
                     linked_objects.append(
                         DgApiIssueLinkedRun(

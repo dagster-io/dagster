@@ -71,7 +71,7 @@ class TimeWindowPartitionsSubsetSerializer(NamedTupleSerializer):
     # TimeWindowPartitionsSubsets have custom logic to delay calculating num_partitions until it
     # is needed to improve performance. When serializing, we want to serialize the number of
     # partitions, so we force calculation.
-    def before_pack(self, value: "TimeWindowPartitionsSubset") -> "TimeWindowPartitionsSubset":  # ty: ignore[invalid-method-override]
+    def before_pack(self, value: "TimeWindowPartitionsSubset") -> "TimeWindowPartitionsSubset":  # ty: ignore[incompatible-method-override]
         # value.num_partitions will calculate the number of partitions if the field is None
         # We want to check if the field is None and replace the value with the calculated value
         # for serialization
@@ -85,7 +85,7 @@ class TimeWindowPartitionsSubsetSerializer(NamedTupleSerializer):
             )
         return value
 
-    def before_unpack(self, context, value: dict[str, Any]):  # ty: ignore[invalid-method-override]
+    def before_unpack(self, context, value: dict[str, Any]):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         num_partitions = value.get("num_partitions")
         # some objects were serialized with an invalid num_partitions, so fix that here
         if num_partitions is not None and num_partitions < 0:
@@ -603,7 +603,7 @@ class TimeWindowPartitionsSubset(
             included_time_windows=self._without_empty_windows(time_windows),
         )
 
-    def __contains__(self, partition_key: str | None) -> bool:  # ty: ignore[invalid-method-override]
+    def __contains__(self, partition_key: str | None) -> bool:  # ty: ignore[incompatible-method-override]
         if partition_key is None:
             return False
 
@@ -621,7 +621,7 @@ class TimeWindowPartitionsSubset(
             for included_time_window in self.included_time_windows
         )
 
-    def __len__(self) -> int:  # ty: ignore[invalid-method-override]
+    def __len__(self) -> int:  # ty: ignore[incompatible-method-override]
         return self.num_partitions
 
     def __eq__(self, other) -> bool:

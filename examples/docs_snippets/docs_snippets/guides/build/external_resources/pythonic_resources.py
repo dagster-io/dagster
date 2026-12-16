@@ -77,7 +77,7 @@ def new_resources_assets_defs() -> "dg.Definitions":
     )
 
 
-def new_resources_ops_defs() -> "dg.Definitions":  # ty: ignore[invalid-return-type]
+def new_resources_ops_defs() -> "dg.Definitions":  # ty: ignore[invalid-explicit-return]
     # start_new_resources_ops_defs
     import dagster as dg
     import requests
@@ -140,7 +140,7 @@ def new_resources_configurable_defs() -> "dg.Definitions":
     )
 
 
-def new_resources_configurable_defs_ops() -> "dg.Definitions":  # ty: ignore[invalid-return-type]
+def new_resources_configurable_defs_ops() -> "dg.Definitions":  # ty: ignore[invalid-explicit-return]
     # start_new_resources_configurable_defs_ops
     import dagster as dg
     import requests
@@ -340,7 +340,7 @@ def new_resources_env_vars() -> None:
                 password=dg.EnvVar("MY_PASSWORD"),
             )
         },
-    )  # ty: ignore[invalid-return-type]
+    )  # ty: ignore[invalid-explicit-return]
 
 
 class GitHubOrganization:
@@ -636,7 +636,7 @@ def new_resource_testing_with_context():
             assert (
                 MyContextResource(base_path=None)
                 .with_resource_context(context)
-                .effective_base_path()  # ty: ignore[unresolved-attribute]
+                .effective_base_path()  # ty: ignore[missing-attribute]
                 == instance.storage_directory()
             )
 
@@ -854,13 +854,13 @@ def new_resource_on_schedule() -> None:
 
     def test_process_data_schedule():
         context = dg.build_schedule_context(
-            scheduled_execution_time=datetime.datetime(2020, 1, 1)  # ty: ignore[unresolved-attribute]
+            scheduled_execution_time=datetime.datetime(2020, 1, 1)  # ty: ignore[missing-attribute]
         )
         run_request = process_data_schedule(
             context, date_formatter=DateFormatter(format="%Y-%m-%d")
         )
         assert (
-            run_request.run_config["ops"]["fetch_data"]["config"]["date"]  # ty: ignore[unresolved-attribute]
+            run_request.run_config["ops"]["fetch_data"]["config"]["date"]  # ty: ignore[missing-attribute]
             == "2020-01-01"
         )
 

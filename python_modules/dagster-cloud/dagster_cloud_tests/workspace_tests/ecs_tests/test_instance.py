@@ -759,4 +759,4 @@ def test_run_args_get_the_user_code_token(dagster_cloud_url):
 
         assert user_code_run_args.run_id == run_args.run_id
         user_code_ref = check.not_none(user_code_run_args.instance_ref)
-        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "prod-token"  # ty: ignore[unresolved-attribute]
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "prod-token"  # ty: ignore[missing-attribute]

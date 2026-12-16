@@ -410,7 +410,7 @@ def test_multipartitioned_job_schedule():
     def my_repo():
         return [my_asset, my_schedule, my_job]
 
-    run_requests = my_schedule.evaluate_tick(  # ty: ignore[unresolved-attribute]
+    run_requests = my_schedule.evaluate_tick(  # ty: ignore[missing-attribute, missing-union-attribute]
         dg.build_schedule_context(
             scheduled_execution_time=datetime.strptime("2020-01-02", DATE_FORMAT),
             repository_def=my_repo,
@@ -539,7 +539,7 @@ def test_dynamic_multipartitioned_job_schedule():
     with dg.instance_for_test() as instance:
         instance.add_dynamic_partitions(dynamic_partitions.name, ["a", "b", "c", "d"])  # ty: ignore[invalid-argument-type]
 
-        run_requests = my_schedule.evaluate_tick(  # ty: ignore[unresolved-attribute]
+        run_requests = my_schedule.evaluate_tick(  # ty: ignore[missing-attribute, missing-union-attribute]
             dg.build_schedule_context(
                 scheduled_execution_time=datetime.strptime("2020-01-02", DATE_FORMAT),
                 repository_def=my_repo,

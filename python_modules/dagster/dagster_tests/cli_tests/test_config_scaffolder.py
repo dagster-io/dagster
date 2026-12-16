@@ -29,15 +29,15 @@ def test_basic_ops_config(snapshot):
 
     env_config_type = job_def.run_config_schema.config_type
 
-    assert env_config_type.fields["ops"].is_required  # ty: ignore[unresolved-attribute]
-    ops_config_type = env_config_type.fields["ops"].config_type  # ty: ignore[unresolved-attribute]
+    assert env_config_type.fields["ops"].is_required  # ty: ignore[missing-attribute]
+    ops_config_type = env_config_type.fields["ops"].config_type  # ty: ignore[missing-attribute]
     assert ops_config_type.fields["required_field_op"].is_required
     required_op_config_type = ops_config_type.fields["required_field_op"].config_type
     assert required_op_config_type.fields["config"].is_required
 
-    assert set(env_config_type.fields["loggers"].config_type.fields.keys()) == set(["console"])  # ty: ignore[unresolved-attribute]
+    assert set(env_config_type.fields["loggers"].config_type.fields.keys()) == set(["console"])  # ty: ignore[missing-attribute]
 
-    console_logger_config_type = env_config_type.fields["loggers"].config_type.fields["console"]  # ty: ignore[unresolved-attribute]
+    console_logger_config_type = env_config_type.fields["loggers"].config_type.fields["console"]  # ty: ignore[missing-attribute]
 
     assert set(console_logger_config_type.config_type.fields.keys()) == set(["config"])
 

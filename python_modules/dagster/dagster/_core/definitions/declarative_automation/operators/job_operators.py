@@ -94,7 +94,7 @@ class AnyJobRootAssetsMatchCondition(JobRootAssetsAutomationCondition):
     def operator_type(self) -> OperatorType:
         return "or"
 
-    async def evaluate(  # ty: ignore[invalid-method-override]
+    async def evaluate(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[AssetJobKey]
     ) -> AutomationResult[AssetJobKey]:
         target_keys = sorted(self._get_root_asset_keys(context.key, context.asset_graph))
@@ -124,7 +124,7 @@ class AllJobRootAssetsMatchCondition(JobRootAssetsAutomationCondition):
     def operator_type(self) -> OperatorType:
         return "and"
 
-    async def evaluate(  # ty: ignore[invalid-method-override]
+    async def evaluate(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[AssetJobKey]
     ) -> AutomationResult[AssetJobKey]:
         target_keys = sorted(self._get_root_asset_keys(context.key, context.asset_graph))

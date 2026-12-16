@@ -27,12 +27,12 @@ def migrate_event_log_data(instance=None):
     """
     from dagster._core.storage.event_log.sql_event_log import SqlEventLogStorage
 
-    event_log_storage = instance._event_storage  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+    event_log_storage = instance._event_storage  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
 
     if not isinstance(event_log_storage, SqlEventLogStorage):
         return
 
-    for run in instance.get_runs():  # ty: ignore[unresolved-attribute]
+    for run in instance.get_runs():  # ty: ignore[missing-attribute, missing-union-attribute]
         for record in event_log_storage.get_records_for_run(run.run_id).records:
             event_log_storage.update_event_log_record(record.storage_id, record.event_log_entry)
 
@@ -66,7 +66,7 @@ def migrate_asset_key_data(event_log_storage, print_fn=None):
             try:
                 conn.execute(
                     AssetKeyTable.insert().values(
-                        asset_key=AssetKey.from_db_string(asset_key).to_string()  # ty: ignore[unresolved-attribute]
+                        asset_key=AssetKey.from_db_string(asset_key).to_string()  # ty: ignore[missing-attribute, missing-union-attribute]
                     )
                 )
             except db.exc.IntegrityError:
@@ -121,7 +121,7 @@ def migrate_asset_keys_index_columns(event_log_storage, print_fn=None):
                 materialization_query = (
                     db_select([SqlEventLogStorageTable.c.event])
                     .where(
-                        SqlEventLogStorageTable.c.asset_key == asset_key.to_string(),  # ty: ignore[unresolved-attribute]
+                        SqlEventLogStorageTable.c.asset_key == asset_key.to_string(),  # ty: ignore[missing-attribute, missing-union-attribute]
                     )
                     .order_by(SqlEventLogStorageTable.c.timestamp.desc())
                     .limit(1)
@@ -143,7 +143,7 @@ def migrate_asset_keys_index_columns(event_log_storage, print_fn=None):
                         ),
                     )
                     .where(
-                        AssetKeyTable.c.asset_key == asset_key.to_string(),  # ty: ignore[unresolved-attribute]
+                        AssetKeyTable.c.asset_key == asset_key.to_string(),  # ty: ignore[missing-attribute, missing-union-attribute]
                     )
                 )
             else:
@@ -157,7 +157,7 @@ def migrate_asset_keys_index_columns(event_log_storage, print_fn=None):
                         ),
                     )
                     .where(
-                        AssetKeyTable.c.asset_key == asset_key.to_string(),  # ty: ignore[unresolved-attribute]
+                        AssetKeyTable.c.asset_key == asset_key.to_string(),  # ty: ignore[missing-attribute, missing-union-attribute]
                     )
                 )
 

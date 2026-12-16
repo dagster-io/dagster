@@ -4,7 +4,7 @@ from dagster_dbt import DbtCliResource, dbt_assets
 
 import dagster as dg
 
-from .resources import dbt_project  # ty: ignore[unresolved-import]
+from .resources import dbt_project  # ty: ignore[import-not-found]
 
 
 @dbt_assets(manifest=dbt_project.manifest_path)

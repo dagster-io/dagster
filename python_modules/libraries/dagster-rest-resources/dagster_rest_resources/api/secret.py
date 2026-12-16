@@ -50,15 +50,15 @@ class DgApiSecretApi:
 
         match result.typename__:
             case "Secrets":
-                items = [self._build_secret(s) for s in result.secrets]  # ty: ignore[unresolved-attribute]
+                items = [self._build_secret(s) for s in result.secrets]  # ty: ignore[missing-attribute]
                 return DgApiSecretList(
                     items=items[:limit] if limit is not None else items,
                     total=len(items),
                 )
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error listing secrets: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error listing secrets: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error listing secrets: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error listing secrets: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -88,9 +88,9 @@ class DgApiSecretApi:
 
         match result.typename__:
             case "Secrets":
-                if not result.secrets:  # ty: ignore[unresolved-attribute]
+                if not result.secrets:  # ty: ignore[missing-attribute]
                     raise DagsterPlusClientError(f"Secret '{secret_name}' not found")
-                secret = result.secrets[0]  # ty: ignore[unresolved-attribute]
+                secret = result.secrets[0]  # ty: ignore[missing-attribute]
                 return self._build_secret(
                     secret,
                     value=secret.secret_value
@@ -98,9 +98,9 @@ class DgApiSecretApi:
                     else None,
                 )
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error fetching secret: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error fetching secret: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching secret: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching secret: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

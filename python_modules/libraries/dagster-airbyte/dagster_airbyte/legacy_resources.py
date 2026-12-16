@@ -373,7 +373,7 @@ class AirbyteResource(BaseAirbyteResource):
         )
         return {**auth_param, **self.request_additional_params}
 
-    def make_request(  # ty: ignore[invalid-method-override]
+    def make_request(  # ty: ignore[incompatible-method-override]
         self, endpoint: str, data: Mapping[str, object] | None
     ) -> Mapping[str, object] | None:
         """Creates and sends a request to the desired Airbyte REST API endpoint.

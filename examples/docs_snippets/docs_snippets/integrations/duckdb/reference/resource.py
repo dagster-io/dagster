@@ -1,4 +1,4 @@
-from ..tutorial.resource.create_table import iris_dataset  # noqa: I001  # ty: ignore[unresolved-import]
+from ..tutorial.resource.create_table import iris_dataset  # noqa: I001  # ty: ignore[import-not-found]
 
 
 # start

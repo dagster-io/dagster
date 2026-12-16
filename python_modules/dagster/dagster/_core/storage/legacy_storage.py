@@ -217,7 +217,7 @@ class LegacyRunStorage(RunStorage, ConfigurableClass):
     ) -> None:
         return self._storage.run_storage.handle_run_event(run_id, event, update_timestamp)
 
-    def get_runs(  # ty: ignore[invalid-method-override]
+    def get_runs(  # ty: ignore[incompatible-method-override]
         self,
         filters: Optional["RunsFilter"] = None,
         cursor: str | None = None,
@@ -227,7 +227,7 @@ class LegacyRunStorage(RunStorage, ConfigurableClass):
     ) -> Iterable["DagsterRun"]:
         return self._storage.run_storage.get_runs(filters, cursor, limit, bucket_by, ascending)
 
-    def get_run_ids(  # ty: ignore[invalid-method-override]
+    def get_run_ids(  # ty: ignore[incompatible-method-override]
         self,
         filters: Optional["RunsFilter"] = None,
         cursor: str | None = None,
@@ -238,7 +238,7 @@ class LegacyRunStorage(RunStorage, ConfigurableClass):
     def get_runs_count(self, filters: Optional["RunsFilter"] = None) -> int:
         return self._storage.run_storage.get_runs_count(filters)
 
-    def get_run_group(self, run_id: str) -> tuple[str, Iterable["DagsterRun"]] | None:  # ty: ignore[invalid-method-override]
+    def get_run_group(self, run_id: str) -> tuple[str, Iterable["DagsterRun"]] | None:  # ty: ignore[incompatible-method-override]
         return self._storage.run_storage.get_run_group(run_id)
 
     def get_run_records(
@@ -409,13 +409,13 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
         return self._storage._instance  # noqa: SLF001
 
     def index_connection(self):
-        return self._storage.event_log_storage.index_connection()  # ty: ignore[unresolved-attribute]
+        return self._storage.event_log_storage.index_connection()  # ty: ignore[missing-attribute]
 
     def register_instance(self, instance: "DagsterInstance") -> None:
         if not self._storage.has_instance:
             self._storage.register_instance(instance)
 
-    def get_logs_for_run(  # ty: ignore[invalid-method-override]
+    def get_logs_for_run(  # ty: ignore[incompatible-method-override]
         self,
         run_id: str,
         cursor: str | int | None = None,
@@ -466,7 +466,7 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
     def wipe(self) -> None:
         return self._storage.event_log_storage.wipe()
 
-    def watch(self, run_id: str, cursor: str, callback: EventHandlerFn) -> None:  # ty: ignore[invalid-method-override]
+    def watch(self, run_id: str, cursor: str, callback: EventHandlerFn) -> None:  # ty: ignore[incompatible-method-override]
         return self._storage.event_log_storage.watch(run_id, cursor, callback)
 
     def end_watch(self, run_id: str, handler: EventHandlerFn) -> None:
@@ -488,7 +488,7 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
             max_overflow,
         )
 
-    def get_event_records(  # ty: ignore[invalid-method-override]
+    def get_event_records(  # ty: ignore[incompatible-method-override]
         self,
         event_records_filter: EventRecordsFilter | None = None,
         limit: int | None = None,
@@ -502,7 +502,7 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
             ascending,
         )
 
-    def fetch_materializations(  # ty: ignore[invalid-method-override]
+    def fetch_materializations(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         self,
         filters: Union[AssetKey, "AssetRecordsFilter"],
         limit: int,
@@ -524,7 +524,7 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
             records_filter, limit, cursor, ascending
         )
 
-    def fetch_observations(  # ty: ignore[invalid-method-override]
+    def fetch_observations(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         self,
         filters: Union[AssetKey, "AssetRecordsFilter"],
         limit: int,
@@ -533,7 +533,7 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
     ) -> EventRecordsResult:
         return self._storage.event_log_storage.fetch_observations(filters, limit, cursor, ascending)
 
-    def fetch_run_status_changes(  # ty: ignore[invalid-method-override]
+    def fetch_run_status_changes(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         self,
         filters: Union["DagsterEventType", "RunStatusChangeRecordsFilter"],
         limit: int,
@@ -560,7 +560,7 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
             asset_key, partitions, since_storage_id
         )
 
-    def get_asset_records(  # ty: ignore[invalid-method-override]
+    def get_asset_records(  # ty: ignore[incompatible-method-override]
         self, asset_keys: Sequence["AssetKey"] | None = None
     ) -> Iterable[AssetRecord]:
         return self._storage.event_log_storage.get_asset_records(asset_keys)
@@ -578,10 +578,10 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
     def has_asset_key(self, asset_key: "AssetKey") -> bool:
         return self._storage.event_log_storage.has_asset_key(asset_key)
 
-    def all_asset_keys(self) -> Iterable["AssetKey"]:  # ty: ignore[invalid-method-override]
+    def all_asset_keys(self) -> Iterable["AssetKey"]:  # ty: ignore[incompatible-method-override]
         return self._storage.event_log_storage.all_asset_keys()
 
-    def get_asset_keys(  # ty: ignore[invalid-method-override]
+    def get_asset_keys(  # ty: ignore[incompatible-method-override]
         self,
         prefix: Sequence[str] | None = None,
         limit: int | None = None,
@@ -880,7 +880,7 @@ class LegacyScheduleStorage(ScheduleStorage, ConfigurableClass):
     def wipe(self) -> None:
         return self._storage.schedule_storage.wipe()
 
-    def all_instigator_state(  # ty: ignore[invalid-method-override]
+    def all_instigator_state(  # ty: ignore[incompatible-method-override]
         self,
         repository_origin_id: str | None = None,
         repository_selector_id: str | None = None,
@@ -907,7 +907,7 @@ class LegacyScheduleStorage(ScheduleStorage, ConfigurableClass):
     def supports_batch_queries(self) -> bool:
         return self._storage.schedule_storage.supports_batch_queries
 
-    def get_batch_ticks(  # ty: ignore[invalid-method-override]
+    def get_batch_ticks(  # ty: ignore[incompatible-method-override]
         self,
         selector_ids: Sequence[str],
         limit: int | None = None,
@@ -921,7 +921,7 @@ class LegacyScheduleStorage(ScheduleStorage, ConfigurableClass):
     def get_ticks_by_ids(self, tick_ids: Sequence[int]) -> Sequence["InstigatorTick"]:
         return self._storage.schedule_storage.get_ticks_by_ids(tick_ids)
 
-    def get_tick_summaries(  # ty: ignore[invalid-method-override]
+    def get_tick_summaries(  # ty: ignore[incompatible-method-override]
         self,
         origin_id: str,
         selector_id: str,
@@ -934,7 +934,7 @@ class LegacyScheduleStorage(ScheduleStorage, ConfigurableClass):
             origin_id, selector_id, before=before, after=after, limit=limit, statuses=statuses
         )
 
-    def get_ticks(  # ty: ignore[invalid-method-override]
+    def get_ticks(  # ty: ignore[incompatible-method-override]
         self,
         origin_id: str,
         selector_id: str,

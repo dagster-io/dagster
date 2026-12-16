@@ -1,5 +1,5 @@
 import torch
-from project_ml.defs.assets.data_assets import raw_mnist_data  # ty: ignore[unresolved-import]
+from project_ml.defs.assets.data_assets import raw_mnist_data  # ty: ignore[import-not-found]
 
 
 def test_raw_mnist_data_basic(mock_context):

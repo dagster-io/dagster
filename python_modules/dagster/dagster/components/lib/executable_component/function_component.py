@@ -134,7 +134,7 @@ class FunctionComponent(ExecutableComponent):
         return (
             self.execution
             if isinstance(self.execution, FunctionSpec)
-            else FunctionSpec(name=self.execution.__name__, fn=self.execution)  # ty: ignore[unresolved-attribute]
+            else FunctionSpec(name=self.execution.__name__, fn=self.execution)  # ty: ignore[missing-attribute]
         )
 
     @property

@@ -87,7 +87,7 @@ class StepOutputVersionSerializer(FieldSerializer):
             for k, v in value.items()
         ]
 
-    def unpack(  # ty: ignore[invalid-method-override]
+    def unpack(  # ty: ignore[incompatible-method-override]
         self,
         value: Sequence[UnknownSerdesValue],
         whitelist_map: WhitelistMap,

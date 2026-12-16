@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
-import modal  # ty: ignore[unresolved-import]
+import modal  # ty: ignore[import-not-found]
 
 from . import config
 
@@ -106,7 +106,7 @@ def split_silences(
     """
     import re
 
-    import ffmpeg  # ty: ignore[unresolved-import]
+    import ffmpeg  # ty: ignore[import-not-found]
 
     silence_end_re = re.compile(
         r" silence_end: (?P<end>[0-9]+(\.?[0-9]*)) \| silence_duration: (?P<dur>[0-9]+(\.?[0-9]*))"
@@ -167,7 +167,7 @@ def transcribe_segment(
     import tempfile
     import time
 
-    import ffmpeg  # ty: ignore[unresolved-import]
+    import ffmpeg  # ty: ignore[import-not-found]
     import torch
     import whisper  # type: ignore
 

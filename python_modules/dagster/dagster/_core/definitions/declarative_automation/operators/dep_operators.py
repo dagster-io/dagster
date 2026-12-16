@@ -43,7 +43,7 @@ class EntityMatchesCondition(
     def children(self) -> Sequence[AutomationCondition]:
         return [self.operand]
 
-    async def evaluate(  # ty: ignore[invalid-method-override]
+    async def evaluate(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[T_EntityKey]
     ) -> AutomationResult[T_EntityKey]:
         # if the key we're mapping to is a child of the key we're mapping from and is not
@@ -243,7 +243,7 @@ class AnyDepsCondition(DepsAutomationCondition[T_EntityKey]):
     def operator_type(self) -> OperatorType:
         return "or"
 
-    async def evaluate(  # ty: ignore[invalid-method-override]
+    async def evaluate(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[T_EntityKey]
     ) -> AutomationResult[T_EntityKey]:
         dep_results = []
@@ -281,7 +281,7 @@ class AllDepsCondition(DepsAutomationCondition[T_EntityKey]):
     def operator_type(self) -> OperatorType:
         return "and"
 
-    async def evaluate(  # ty: ignore[invalid-method-override]
+    async def evaluate(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[T_EntityKey]
     ) -> AutomationResult[T_EntityKey]:
         dep_results = []

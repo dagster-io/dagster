@@ -1,6 +1,6 @@
 """Utilities for the transcript analyzer project."""
 
-from .vector_store import (  # ty: ignore[unresolved-import]
+from .vector_store import (  # ty: ignore[import-not-found]
     ChromaVectorStore,
     Document,
     create_vector_store,

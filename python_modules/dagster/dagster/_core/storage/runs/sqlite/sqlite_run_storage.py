@@ -81,7 +81,7 @@ class SqliteRunStorage(SqlRunStorage, ConfigurableClass):
         return {"base_dir": StringSource}
 
     @classmethod
-    def from_config_value(  # ty: ignore[invalid-method-override]
+    def from_config_value(  # ty: ignore[incompatible-method-override]
         cls, inst_data: ConfigurableClassData | None, config_value: "SqliteStorageConfig"
     ) -> "SqliteRunStorage":
         return SqliteRunStorage.from_local(inst_data=inst_data, **config_value)

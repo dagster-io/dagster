@@ -169,8 +169,8 @@ def _materialize_asset(env, return_dict, task_started_event, materialization_don
                 resources={"pipes_ecs_client": pipes},
             )
     finally:
-        assert len(pipes._client._task_runs) > 0  # noqa  # ty: ignore[unresolved-attribute]
-        task_arn = next(iter(pipes._client._task_runs.keys()))  # noqa  # ty: ignore[unresolved-attribute]
+        assert len(pipes._client._task_runs) > 0  # noqa  # ty: ignore[missing-attribute]
+        task_arn = next(iter(pipes._client._task_runs.keys()))  # noqa  # ty: ignore[missing-attribute]
         return_dict[0] = pipes._client.describe_tasks(  # noqa
             cluster="test-cluster", tasks=[task_arn]
         )

@@ -20,7 +20,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 try:
-    import tomllib  # ty: ignore[unresolved-import]
+    import tomllib  # ty: ignore[import-not-found]
 except ImportError:
     # Python < 3.11 fallback
     import tomli as tomllib

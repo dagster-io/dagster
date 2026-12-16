@@ -1,5 +1,5 @@
-from dagster_omni.component import OmniComponent  # ty: ignore[unresolved-import]
-from dagster_omni.objects import (  # ty: ignore[unresolved-import]
+from dagster_omni.component import OmniComponent  # ty: ignore[import-not-found]
+from dagster_omni.objects import (  # ty: ignore[import-not-found]
     OmniDocument,
     OmniFolder,
     OmniOwner,
@@ -8,7 +8,7 @@ from dagster_omni.objects import (  # ty: ignore[unresolved-import]
     OmniUser,
     OmniWorkspaceData,
 )
-from dagster_omni.workspace import OmniWorkspace  # ty: ignore[unresolved-import]
+from dagster_omni.workspace import OmniWorkspace  # ty: ignore[import-not-found]
 
 
 class MockOmniWorkspace(OmniWorkspace):

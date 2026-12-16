@@ -289,8 +289,8 @@ def _get_partition_stats(dt: DeltaTable, table_slice: TableSlice | None = None):
     table = files_table.join(actions_table, keys="path")
 
     stats = {
-        "size_bytes": MetadataValue.int(pc.sum(table.column("size_bytes")).as_py()),  # ty: ignore[unresolved-attribute]
-        "num_rows": MetadataValue.int(pc.sum(table.column("num_records")).as_py()),  # ty: ignore[unresolved-attribute]
+        "size_bytes": MetadataValue.int(pc.sum(table.column("size_bytes")).as_py()),  # ty: ignore[missing-attribute]
+        "num_rows": MetadataValue.int(pc.sum(table.column("num_records")).as_py()),  # ty: ignore[missing-attribute]
     }
 
     return table, stats

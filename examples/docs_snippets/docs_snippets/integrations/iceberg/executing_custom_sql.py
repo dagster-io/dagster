@@ -1,6 +1,6 @@
 import pandas as pd
-from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[unresolved-import]
-from dagster_iceberg.resource import IcebergTableResource  # ty: ignore[unresolved-import]
+from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[import-not-found]
+from dagster_iceberg.resource import IcebergTableResource  # ty: ignore[import-not-found]
 
 from dagster import Definitions, asset
 

@@ -95,7 +95,7 @@ class MissingAutomationCondition(SubsetAutomationCondition[AssetOrCheckKey]):
     def name(self) -> str:
         return "missing"
 
-    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[incompatible-method-override]
         return await context.asset_graph_view.compute_missing_subset(
             key=context.key, from_subset=context.candidate_subset
         )
@@ -108,7 +108,7 @@ class RunInProgressAutomationCondition(SubsetAutomationCondition[AssetOrCheckKey
     def name(self) -> str:
         return "run_in_progress"
 
-    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[incompatible-method-override]
         return await context.asset_graph_view.compute_run_in_progress_subset(
             key=context.key, from_subset=context.candidate_subset
         )
@@ -121,7 +121,7 @@ class BackfillInProgressAutomationCondition(SubsetAutomationCondition[AssetOrChe
     def name(self) -> str:
         return "backfill_in_progress"
 
-    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[incompatible-method-override]
         return await context.asset_graph_view.compute_backfill_in_progress_subset(
             key=context.key, from_subset=context.candidate_subset
         )
@@ -134,7 +134,7 @@ class ExecutionFailedAutomationCondition(SubsetAutomationCondition[AssetOrCheckK
     def name(self) -> str:
         return "execution_failed"
 
-    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[incompatible-method-override]
         return await context.asset_graph_view.compute_execution_failed_subset(
             key=context.key, from_subset=context.candidate_subset
         )
@@ -205,7 +205,7 @@ class NewlyUpdatedCondition(TimedSubsetAutomationCondition[AssetOrCheckKey]):
     def name(self) -> str:
         return "newly_updated"
 
-    async def compute_subset_with_timing_metadata(  # ty: ignore[invalid-method-override]
+    async def compute_subset_with_timing_metadata(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext
     ) -> tuple[EntitySubset, TimingMetadata | None]:
         # if it's the first time evaluating, just return the empty subset
@@ -258,7 +258,7 @@ class FreshnessResultCondition(SubsetAutomationCondition[AssetKey]):
     def name(self) -> str:
         return f"freshness_result(state={self.state})"
 
-    async def compute_subset(self, context: AutomationContext[AssetKey]) -> EntitySubset[AssetKey]:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext[AssetKey]) -> EntitySubset[AssetKey]:  # ty: ignore[incompatible-method-override]
         return await context.asset_graph_view.compute_subset_with_freshness_state(
             key=context.key, state=self.state
         )
@@ -271,7 +271,7 @@ class DataVersionChangedCondition(SubsetAutomationCondition):
     def name(self) -> str:
         return "data_version_changed"
 
-    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[incompatible-method-override]
         # if it's the first time evaluating, just return the empty subset
         if context.previous_temporal_context is None:
             return context.get_empty_subset()
@@ -362,7 +362,7 @@ class CheckResultCondition(SubsetAutomationCondition[AssetCheckKey]):
     def name(self) -> str:
         return "check_passed" if self.passed else "check_failed"
 
-    async def compute_subset(  # ty: ignore[invalid-method-override]
+    async def compute_subset(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[AssetCheckKey]
     ) -> EntitySubset[AssetCheckKey]:
         from dagster._core.storage.asset_check_execution_record import (

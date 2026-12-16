@@ -911,7 +911,7 @@ def test_repository_batching(graphql_context):
     assert "repositoryOrError" in result.data
     assert "schedules" in result.data["repositoryOrError"]
     counter = traced_counter.get()
-    counts = counter.counts()  # ty: ignore[unresolved-attribute]
+    counts = counter.counts()  # ty: ignore[missing-attribute, missing-union-attribute]
     assert counts
     assert len(counts) == 3
 

@@ -55,7 +55,7 @@ def iris_setosa(snowflake: SnowflakeResource) -> None:
     """
 
     with snowflake.get_connection() as conn:
-        conn.cursor.execute(query)  # ty: ignore[unresolved-attribute]
+        conn.cursor.execute(query)  # ty: ignore[missing-attribute]
 
 
 defs = Definitions(

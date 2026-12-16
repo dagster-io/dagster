@@ -33,11 +33,11 @@ def make_option_group(
                 if not hasattr(fn, "__click_params__"):
                     fn.__click_params__ = []  # ty: ignore[invalid-assignment]
                 for option in options:
-                    fn.__click_params__.append(option)  # ty: ignore[unresolved-attribute]
+                    fn.__click_params__.append(option)  # ty: ignore[missing-attribute]
 
             return fn
         else:
-            return lambda fn: option_group(fn, names=names)  # ty: ignore[invalid-return-type]
+            return lambda fn: option_group(fn, names=names)  # ty: ignore[invalid-explicit-return]
 
     return option_group
 
@@ -60,7 +60,7 @@ GLOBAL_OPTIONS = {
             ["--use-component-module", "use_component_modules"],
             type=str,
             multiple=True,
-            default=DgCliConfig.__dataclass_fields__["use_component_modules"].default_factory(),  # ty: ignore[call-non-callable]
+            default=DgCliConfig.__dataclass_fields__["use_component_modules"].default_factory(),  # ty: ignore[not-callable]
             hidden=True,
             help=textwrap.dedent("""
                 Specify a list of remote environment modules expected to contain components.

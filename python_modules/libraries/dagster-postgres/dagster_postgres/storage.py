@@ -69,7 +69,7 @@ class DagsterPostgresStorage(DagsterStorage, ConfigurableClass):
         return pg_config()
 
     @classmethod
-    def from_config_value(  # ty: ignore[invalid-method-override]
+    def from_config_value(  # ty: ignore[incompatible-method-override]
         cls, inst_data: ConfigurableClassData | None, config_value: PostgresStorageConfig
     ) -> "DagsterPostgresStorage":
         return DagsterPostgresStorage(

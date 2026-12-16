@@ -114,7 +114,7 @@ def dagster_type_loader(
         missing_positional = validate_expected_params(params, EXPECTED_POSITIONALS)
         if missing_positional:
             raise DagsterInvalidDefinitionError(
-                f"@dagster_type_loader '{func.__name__}' decorated function does not have required"  # ty: ignore[unresolved-attribute]
+                f"@dagster_type_loader '{func.__name__}' decorated function does not have required"  # ty: ignore[missing-attribute]
                 f" positional parameter '{missing_positional}'. @dagster_type_loader decorated"
                 " functions should only have keyword arguments that match input names and a first"
                 " positional parameter named 'context'."

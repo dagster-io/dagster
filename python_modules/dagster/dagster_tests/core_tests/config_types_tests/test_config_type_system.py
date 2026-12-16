@@ -650,8 +650,8 @@ def test_build_optionality():
         }
     ).config_type
 
-    assert optional_test_type.fields["required"].is_required  # ty: ignore[unresolved-attribute]
-    assert optional_test_type.fields["optional"].is_required is False  # ty: ignore[unresolved-attribute]
+    assert optional_test_type.fields["required"].is_required  # ty: ignore[missing-attribute]
+    assert optional_test_type.fields["optional"].is_required is False  # ty: ignore[missing-attribute]
 
 
 def test_wrong_op_name():

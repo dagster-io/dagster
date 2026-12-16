@@ -9,15 +9,15 @@ class CliEventType(Enum):
 
 
 AgentStrategyTags = Enum(
-    "agent-strategy",  # ty: ignore[mismatched-type-name]
+    "agent-strategy",
     {"hybrid": "agent-strategy:hybrid", "serverless": "agent-strategy:serverless"},
 )
 ServerStrategyTags = Enum(
-    "server-strategy",  # ty: ignore[mismatched-type-name]
+    "server-strategy",
     {"docker": "server-strategy:docker", "pex": "server-strategy:pex"},
 )
 SourceTags = Enum(
-    "source",  # ty: ignore[mismatched-type-name]
+    "source",
     {
         "bitbucket": "source:bitbucket",
         "buildkite": "source:buildkite",
@@ -32,7 +32,7 @@ SourceTags = Enum(
     },
 )
 SubcommandTags = Enum(
-    "subcommand",  # ty: ignore[mismatched-type-name]
+    "subcommand",
     {
         "dagster_cloud_ci": "subcommand:dagster-cloud-ci",
         "dagster_cloud_serverless": "subcommand:dagster-cloud-serverless",

@@ -509,7 +509,7 @@ def test_telemetry_custom_io_manager_factory():
             return 1
 
     class AnIOManagerFactory(dg.ConfigurableIOManagerFactory):
-        def create_io_manager(self, _) -> dg.IOManager:  # ty: ignore[invalid-method-override]
+        def create_io_manager(self, _) -> dg.IOManager:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return MyIOManager()
 
     assert not AnIOManagerFactory()._is_dagster_maintained()  # noqa: SLF001
@@ -528,7 +528,7 @@ def test_telemetry_dagster_io_manager_factory():
         def _is_dagster_maintained(cls) -> bool:
             return True
 
-        def create_io_manager(self, _) -> dg.IOManager:  # ty: ignore[invalid-method-override]
+        def create_io_manager(self, _) -> dg.IOManager:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return MyIOManager()
 
     assert AnIOManagerFactory()._is_dagster_maintained()  # noqa: SLF001
@@ -560,7 +560,7 @@ def test_inherited_io_config_schemas() -> None:
             return MyIOManager(self.base_path)
 
         @classmethod
-        def output_config_schema(cls) -> MyIOManagerOutputConfigSchema:  # ty: ignore[invalid-method-override]
+        def output_config_schema(cls) -> MyIOManagerOutputConfigSchema:  # ty: ignore[incompatible-method-override]
             return MyIOManagerOutputConfigSchema
 
     @dg.op

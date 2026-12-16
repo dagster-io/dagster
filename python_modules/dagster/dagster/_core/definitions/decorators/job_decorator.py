@@ -64,7 +64,7 @@ class _Job:
         check.callable_param(fn, "fn")
 
         if not self.name:
-            self.name = fn.__name__  # ty: ignore[unresolved-attribute]
+            self.name = fn.__name__  # ty: ignore[missing-attribute]
 
         from dagster._core.definitions.composition import do_composition
 

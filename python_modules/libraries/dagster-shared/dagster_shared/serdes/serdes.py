@@ -398,7 +398,7 @@ def _whitelist_for_serdes(
                 field_serializers=field_serializers,
                 kwargs_fields=kwargs_fields,
             )
-            return klass  # ty: ignore[invalid-return-type]  # (NamedTuple quirk)
+            return klass  # ty: ignore[invalid-explicit-return]  # (NamedTuple quirk)
 
         elif is_dataclass(klass) and (
             serializer is None or issubclass(serializer, DataclassSerializer)
@@ -801,7 +801,7 @@ class FieldSerializer(Serializer):
 
 
 class SetToSequenceFieldSerializer(FieldSerializer):
-    def unpack(  # ty: ignore[invalid-method-override]
+    def unpack(  # ty: ignore[incompatible-method-override]
         self, sequence_value: Sequence[Any] | None, **_kwargs
     ) -> AbstractSet[Any] | None:
         return set(sequence_value) if sequence_value is not None else None
@@ -1031,7 +1031,7 @@ def _transform_for_serialization(
 
     # handle more expensive and uncommon abc instance checks last
     if isinstance(val, collections.abc.Mapping):
-        return {  # ty: ignore[invalid-return-type]
+        return {  # ty: ignore[invalid-explicit-return]
             key: _transform_for_serialization(
                 value,  # ty: ignore[invalid-argument-type]
                 whitelist_map,
@@ -1090,7 +1090,7 @@ class _LazySerializationWrapper(dict):
         # https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Modules/_json.c#L1542
         super().__init__({"__serdes": "wrapper"})
 
-    def items(self) -> Iterator[tuple[str, JsonSerializableValue]]:  # ty: ignore[invalid-method-override]
+    def items(self) -> Iterator[tuple[str, JsonSerializableValue]]:  # ty: ignore[incompatible-method-override]
         klass_name = self._obj.__class__.__name__
         serializer = self._whitelist_map.object_serializers[klass_name]
         yield from serializer.pack_items(

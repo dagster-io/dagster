@@ -92,7 +92,7 @@ def test_no_memory_leaks():
                 growth = objgraph.growth(
                     limit=10,
                     filter=lambda obj: bool(
-                        inspect.getmodule(obj) and "dagster" in inspect.getmodule(obj).__name__  # ty: ignore[unresolved-attribute]
+                        inspect.getmodule(obj) and "dagster" in inspect.getmodule(obj).__name__  # ty: ignore[missing-attribute, missing-union-attribute]
                     ),
                 )
                 while True:
@@ -104,7 +104,7 @@ def test_no_memory_leaks():
                     growth = objgraph.growth(
                         limit=10,
                         filter=lambda obj: bool(
-                            inspect.getmodule(obj) and "dagster" in inspect.getmodule(obj).__name__  # ty: ignore[unresolved-attribute]
+                            inspect.getmodule(obj) and "dagster" in inspect.getmodule(obj).__name__  # ty: ignore[missing-attribute, missing-union-attribute]
                         ),
                     )
                     if not growth:

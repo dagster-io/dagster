@@ -27,7 +27,7 @@ from dagster._utils.cached_method import cached_method
 TIOManagerValue = TypeVar("TIOManagerValue", bound=IOManager)
 
 
-class ConfigurableIOManagerFactoryResourceDefinition(  # ty: ignore[invalid-method-override]
+class ConfigurableIOManagerFactoryResourceDefinition(  # ty: ignore[incompatible-method-override]
     NestedResourcesResourceDefinition,
     IOManagerDefinition,
 ):

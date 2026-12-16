@@ -523,7 +523,7 @@ def run_failure_sensor(
     ) -> SensorDefinition:
         check.callable_param(fn, "fn")
         if name is None or callable(name):
-            sensor_name = fn.__name__  # ty: ignore[unresolved-attribute]
+            sensor_name = fn.__name__  # ty: ignore[missing-attribute]
         else:
             sensor_name = name
 
@@ -1177,7 +1177,7 @@ def run_status_sensor(
         fn: RunStatusSensorEvaluationFunction,
     ) -> RunStatusSensorDefinition:
         check.callable_param(fn, "fn")
-        sensor_name = name or fn.__name__  # ty: ignore[unresolved-attribute]
+        sensor_name = name or fn.__name__  # ty: ignore[missing-attribute]
 
         jobs = monitored_jobs if monitored_jobs else job_selection
         monitor_all = normalize_renamed_param(

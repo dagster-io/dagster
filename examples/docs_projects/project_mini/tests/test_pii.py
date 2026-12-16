@@ -1,4 +1,4 @@
-from project_mini.defs.pii_compute_logs.pii_redactor import redact_pii  # ty: ignore[unresolved-import]
+from project_mini.defs.pii_compute_logs.pii_redactor import redact_pii  # ty: ignore[import-not-found]
 
 
 def test_redacts_email():

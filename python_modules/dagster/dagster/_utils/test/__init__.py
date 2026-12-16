@@ -279,7 +279,7 @@ class FilesystemTestScheduler(Scheduler, ConfigurableClass):
     def debug_info(self) -> str:
         return ""
 
-    def get_logs_path(self, _instance: DagsterInstance, schedule_origin_id: str) -> str:  # ty: ignore[invalid-method-override]
+    def get_logs_path(self, _instance: DagsterInstance, schedule_origin_id: str) -> str:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         check.str_param(schedule_origin_id, "schedule_origin_id")
         return os.path.join(self._artifacts_dir, "logs", schedule_origin_id, "scheduler.log")
 
@@ -316,7 +316,7 @@ class ConcurrencyEnabledSqliteTestEventLogStorage(SqliteEventLogStorage, Configu
         return {"base_dir": StringSource, "sleep_interval": Field(float, is_required=False)}
 
     @classmethod
-    def from_config_value(  # ty: ignore[invalid-method-override]
+    def from_config_value(  # ty: ignore[incompatible-method-override]
         cls, inst_data: ConfigurableClassData | None, config_value: TestStorageConfig
     ) -> "ConcurrencyEnabledSqliteTestEventLogStorage":
         return ConcurrencyEnabledSqliteTestEventLogStorage(inst_data=inst_data, **config_value)

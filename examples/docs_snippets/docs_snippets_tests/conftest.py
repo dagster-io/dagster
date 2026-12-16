@@ -61,7 +61,7 @@ def update_screenshots(request: pytest.FixtureRequest) -> bool:
 
 @pytest.fixture(scope="session")
 def get_selenium_driver():
-    from selenium import webdriver  # ty: ignore[unresolved-import]
+    from selenium import webdriver  # ty: ignore[import-not-found]
 
     driver = None
 

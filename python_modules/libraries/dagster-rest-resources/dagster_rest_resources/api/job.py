@@ -23,7 +23,7 @@ class DgApiJobApi:
         match result.typename__:
             case "RepositoryConnection":
                 jobs: list[DgApiJob] = []
-                for repo in result.nodes:  # ty: ignore[unresolved-attribute]
+                for repo in result.nodes:  # ty: ignore[missing-attribute]
                     location_name = repo.location.name
                     repo_name = repo.name
                     repository_origin = f"{location_name}@{repo_name}"
@@ -55,9 +55,9 @@ class DgApiJobApi:
                     )
                 return DgApiJobList(items=jobs, total=len(jobs))
             case "RepositoryNotFoundError":
-                raise DagsterPlusClientError(f"Repository not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Repository not found: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching jobs: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching jobs: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

@@ -115,7 +115,7 @@ def test_single_asset_deps_via_asset_dep():
         return None
 
     assert len(asset_2.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([asset_1, asset_2], resources={"io_manager": TestingIOManager()})
 
@@ -132,7 +132,7 @@ def test_single_asset_deps_via_assets_definition():
         return None
 
     assert len(asset_2.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([asset_1, asset_2], resources={"io_manager": TestingIOManager()})
 
@@ -149,7 +149,7 @@ def test_single_asset_deps_via_string():
         return None
 
     assert len(asset_2.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([asset_1, asset_2], resources={"io_manager": TestingIOManager()})
 
@@ -166,7 +166,7 @@ def test_single_asset_deps_via_asset_key():
         return None
 
     assert len(asset_2.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([asset_1, asset_2], resources={"io_manager": TestingIOManager()})
     assert res.success
@@ -190,9 +190,9 @@ def test_single_asset_deps_via_mixed_types():
         return None
 
     assert len(downstream.input_names) == 3  # ty: ignore[invalid-argument-type]
-    assert downstream.op.ins["via_definition"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert downstream.op.ins["via_string"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert downstream.op.ins["via_asset_key"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert downstream.op.ins["via_definition"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert downstream.op.ins["via_string"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert downstream.op.ins["via_asset_key"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [via_definition, via_string, via_asset_key, downstream],
@@ -216,15 +216,15 @@ def test_multi_asset_deps_via_string():
         return None
 
     assert len(depends_on_one_sub_asset.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert depends_on_one_sub_asset.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_one_sub_asset.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     @dg.asset(deps=["asset_1", "asset_2"])
     def depends_on_both_sub_assets():
         return None
 
     assert len(depends_on_both_sub_assets.input_names) == 2  # ty: ignore[invalid-argument-type]
-    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [a_multi_asset, depends_on_one_sub_asset, depends_on_both_sub_assets],
@@ -248,15 +248,15 @@ def test_multi_asset_deps_via_key():
         return None
 
     assert len(depends_on_one_sub_asset.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert depends_on_one_sub_asset.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_one_sub_asset.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     @dg.asset(deps=[dg.AssetKey("asset_1"), dg.AssetKey("asset_2")])
     def depends_on_both_sub_assets():
         return None
 
     assert len(depends_on_both_sub_assets.input_names) == 2  # ty: ignore[invalid-argument-type]
-    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [a_multi_asset, depends_on_one_sub_asset, depends_on_both_sub_assets],
@@ -280,8 +280,8 @@ def test_multi_asset_deps_via_mixed_types():
         return None
 
     assert len(depends_on_both_sub_assets.input_names) == 2  # ty: ignore[invalid-argument-type]
-    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [a_multi_asset, depends_on_both_sub_assets], resources={"io_manager": TestingIOManager()}
@@ -304,8 +304,8 @@ def test_multi_asset_deps_with_set():
         return None
 
     assert len(depends_on_both_sub_assets.input_names) == 2  # ty: ignore[invalid-argument-type]
-    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [a_multi_asset, depends_on_both_sub_assets], resources={"io_manager": TestingIOManager()}
@@ -328,8 +328,8 @@ def test_multi_asset_deps_via_assets_definition():
         return None
 
     assert len(depends_on_both_sub_assets.input_names) == 2  # ty: ignore[invalid-argument-type]
-    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert depends_on_both_sub_assets.op.ins["asset_2"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [a_multi_asset, depends_on_both_sub_assets], resources={"io_manager": TestingIOManager()}
@@ -347,7 +347,7 @@ def test_multi_asset_downstream_deps_via_assets_definition():
         return None, None
 
     assert len(asset_2.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([asset_1, asset_2], resources={"io_manager": TestingIOManager()})
 
@@ -364,7 +364,7 @@ def test_multi_asset_downstream_deps_via_string():
         return None, None
 
     assert len(asset_2.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([asset_1, asset_2], resources={"io_manager": TestingIOManager()})
 
@@ -383,7 +383,7 @@ def test_multi_asset_downstream_deps_via_asset_key():
         return None, None
 
     assert len(asset_2.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert asset_2.op.ins["asset_1"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([asset_1, asset_2], resources={"io_manager": TestingIOManager()})
     assert res.success
@@ -410,9 +410,9 @@ def test_multi_asset_downstream_deps_via_mixed_types():
         return None, None
 
     assert len(downstream.input_names) == 3  # ty: ignore[invalid-argument-type]
-    assert downstream.op.ins["via_definition"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert downstream.op.ins["via_string"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert downstream.op.ins["via_asset_key"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert downstream.op.ins["via_definition"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert downstream.op.ins["via_string"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert downstream.op.ins["via_asset_key"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [via_definition, via_string, via_asset_key, downstream],
@@ -429,7 +429,7 @@ def test_source_asset_deps_via_assets_definition():
         return None
 
     assert len(depends_on_source_asset.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert depends_on_source_asset.op.ins["a_key"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_source_asset.op.ins["a_key"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([depends_on_source_asset], resources={"io_manager": TestingIOManager()})
     assert res.success
@@ -443,7 +443,7 @@ def test_source_asset_deps_via_string():
         return None
 
     assert len(depends_on_source_asset.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert depends_on_source_asset.op.ins["a_key"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_source_asset.op.ins["a_key"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([depends_on_source_asset], resources={"io_manager": TestingIOManager()})
     assert res.success
@@ -457,7 +457,7 @@ def test_source_asset_deps_via_key():
         return None
 
     assert len(depends_on_source_asset.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert depends_on_source_asset.op.ins["a_key"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert depends_on_source_asset.op.ins["a_key"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize([depends_on_source_asset], resources={"io_manager": TestingIOManager()})
     assert res.success
@@ -479,8 +479,8 @@ def test_interop():
         assert value_asset == 1
 
     assert len(interop_asset.input_names) == 2  # ty: ignore[invalid-argument-type]
-    assert interop_asset.op.ins["no_value_asset"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
-    assert interop_asset.op.ins["value_asset"].dagster_type.kind == DagsterTypeKind.SCALAR  # ty: ignore[unresolved-attribute]
+    assert interop_asset.op.ins["no_value_asset"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert interop_asset.op.ins["value_asset"].dagster_type.kind == DagsterTypeKind.SCALAR  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [no_value_asset, value_asset, interop_asset],
@@ -680,7 +680,7 @@ def test_duplicate_deps():
         return None
 
     assert len(the_downstream_asset.input_names) == 1  # ty: ignore[invalid-argument-type]
-    assert the_downstream_asset.op.ins["the_upstream_asset"].dagster_type.is_nothing  # ty: ignore[unresolved-attribute]
+    assert the_downstream_asset.op.ins["the_upstream_asset"].dagster_type.is_nothing  # ty: ignore[missing-attribute, missing-union-attribute]
 
     res = dg.materialize(
         [the_downstream_asset, the_upstream_asset],

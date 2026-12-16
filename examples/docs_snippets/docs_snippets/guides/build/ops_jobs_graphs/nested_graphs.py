@@ -1,7 +1,7 @@
 # ruff: isort: skip_file
 import dagster as dg
 
-from .unnested_ops import (  # ty: ignore[unresolved-import]
+from .unnested_ops import (  # ty: ignore[import-not-found]
     add_thirty_two,
     log_number,
     multiply_by_one_point_eight,

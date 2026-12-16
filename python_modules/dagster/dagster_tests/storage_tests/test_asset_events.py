@@ -59,7 +59,7 @@ def test_io_manager_add_input_metadata():
     loaded_input_event = next(
         event for event in result.all_events if event.event_type_value == "LOADED_INPUT"
     )
-    loaded_input_event_metadata = loaded_input_event.event_specific_data.metadata  # ty: ignore[unresolved-attribute]
+    loaded_input_event_metadata = loaded_input_event.event_specific_data.metadata  # ty: ignore[missing-attribute, missing-union-attribute]
     assert len(loaded_input_event_metadata) == 2
     assert "foo" in loaded_input_event_metadata
     assert "baz" in loaded_input_event_metadata
@@ -84,7 +84,7 @@ def test_input_manager_add_input_metadata():
     loaded_input_event = next(
         event for event in result.all_events if event.event_type_value == "LOADED_INPUT"
     )
-    metadata = loaded_input_event.event_specific_data.metadata  # ty: ignore[unresolved-attribute]
+    metadata = loaded_input_event.event_specific_data.metadata  # ty: ignore[missing-attribute, missing-union-attribute]
     assert len(metadata) == 2
     assert "foo" in metadata
     assert "baz" in metadata

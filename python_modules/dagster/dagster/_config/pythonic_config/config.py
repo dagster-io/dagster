@@ -230,13 +230,13 @@ class Config(MakeConfigCacheable, metaclass=BaseConfigMeta):
             elif (
                 field
                 and safe_is_subclass(field.annotation, Enum)
-                and value in field.annotation.__members__  # ty: ignore[unresolved-attribute]
+                and value in field.annotation.__members__  # ty: ignore[missing-attribute]
                 and value not in [member.value for member in field.annotation]  # type: ignore
             ):
-                modified_data_by_config_key[config_key] = field.annotation.__members__[value].value  # ty: ignore[unresolved-attribute]
+                modified_data_by_config_key[config_key] = field.annotation.__members__[value].value  # ty: ignore[missing-attribute]
             elif field and safe_is_subclass(field.annotation, Config) and isinstance(value, dict):
                 modified_data_by_config_key[field_key] = (
-                    field.annotation._get_non_default_public_field_values_cls(  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+                    field.annotation._get_non_default_public_field_values_cls(  # noqa: SLF001  # ty: ignore[missing-attribute]
                         value
                     )
                 )
@@ -328,7 +328,7 @@ class Config(MakeConfigCacheable, metaclass=BaseConfigMeta):
         This is useful when interacting with legacy code that expects a dictionary of fields but you
         want the source of truth to be a config class.
         """
-        return cast("Shape", cls.to_config_schema().as_field().config_type).fields  # ty: ignore[invalid-return-type]
+        return cast("Shape", cls.to_config_schema().as_field().config_type).fields  # ty: ignore[invalid-explicit-return]
 
 
 def _discriminated_union_config_dict_to_selector_config_dict(

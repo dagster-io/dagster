@@ -1,12 +1,12 @@
 import dagster as dg
 
 
-def download_files() -> str:  # ty: ignore[empty-body]
+def download_files() -> str:  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
     # Download files from S3, the web, etc.
     ...
 
 
-def unzip_files(zipfile: str) -> list[str]:  # ty: ignore[empty-body]
+def unzip_files(zipfile: str) -> list[str]:  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
     # Unzip files to local disk or persistent storage
     ...
 

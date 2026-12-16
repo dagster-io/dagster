@@ -498,10 +498,10 @@ def test_input_manager_with_failure():
 
         failure_data = result.filter_events(lambda evt: evt.is_step_failure)[0].step_failure_data
 
-        assert failure_data.error.cls_name == "Failure"  # ty: ignore[unresolved-attribute]
+        assert failure_data.error.cls_name == "Failure"  # ty: ignore[missing-attribute, missing-union-attribute]
 
-        assert failure_data.user_failure_data.description == "Foolure"  # ty: ignore[unresolved-attribute]
-        assert failure_data.user_failure_data.metadata["label"] == MetadataValue.text("text")  # ty: ignore[unresolved-attribute]
+        assert failure_data.user_failure_data.description == "Foolure"  # ty: ignore[missing-attribute, missing-union-attribute]
+        assert failure_data.user_failure_data.metadata["label"] == MetadataValue.text("text")  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_input_manager_with_retries():
@@ -550,13 +550,13 @@ def test_input_manager_with_retries():
         step_stats_1 = instance.get_run_step_stats(result.run_id, step_keys=["take_input_1"])
         assert len(step_stats_1) == 1
         step_stat_1 = step_stats_1[0]
-        assert step_stat_1.status.value == "SUCCESS"  # ty: ignore[unresolved-attribute]
+        assert step_stat_1.status.value == "SUCCESS"  # ty: ignore[missing-attribute, missing-union-attribute]
         assert step_stat_1.attempts == 3
 
         step_stats_2 = instance.get_run_step_stats(result.run_id, step_keys=["take_input_2"])
         assert len(step_stats_2) == 1
         step_stat_2 = step_stats_2[0]
-        assert step_stat_2.status.value == "FAILURE"  # ty: ignore[unresolved-attribute]
+        assert step_stat_2.status.value == "FAILURE"  # ty: ignore[missing-attribute, missing-union-attribute]
         assert step_stat_2.attempts == 4
 
         step_stats_3 = instance.get_run_step_stats(result.run_id, step_keys=["take_input_3"])

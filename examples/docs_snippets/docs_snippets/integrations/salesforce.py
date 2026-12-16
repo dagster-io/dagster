@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from dagster_salesforce import SalesforceResource  # ty: ignore[unresolved-import]
-from dagster_salesforce.credentials import SalesforceUserPasswordCredentials  # ty: ignore[unresolved-import]
+from dagster_salesforce import SalesforceResource  # ty: ignore[import-not-found]
+from dagster_salesforce.credentials import SalesforceUserPasswordCredentials  # ty: ignore[import-not-found]
 
 import dagster as dg
 

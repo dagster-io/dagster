@@ -233,7 +233,7 @@ class MetadataValue(ABC, Generic[T_Packable]):
 
         """
         check.callable_param(python_artifact, "python_artifact")
-        return PythonArtifactMetadataValue(python_artifact.__module__, python_artifact.__name__)  # ty: ignore[unresolved-attribute]
+        return PythonArtifactMetadataValue(python_artifact.__module__, python_artifact.__name__)  # ty: ignore[missing-attribute]
 
     @public
     @staticmethod
@@ -538,7 +538,7 @@ class TextMetadataValue(MetadataValue[str]):
         text (Optional[str]): The text data.
     """
 
-    text: PublicAttr[str | None] = ""  # ty: ignore[invalid-attribute-override]
+    text: PublicAttr[str | None] = ""  # ty: ignore[incompatible-attribute-override]
 
     @public
     @property
@@ -557,7 +557,7 @@ class UrlMetadataValue(MetadataValue[str]):
         url (Optional[str]): The URL as a string.
     """
 
-    url: PublicAttr[str | None] = ""  # ty: ignore[invalid-attribute-override]
+    url: PublicAttr[str | None] = ""  # ty: ignore[incompatible-attribute-override]
 
     @public
     @property
@@ -593,7 +593,7 @@ class PathMetadataValue(MetadataValue[str], IHaveNew):
 
     @public
     @property
-    def path(self) -> str:  # ty: ignore[invalid-property-type-override]
+    def path(self) -> str:  # ty: ignore[incompatible-property-override]
         """str: The wrapped path."""
         return self.fspath
 
@@ -625,7 +625,7 @@ class NotebookMetadataValue(MetadataValue[str], IHaveNew):
 
     @public
     @property
-    def path(self) -> str:  # ty: ignore[invalid-property-type-override]
+    def path(self) -> str:  # ty: ignore[incompatible-property-override]
         """str: The wrapped path to the notebook as a string."""
         return self.fspath
 
@@ -640,7 +640,7 @@ class JsonDataFieldSerializer(FieldSerializer):
         # return the json serializable data field as is
         return mapping
 
-    def unpack(  # ty: ignore[invalid-method-override]
+    def unpack(  # ty: ignore[incompatible-method-override]
         self,
         unpacked_value: JsonSerializableValue,
         whitelist_map: WhitelistMap,
@@ -966,7 +966,7 @@ class TableColumnLineageMetadataValue(
 
     @public
     @property
-    def column_lineage(self) -> TableColumnLineage:  # ty: ignore[invalid-property-type-override]
+    def column_lineage(self) -> TableColumnLineage:  # ty: ignore[incompatible-property-override]
         """TableColumnLineage: The wrapped column lineage."""
         return self.lineage
 
@@ -1022,7 +1022,7 @@ class PoolMetadataValue(
 
     @public
     @property
-    def pool(self) -> str:  # ty: ignore[invalid-property-type-override]
+    def pool(self) -> str:  # ty: ignore[incompatible-property-override]
         return self.name
 
 

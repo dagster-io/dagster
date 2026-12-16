@@ -109,7 +109,7 @@ class GrapheneRepositoryLocation(graphene.ObjectType):
         )
 
     def resolve_id(self, _) -> str:
-        return self.name  # ty: ignore[invalid-return-type]
+        return self.name  # ty: ignore[invalid-explicit-return]
 
     def get_location(self, graphene_info: ResolveInfo) -> CodeLocation:
         if self._location is None:

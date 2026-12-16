@@ -176,7 +176,7 @@ def success_hook(
         _validate_hook_fn_params(fn, expected_positionals)
 
         if name is None or callable(name):
-            _name = fn.__name__  # ty: ignore[unresolved-attribute]
+            _name = fn.__name__  # ty: ignore[missing-attribute]
         else:
             _name = name
 
@@ -247,7 +247,7 @@ def failure_hook(
         _validate_hook_fn_params(fn, expected_positionals)
 
         if name is None or callable(name):
-            _name = fn.__name__  # ty: ignore[unresolved-attribute]
+            _name = fn.__name__  # ty: ignore[missing-attribute]
         else:
             _name = name
 

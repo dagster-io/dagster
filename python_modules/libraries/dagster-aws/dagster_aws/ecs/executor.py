@@ -433,7 +433,7 @@ class EcsStepHandler(StepHandler):
 
         return CheckStepHealthResult.healthy()
 
-    def terminate_step(  # ty: ignore[invalid-method-override]
+    def terminate_step(  # ty: ignore[incompatible-method-override]
         self,
         step_handler_context: StepHandlerContext,
     ) -> None:

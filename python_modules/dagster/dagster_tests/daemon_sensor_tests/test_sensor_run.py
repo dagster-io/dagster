@@ -1149,7 +1149,7 @@ def wait_for_all_runs_to_finish(instance, timeout=30):
 
 def get_planned_asset_keys_for_run(instance: DagsterInstance, run_id: str):
     return [
-        record.event_log_entry.dagster_event.event_specific_data.asset_key  # ty: ignore[unresolved-attribute]
+        record.event_log_entry.dagster_event.event_specific_data.asset_key  # ty: ignore[missing-attribute, missing-union-attribute]
         for record in instance.get_records_for_run(
             run_id=run_id,
             of_type=DagsterEventType.ASSET_MATERIALIZATION_PLANNED,
@@ -1953,7 +1953,7 @@ def test_stale_sensor_states_do_not_evaluate_a_stopped_sensor(
     ):
         remote_repo = next(
             iter(workspace_context.create_request_context().get_code_location_entries().values())
-        ).code_location.get_repository("the_status_in_code_repo")  # ty: ignore[unresolved-attribute]
+        ).code_location.get_repository("the_status_in_code_repo")  # ty: ignore[missing-attribute, missing-union-attribute]
 
         # always_running_sensor is running by default, and a user has stopped it.
         stopped_sensor = remote_repo.get_sensor("always_running_sensor")
@@ -2277,7 +2277,7 @@ def test_run_request_check_selection_only_sensor(
         )
         assert get_planned_asset_keys_for_run(instance, run.run_id) == []
         planned_check_keys = {
-            record.event_log_entry.dagster_event.event_specific_data.asset_check_key  # ty: ignore[unresolved-attribute]
+            record.event_log_entry.dagster_event.event_specific_data.asset_check_key  # ty: ignore[missing-attribute, missing-union-attribute]
             for record in instance.get_records_for_run(
                 run_id=run.run_id,
                 of_type=DagsterEventType.ASSET_CHECK_EVALUATION_PLANNED,
@@ -2987,7 +2987,7 @@ def test_status_in_code_sensor(executor, instance):
     ) as workspace_context:
         remote_repo = next(
             iter(workspace_context.create_request_context().get_code_location_entries().values())
-        ).code_location.get_repository("the_status_in_code_repo")  # ty: ignore[unresolved-attribute]
+        ).code_location.get_repository("the_status_in_code_repo")  # ty: ignore[missing-attribute, missing-union-attribute]
 
         with freeze_time(freeze_datetime):
             running_sensor = remote_repo.get_sensor("always_running_sensor")
@@ -3245,11 +3245,11 @@ def test_repository_namespacing(executor):
                 full_workspace_context.create_request_context().get_code_location_entries().values()
             )
         ).code_location
-        repo = full_location.get_repository("the_repo")  # ty: ignore[unresolved-attribute]
-        other_repo = full_location.get_repository("the_other_repo")  # ty: ignore[unresolved-attribute]
+        repo = full_location.get_repository("the_repo")  # ty: ignore[missing-attribute, missing-union-attribute]
+        other_repo = full_location.get_repository("the_other_repo")  # ty: ignore[missing-attribute, missing-union-attribute]
 
         # stop always on sensor
-        status_in_code_repo = full_location.get_repository("the_status_in_code_repo")  # ty: ignore[unresolved-attribute]
+        status_in_code_repo = full_location.get_repository("the_status_in_code_repo")  # ty: ignore[missing-attribute, missing-union-attribute]
         running_sensor = status_in_code_repo.get_sensor("always_running_sensor")
         instance.stop_sensor(
             running_sensor.get_remote_origin_id(), running_sensor.selector_id, running_sensor

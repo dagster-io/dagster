@@ -356,7 +356,7 @@ class PipesDatabricksClient(BasePipesDatabricksClient, TreatAsResourceParam):
             log_readers=log_readers,
         )
 
-    def run(  # ty: ignore[invalid-method-override]
+    def run(  # ty: ignore[incompatible-method-override]
         self,
         *,
         context: OpExecutionContext | AssetExecutionContext,
@@ -816,7 +816,7 @@ class PipesDatabricksServerlessClient(BasePipesDatabricksClient, TreatAsResource
     def _is_dagster_maintained(cls) -> bool:
         return True
 
-    def run(  # ty: ignore[invalid-method-override]
+    def run(  # ty: ignore[incompatible-method-override]
         self,
         *,
         context: OpExecutionContext | AssetExecutionContext,

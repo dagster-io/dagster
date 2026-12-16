@@ -35,7 +35,7 @@ class AssetFactory(dg.Component, dg.Model, dg.Resolvable):
             def create_etl_asset(etl_config):
                 @dg.asset(name=asset_key)
                 def _etl_asset(context):
-                    s3_client = s3.get_client()  # ty: ignore[unresolved-attribute]
+                    s3_client = s3.get_client()  # ty: ignore[missing-attribute]
                     with tempfile.TemporaryDirectory() as root:
                         source_path = f"{root}/{etl_config.source_object}"
                         target_path = f"{root}/{etl_config.target_object}"

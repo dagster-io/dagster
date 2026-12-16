@@ -1901,7 +1901,7 @@ def test_time_window_partitions_def_serialization(partitions_def):
     )
     deserialized = dg.deserialize_value(dg.serialize_value(time_window_partitions_def))
     assert deserialized == time_window_partitions_def
-    assert deserialized.start.tzinfo == time_window_partitions_def.start.tzinfo  # ty: ignore[unresolved-attribute]
+    assert deserialized.start.tzinfo == time_window_partitions_def.start.tzinfo  # ty: ignore[missing-attribute]
 
 
 def test_pickle_time_window_partitions_def():

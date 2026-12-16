@@ -1,4 +1,4 @@
-from dagster_clickhouse import ClickhouseResource  # ty: ignore[unresolved-import]
+from dagster_clickhouse import ClickhouseResource  # ty: ignore[import-not-found]
 
 # ruff: isort: split
 # start_example

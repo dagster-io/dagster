@@ -218,7 +218,7 @@ class ReattachableSubprocessClient(PipesClient):
     def launch_count(self) -> int:
         return len(list(self.root.iterdir()))
 
-    def run(  # ty: ignore[invalid-method-override]
+    def run(  # ty: ignore[incompatible-method-override]
         self,
         *,
         context: OpExecutionContext | AssetExecutionContext,

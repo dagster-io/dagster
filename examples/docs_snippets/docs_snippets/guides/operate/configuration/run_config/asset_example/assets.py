@@ -3,7 +3,7 @@
 # start
 import dagster as dg
 
-from .resources import MyAssetConfig  # ty: ignore[unresolved-import]
+from .resources import MyAssetConfig  # ty: ignore[import-not-found]
 
 
 @dg.asset

@@ -6,7 +6,7 @@ import dagster as dg
 
 # start_example
 
-from my_package import cereal  # ty: ignore[unresolved-import]
+from my_package import cereal  # ty: ignore[import-not-found]
 
 cereal_assets = dg.load_assets_from_package_module(
     cereal,

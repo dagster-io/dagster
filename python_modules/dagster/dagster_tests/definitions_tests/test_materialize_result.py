@@ -435,7 +435,7 @@ def test_materialize_result_no_output_typing_does_not_call_io():
             self.handle_output_calls += 1
 
         def load_input(self, context):
-            self.load_input_calls += 1  # ty: ignore[unresolved-attribute]
+            self.load_input_calls += 1  # ty: ignore[missing-attribute]
 
         def reset(self):
             self.handle_output_calls = 0
@@ -560,7 +560,7 @@ def test_materialize_result_generators():
 
     res = list(generator_asset())  # ty: ignore[invalid-argument-type]
     assert len(res) == 1
-    assert res[0].metadata["foo"] == "bar"  # ty: ignore[unresolved-attribute]
+    assert res[0].metadata["foo"] == "bar"  # ty: ignore[missing-attribute]
 
     @dg.multi_asset(specs=[dg.AssetSpec("one"), dg.AssetSpec("two")])
     def generator_specs_multi_asset():
@@ -574,8 +574,8 @@ def test_materialize_result_generators():
 
     res = list(generator_specs_multi_asset())  # ty: ignore[invalid-argument-type]
     assert len(res) == 2
-    assert res[0].metadata["foo"] == "bar"  # ty: ignore[unresolved-attribute]
-    assert res[1].metadata["baz"] == "qux"  # ty: ignore[unresolved-attribute]
+    assert res[0].metadata["foo"] == "bar"  # ty: ignore[missing-attribute]
+    assert res[1].metadata["baz"] == "qux"  # ty: ignore[missing-attribute]
 
     @dg.multi_asset(outs={"one": dg.AssetOut(), "two": dg.AssetOut()})
     def generator_outs_multi_asset():
@@ -589,8 +589,8 @@ def test_materialize_result_generators():
 
     res = list(generator_outs_multi_asset())  # ty: ignore[invalid-argument-type]
     assert len(res) == 2
-    assert res[0].metadata["foo"] == "bar"  # ty: ignore[unresolved-attribute]
-    assert res[1].metadata["baz"] == "qux"  # ty: ignore[unresolved-attribute]
+    assert res[0].metadata["foo"] == "bar"  # ty: ignore[missing-attribute]
+    assert res[1].metadata["baz"] == "qux"  # ty: ignore[missing-attribute]
 
     @dg.multi_asset(specs=[dg.AssetSpec("one"), dg.AssetSpec("two")])
     async def async_specs_multi_asset():
@@ -645,7 +645,7 @@ def test_materialize_result_with_partitions_direct_invocation():
 
     with dg.build_asset_context(partition_key="red") as context:
         res = partitioned_asset(context)
-    assert res.metadata["key"] == "red"  # ty: ignore[unresolved-attribute]
+    assert res.metadata["key"] == "red"  # ty: ignore[missing-attribute]
 
 
 def test_materialize_result_value():

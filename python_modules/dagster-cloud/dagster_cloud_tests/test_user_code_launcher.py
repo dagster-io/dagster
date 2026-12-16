@@ -225,7 +225,7 @@ class UserCodeTestLauncher(DagsterCloudUserCodeLauncher[ServerHandle]):
 
         return self._pex_servers.get(multipex_server.server_handle, []).copy()
 
-    def _remove_pex_server_handle(  # ty: ignore[invalid-method-override], fix me!
+    def _remove_pex_server_handle(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         self,
         _deployment_name,
         _location_name,
@@ -247,7 +247,7 @@ class UserCodeTestLauncher(DagsterCloudUserCodeLauncher[ServerHandle]):
             executable_path="fake_executable",
         )
 
-    def _check_running_multipex_server(self, _multipex_server: DagsterCloudGrpcServer):  # ty: ignore[invalid-method-override], fix me!
+    def _check_running_multipex_server(self, _multipex_server: DagsterCloudGrpcServer):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         if self.fail_next_multipex_health_check:
             self.fail_next_multipex_health_check = False
             raise Exception("can no longer reach multipex server")
@@ -280,7 +280,7 @@ class UserCodeTestLauncher(DagsterCloudUserCodeLauncher[ServerHandle]):
 
         time.sleep(0.5)
 
-    def _update_workspace_entry(self, _deployment_name: str, workspace_entry, server_or_error):  # ty: ignore[invalid-method-override], fix me!
+    def _update_workspace_entry(self, _deployment_name: str, workspace_entry, server_or_error):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         if self.fail_graphql_writes:
             raise Exception("Update workspace entry failed")
 
@@ -495,7 +495,7 @@ def test_server_spinup_parallelized(agent_instance: DagsterCloudAgentInstance):
         user_code_launcher.assert_reconciliation(entry_map, run_reconcile_thread=False)
         assert len(user_code_launcher.servers) == 20
         endpoints = user_code_launcher.get_grpc_endpoints().values()
-        assert len({endpoint.port for endpoint in endpoints}) == 20  # ty: ignore[unresolved-attribute]
+        assert len({endpoint.port for endpoint in endpoints}) == 20  # ty: ignore[missing-attribute, missing-union-attribute]
 
         # Setting the env var to 1 runs spinup inline on the reconciling thread.
         with environ({"DAGSTER_CLOUD_CODE_SERVER_SPINUP_MAX_WORKERS": "1"}):

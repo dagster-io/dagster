@@ -61,12 +61,12 @@ class DgApiCustomMetricApi:
         match result.typename__:
             case "CreateCustomMetricSuccess":
                 return DgApiCustomMetric.model_validate(
-                    result.custom_metric,  # ty: ignore[unresolved-attribute]
+                    result.custom_metric,  # ty: ignore[missing-attribute]
                     from_attributes=True,
                 )
             case _:
                 raise error_for_typename(result.typename__)(
-                    f"Error creating custom metric: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error creating custom metric: {result.message}"  # ty: ignore[missing-attribute]
                 )
 
     def update_custom_metric(
@@ -100,12 +100,12 @@ class DgApiCustomMetricApi:
         match result.typename__:
             case "UpdateCustomMetricSuccess":
                 return DgApiCustomMetric.model_validate(
-                    result.custom_metric,  # ty: ignore[unresolved-attribute]
+                    result.custom_metric,  # ty: ignore[missing-attribute]
                     from_attributes=True,
                 )
             case _:
                 raise error_for_typename(result.typename__)(
-                    f"Error updating custom metric: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error updating custom metric: {result.message}"  # ty: ignore[missing-attribute]
                 )
 
     def delete_custom_metric(self, custom_metric_id: str) -> DgApiCustomMetricDeleteResult:
@@ -115,10 +115,10 @@ class DgApiCustomMetricApi:
 
         match result.typename__:
             case "DeleteCustomMetricSuccess":
-                return DgApiCustomMetricDeleteResult(id=result.custom_metric_id)  # ty: ignore[unresolved-attribute]
+                return DgApiCustomMetricDeleteResult(id=result.custom_metric_id)  # ty: ignore[missing-attribute]
             case _:
                 raise error_for_typename(result.typename__)(
-                    f"Error deleting custom metric: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error deleting custom metric: {result.message}"  # ty: ignore[missing-attribute]
                 )
 
 

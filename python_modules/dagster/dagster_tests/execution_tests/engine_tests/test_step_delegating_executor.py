@@ -610,7 +610,7 @@ def test_blocked_concurrency_limits():
                 # the executor loop sleeps every second, so there should be at least a call per
                 # second that the steps are blocked, in addition to the processing of any step
                 # events
-                assert instance.event_log_storage.get_records_for_run_calls(result.run_id) <= 5  # ty: ignore[unresolved-attribute]
+                assert instance.event_log_storage.get_records_for_run_calls(result.run_id) <= 5  # ty: ignore[missing-attribute]
 
 
 def test_blocked_concurrency_limits_legacy_keys():
@@ -648,7 +648,7 @@ def test_blocked_concurrency_limits_legacy_keys():
                 # the executor loop sleeps every second, so there should be at least a call per
                 # second that the steps are blocked, in addition to the processing of any step
                 # events
-                assert instance.event_log_storage.get_records_for_run_calls(result.run_id) <= 5  # ty: ignore[unresolved-attribute]
+                assert instance.event_log_storage.get_records_for_run_calls(result.run_id) <= 5  # ty: ignore[missing-attribute]
 
 
 def test_check_step_health_exception_fails_open():

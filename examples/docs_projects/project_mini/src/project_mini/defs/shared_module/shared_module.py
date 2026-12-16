@@ -1,4 +1,4 @@
-from shared.factory import asset_factory  # ty: ignore[unresolved-import]
+from shared.factory import asset_factory  # ty: ignore[import-not-found]
 
 asset_configurations = [
     "asset_1",

@@ -66,7 +66,7 @@ class AirflowInstanceDefsLoader(StateBackedDefinitionsLoader[SerializedAirflowDe
             retrieval_filter=self.retrieval_filter,
         )
 
-    def defs_from_state(  # ty: ignore[invalid-method-override]
+    def defs_from_state(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         self, serialized_airflow_data: SerializedAirflowDefinitionsData
     ) -> Definitions:
         raise Exception(

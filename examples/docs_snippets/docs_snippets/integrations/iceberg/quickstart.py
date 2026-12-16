@@ -34,8 +34,8 @@ def my_table_with_year(my_table: pa.Table) -> pa.Table:
 
 # start_defining_the_io_manager
 
-from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[unresolved-import]
-from dagster_iceberg.io_manager.arrow import PyArrowIcebergIOManager  # ty: ignore[unresolved-import]
+from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[import-not-found]
+from dagster_iceberg.io_manager.arrow import PyArrowIcebergIOManager  # ty: ignore[import-not-found]
 
 from dagster import Definitions
 

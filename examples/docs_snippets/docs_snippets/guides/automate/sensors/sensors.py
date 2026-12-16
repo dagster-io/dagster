@@ -81,7 +81,7 @@ def sensor_to_test():
 
 def test_sensor():
     for run_request in sensor_to_test():  # ty: ignore[not-iterable]
-        assert validate_run_config(log_file_job, run_request.run_config)  # ty: ignore[unresolved-attribute]
+        assert validate_run_config(log_file_job, run_request.run_config)  # ty: ignore[missing-attribute]
 
 
 # end_sensor_testing_no
@@ -140,7 +140,7 @@ from dagster import build_sensor_context
 def test_my_directory_sensor_cursor():
     context = build_sensor_context(cursor="0")
     for run_request in my_directory_sensor_cursor(context):  # ty: ignore[not-iterable]
-        assert validate_run_config(log_file_job, run_request.run_config)  # ty: ignore[unresolved-attribute]
+        assert validate_run_config(log_file_job, run_request.run_config)  # ty: ignore[missing-attribute]
 
 
 # end_sensor_testing_with_context

@@ -523,8 +523,8 @@ def test_explicit_failure():
                 raise_on_error=False,
             ) as result:
                 fd = result.failure_data_for_node("retry_op")
-                assert fd.user_failure_data.description == "some failure description"  # ty: ignore[unresolved-attribute]
-                assert fd.user_failure_data.metadata == {"foo": MetadataValue.float(1.23)}  # ty: ignore[unresolved-attribute]
+                assert fd.user_failure_data.description == "some failure description"  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert fd.user_failure_data.metadata == {"foo": MetadataValue.float(1.23)}  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_arbitrary_error():
@@ -546,7 +546,7 @@ def test_arbitrary_error():
                     e for e in result.all_events if e.event_type_value == "STEP_FAILURE"
                 ]
                 assert len(failure_events) == 1
-                assert result.failure_data_for_node("retry_op").error.cause.cls_name == "TypeError"  # ty: ignore[unresolved-attribute]
+                assert result.failure_data_for_node("retry_op").error.cause.cls_name == "TypeError"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_launcher_requests_retry():

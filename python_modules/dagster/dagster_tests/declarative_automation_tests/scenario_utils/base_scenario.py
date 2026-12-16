@@ -289,7 +289,7 @@ class AssetReconciliationScenario(
 
                 @dg.repository
                 def prior_repo():
-                    return self.cursor_from.assets  # ty: ignore[unresolved-attribute]
+                    return self.cursor_from.assets  # ty: ignore[missing-attribute, missing-union-attribute]
 
                 (
                     run_requests,
@@ -362,7 +362,7 @@ class AssetReconciliationScenario(
             with mock.patch.object(
                 dg.DagsterInstance,
                 "auto_materialize_respect_materialization_data_versions",
-                new=lambda: self.respect_materialization_data_versions,  # ty: ignore[unresolved-attribute]
+                new=lambda: self.respect_materialization_data_versions,  # ty: ignore[missing-attribute]
             ):
                 run_requests, cursor, evaluations = AutomationTickEvaluationContext(
                     evaluation_id=cursor.evaluation_id + 1,

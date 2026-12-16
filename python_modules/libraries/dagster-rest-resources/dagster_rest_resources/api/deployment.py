@@ -58,9 +58,9 @@ class DgApiDeploymentApi:
             case "DeploymentNotFoundError":
                 raise DagsterPlusClientError(f"Deployment not found: {name}")
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error retrieving deployment: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error retrieving deployment: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error retrieving deployment: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error retrieving deployment: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -79,7 +79,7 @@ class DgApiDeploymentApi:
 
         match result.typename__:
             case "DeploymentSettings":
-                return DgApiDeploymentSettings(settings=result.settings or {})  # ty: ignore[unresolved-attribute]
+                return DgApiDeploymentSettings(settings=result.settings or {})  # ty: ignore[missing-attribute]
             case "DeploymentNotFoundError":
                 raise DagsterPlusClientError("Deployment not found")
             case "DuplicateDeploymentError":
@@ -88,11 +88,11 @@ class DgApiDeploymentApi:
                 raise DagsterPlusClientError("Cannot delete the final deployment")
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(
-                    f"Error setting deployment settings: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error setting deployment settings: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "PythonError":
                 raise DagsterPlusServerError(
-                    f"Error setting deployment settings: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error setting deployment settings: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case _ as unreachable:
                 assert_never(unreachable)
@@ -115,6 +115,6 @@ class DgApiDeploymentApi:
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError("Unauthorized to delete deployment")
             case "PythonError":
-                raise DagsterPlusServerError(f"Error deleting deployment: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error deleting deployment: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)

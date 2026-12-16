@@ -136,7 +136,7 @@ class MultiPartitionsDefinition(PartitionsDefinition[MultiPartitionKey]):
     def partitions_subset_class(self) -> type["PartitionsSubset"]:
         return DefaultPartitionsSubset
 
-    def get_partition_keys_in_range(  # ty: ignore[invalid-method-override]
+    def get_partition_keys_in_range(  # ty: ignore[incompatible-method-override]
         self,
         partition_key_range: PartitionKeyRange,
         dynamic_partitions_store: Optional["DynamicPartitionsStore"] = None,

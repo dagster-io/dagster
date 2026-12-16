@@ -233,7 +233,7 @@ class AssetCheckResult(
             partition=evaluation_partition,
         )
 
-    def with_metadata(self, metadata: Mapping[str, RawMetadataValue]) -> "AssetCheckResult":  # ty: ignore[invalid-method-override]
+    def with_metadata(self, metadata: Mapping[str, RawMetadataValue]) -> "AssetCheckResult":  # ty: ignore[incompatible-method-override]
         return AssetCheckResult(
             passed=self.passed,
             asset_key=self.asset_key,

@@ -57,13 +57,13 @@ class DgApiTickApi:
 
         match result.typename__:
             case "Sensor":
-                return self._build_tick_list(result.sensor_state.ticks)  # ty: ignore[unresolved-attribute]
+                return self._build_tick_list(result.sensor_state.ticks)  # ty: ignore[missing-attribute]
             case "SensorNotFoundError":
-                raise DagsterPlusClientError(f"Sensor not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Sensor not found: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error fetching sensor ticks: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error fetching sensor ticks: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching sensor ticks: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching sensor ticks: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -98,11 +98,11 @@ class DgApiTickApi:
 
         match result.typename__:
             case "Schedule":
-                return self._build_tick_list(result.schedule_state.ticks)  # ty: ignore[unresolved-attribute]
+                return self._build_tick_list(result.schedule_state.ticks)  # ty: ignore[missing-attribute]
             case "ScheduleNotFoundError":
-                raise DagsterPlusClientError(f"Error fetching schedule ticks: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error fetching schedule ticks: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching schedule ticks: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching schedule ticks: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -125,7 +125,7 @@ class DgApiTickApi:
         match result.typename__:
             case "RepositoryConnection":
                 matches: list[tuple[str, str]] = []
-                for repo in result.nodes:  # ty: ignore[unresolved-attribute]
+                for repo in result.nodes:  # ty: ignore[missing-attribute]
                     entities = repo.sensors if entity_type == "sensor" else repo.schedules
                     matches.extend(
                         (repo.location.name, repo.name)
@@ -142,9 +142,9 @@ class DgApiTickApi:
 
                 return matches[0]
             case "RepositoryNotFoundError":
-                raise DagsterPlusClientError(f"Error listing repositories: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error listing repositories: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error listing repositories: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error listing repositories: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

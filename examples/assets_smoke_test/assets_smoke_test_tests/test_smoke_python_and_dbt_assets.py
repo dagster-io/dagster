@@ -30,7 +30,7 @@ def smoke_all_test():
         columns_str = ", ".join(
             [
                 f"{column.name} {column.type}"
-                for column in source_asset.metadata["column_schema"].schema.columns  # ty: ignore[unresolved-attribute]
+                for column in source_asset.metadata["column_schema"].schema.columns  # ty: ignore[missing-attribute]
             ]
         )
         conn.cursor().execute(f"CREATE OR REPLACE TABLE {table_name} ({columns_str})")

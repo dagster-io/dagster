@@ -1053,8 +1053,8 @@ def test_load_with_error_logging(capfd):
             )
         )
 
-        assert result.error  # ty: ignore[unresolved-attribute]
-        assert 'Could not find a repository called "missing_repo_name"' in str(result.error)  # ty: ignore[unresolved-attribute]
+        assert result.error  # ty: ignore[missing-attribute]
+        assert 'Could not find a repository called "missing_repo_name"' in str(result.error)  # ty: ignore[missing-attribute]
 
     finally:
         process.terminate()

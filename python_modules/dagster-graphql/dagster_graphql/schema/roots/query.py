@@ -916,7 +916,7 @@ class GrapheneQuery(graphene.ObjectType):
         def _get_config_type(key: str):
             return graphene_info.context.get_config_type(job_selector, key)
 
-        return GrapheneResourceConnection(  # ty: ignore[invalid-return-type]
+        return GrapheneResourceConnection(  # ty: ignore[invalid-explicit-return]
             resources=[
                 GrapheneResource(_get_config_type, resource_snap)
                 for resource_snap in graphene_info.context.get_resources(job_selector)

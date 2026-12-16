@@ -73,7 +73,7 @@ def test_instance_dagster_cloud_env_vars():
                 },
             }
         ) as test_instance:
-            assert sorted(test_instance.dagster_cloud_api_env_vars) == sorted(  # ty: ignore[unresolved-attribute]
+            assert sorted(test_instance.dagster_cloud_api_env_vars) == sorted(  # ty: ignore[missing-attribute]
                 ["CLOUD_URL", "CLOUD_AGENT_TOKEN", "CLOUD_AGENT_RETRIES"]
             )
 
@@ -203,7 +203,7 @@ def test_isolated_agents():
             "dagster_cloud_api": {"agent_token": "my_agent_token", "url": "my_url"},
         }
     ) as instance:
-        assert not instance.is_using_isolated_agents  # ty: ignore[unresolved-attribute]
+        assert not instance.is_using_isolated_agents  # ty: ignore[missing-attribute]
 
     with instance_for_test(
         {
@@ -219,7 +219,7 @@ def test_isolated_agents():
             "isolated_agents": {"enabled": False},
         }
     ) as instance:
-        assert not instance.is_using_isolated_agents  # ty: ignore[unresolved-attribute]
+        assert not instance.is_using_isolated_agents  # ty: ignore[missing-attribute]
 
     with instance_for_test(
         {
@@ -235,7 +235,7 @@ def test_isolated_agents():
             "isolated_agents": {"enabled": True},
         }
     ) as instance:
-        assert instance.is_using_isolated_agents  # ty: ignore[unresolved-attribute]
+        assert instance.is_using_isolated_agents  # ty: ignore[missing-attribute]
 
     # Backcompat with agent_replicas as config
 
@@ -253,7 +253,7 @@ def test_isolated_agents():
             "agent_replicas": {"enabled": False},
         }
     ) as instance:
-        assert not instance.is_using_isolated_agents  # ty: ignore[unresolved-attribute]
+        assert not instance.is_using_isolated_agents  # ty: ignore[missing-attribute]
 
     with instance_for_test(
         {
@@ -269,7 +269,7 @@ def test_isolated_agents():
             "agent_replicas": {"enabled": True},
         }
     ) as instance:
-        assert instance.is_using_isolated_agents  # ty: ignore[unresolved-attribute]
+        assert instance.is_using_isolated_agents  # ty: ignore[missing-attribute]
 
 
 def test_instance_with_python_logs(dagster_cloud_url):
@@ -314,12 +314,12 @@ def test_instance_deployment_rescope():
         scoped_instance = stack.enter_context(
             DagsterInstance.from_ref(unscoped_instance.ref_for_deployment("bar"))
         )
-        assert scoped_instance.dagit_url == "https://foo.dagster.cloud/bar/"  # ty: ignore[unresolved-attribute]
+        assert scoped_instance.dagit_url == "https://foo.dagster.cloud/bar/"  # ty: ignore[missing-attribute]
 
         rescoped_instance = stack.enter_context(
-            DagsterInstance.from_ref(scoped_instance.ref_for_deployment("baz"))  # ty: ignore[unresolved-attribute]
+            DagsterInstance.from_ref(scoped_instance.ref_for_deployment("baz"))  # ty: ignore[missing-attribute]
         )
-        assert rescoped_instance.dagit_url == "https://foo.dagster.cloud/baz/"  # ty: ignore[unresolved-attribute]
+        assert rescoped_instance.dagit_url == "https://foo.dagster.cloud/baz/"  # ty: ignore[missing-attribute]
 
         multi_deployment_scoped_instance = stack.enter_context(
             gen_agent_instance(
@@ -331,7 +331,7 @@ def test_instance_deployment_rescope():
         rescoped_instance = stack.enter_context(
             DagsterInstance.from_ref(multi_deployment_scoped_instance.ref_for_deployment("staging"))
         )
-        assert rescoped_instance.dagit_url == "https://foo.dagster.cloud/staging/"  # ty: ignore[unresolved-attribute]
+        assert rescoped_instance.dagit_url == "https://foo.dagster.cloud/staging/"  # ty: ignore[missing-attribute]
 
 
 def test_instance_branch_deployments(dagster_cloud_url):
@@ -586,21 +586,21 @@ def test_instance_backcompat(dagster_cloud_url):
             )
 
             assert (
-                "agent_queues" not in user_code_instance_ref.custom_instance_class_data.config_dict  # ty: ignore[unresolved-attribute]
+                "agent_queues" not in user_code_instance_ref.custom_instance_class_data.config_dict  # ty: ignore[missing-attribute, missing-union-attribute]
             )
             assert (
                 "agent_metrics"
-                not in user_code_instance_ref.custom_instance_class_data.config_dict[  # ty: ignore[unresolved-attribute]
+                not in user_code_instance_ref.custom_instance_class_data.config_dict[  # ty: ignore[missing-attribute, missing-union-attribute]
                     "user_code_launcher"
                 ]["config"]
             )
 
             user_code_instance = DagsterInstance.from_ref(user_code_instance_ref)
-            assert not user_code_instance.user_code_launcher.agent_metrics_enabled  # ty: ignore[unresolved-attribute]
+            assert not user_code_instance.user_code_launcher.agent_metrics_enabled  # ty: ignore[missing-attribute]
 
             assert (
-                user_code_instance.dagster_cloud_url  # ty: ignore[unresolved-attribute]
-                == DagsterInstance.from_ref(instance.ref_for_deployment("prod")).dagster_cloud_url  # ty: ignore[unresolved-attribute]
+                user_code_instance.dagster_cloud_url  # ty: ignore[missing-attribute]
+                == DagsterInstance.from_ref(instance.ref_for_deployment("prod")).dagster_cloud_url  # ty: ignore[missing-attribute]
             )
 
 
@@ -624,10 +624,10 @@ def test_user_code_gets_the_token_of_its_deployment(
         agent_ref = instance.ref_for_deployment(deployment_name)
         user_code_ref = get_instance_ref_for_user_code(agent_ref)
 
-        api_config = user_code_ref.custom_instance_class_data.config_dict["dagster_cloud_api"]  # ty: ignore[unresolved-attribute]
+        api_config = user_code_ref.custom_instance_class_data.config_dict["dagster_cloud_api"]  # ty: ignore[missing-attribute, missing-union-attribute]
         assert "user_code_tokens" not in api_config
-        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == expected_token  # ty: ignore[unresolved-attribute]
-        assert DagsterInstance.from_ref(agent_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[unresolved-attribute]
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == expected_token  # ty: ignore[missing-attribute]
+        assert DagsterInstance.from_ref(agent_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[missing-attribute]
 
 
 def test_user_code_keeps_the_agent_token_when_no_token_matches(dagster_cloud_url):
@@ -640,7 +640,7 @@ def test_user_code_keeps_the_agent_token_when_no_token_matches(dagster_cloud_url
     ) as instance:
         user_code_ref = get_instance_ref_for_user_code(instance.ref_for_deployment("staging"))
 
-        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[unresolved-attribute]
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[missing-attribute]
 
 
 def test_user_code_tokens_from_an_environment_variable(dagster_cloud_url):
@@ -654,7 +654,7 @@ def test_user_code_tokens_from_an_environment_variable(dagster_cloud_url):
     ):
         user_code_ref = get_instance_ref_for_user_code(instance.ref_for_deployment("prod"))
 
-        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "prod-token"  # ty: ignore[unresolved-attribute]
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "prod-token"  # ty: ignore[missing-attribute]
 
 
 def test_empty_user_code_tokens_keep_the_agent_token(dagster_cloud_url):
@@ -668,9 +668,9 @@ def test_empty_user_code_tokens_keep_the_agent_token(dagster_cloud_url):
     ):
         user_code_ref = get_instance_ref_for_user_code(instance.ref_for_deployment("prod"))
 
-        api_config = user_code_ref.custom_instance_class_data.config_dict["dagster_cloud_api"]  # ty: ignore[unresolved-attribute]
+        api_config = user_code_ref.custom_instance_class_data.config_dict["dagster_cloud_api"]  # ty: ignore[missing-attribute, missing-union-attribute]
         assert "user_code_tokens" not in api_config
-        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[unresolved-attribute]
+        assert DagsterInstance.from_ref(user_code_ref).dagster_cloud_agent_token == "agent-token"  # ty: ignore[missing-attribute]
 
 
 @pytest.mark.parametrize(

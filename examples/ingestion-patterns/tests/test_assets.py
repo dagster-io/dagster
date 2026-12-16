@@ -9,9 +9,9 @@ from ingestion_patterns.defs.pull_api_ingestion import extract_source_data
 from ingestion_patterns.defs.push_webhook_ingestion import process_webhook_data
 
 from .conftest import (
-    MockAPIClientResource,  # ty: ignore[unresolved-import]
-    MockKafkaConsumerResource,  # ty: ignore[unresolved-import]
-    MockWebhookStorageResource,  # ty: ignore[unresolved-import]
+    MockAPIClientResource,  # ty: ignore[import-not-found, missing-module-member]
+    MockKafkaConsumerResource,  # ty: ignore[import-not-found, missing-module-member]
+    MockWebhookStorageResource,  # ty: ignore[import-not-found, missing-module-member]
 )
 
 

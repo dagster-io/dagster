@@ -1,4 +1,4 @@
-from dagster_iceberg.io_manager.spark import SparkIcebergIOManager  # ty: ignore[unresolved-import]
+from dagster_iceberg.io_manager.spark import SparkIcebergIOManager  # ty: ignore[import-not-found]
 
 SPARK_CONFIG = {
     "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",

@@ -94,28 +94,28 @@ class DgApiRunApi:
         match result.typename__:
             case "Run":
                 stats = None
-                if result.stats.typename__ == "RunStatsSnapshot":  # ty: ignore[unresolved-attribute]
+                if result.stats.typename__ == "RunStatsSnapshot":  # ty: ignore[missing-attribute]
                     stats = DgApiRunStats(
-                        steps_succeeded=result.stats.steps_succeeded,  # ty: ignore[unresolved-attribute]
-                        steps_failed=result.stats.steps_failed,  # ty: ignore[unresolved-attribute]
-                        materializations=result.stats.materializations,  # ty: ignore[unresolved-attribute]
-                        expectations=result.stats.expectations,  # ty: ignore[unresolved-attribute]
+                        steps_succeeded=result.stats.steps_succeeded,  # ty: ignore[missing-attribute]
+                        steps_failed=result.stats.steps_failed,  # ty: ignore[missing-attribute]
+                        materializations=result.stats.materializations,  # ty: ignore[missing-attribute]
+                        expectations=result.stats.expectations,  # ty: ignore[missing-attribute]
                     )
                 return DgApiRun(
-                    id=result.run_id,  # ty: ignore[unresolved-attribute]
-                    status=result.status,  # ty: ignore[unresolved-attribute]
-                    created_at=result.creation_time,  # ty: ignore[unresolved-attribute]
-                    started_at=result.start_time,  # ty: ignore[unresolved-attribute]
-                    ended_at=result.end_time,  # ty: ignore[unresolved-attribute]
-                    job_name=result.job_name,  # ty: ignore[unresolved-attribute]
-                    tags=[DgApiRunTag(key=t.key, value=t.value) for t in result.tags],  # ty: ignore[unresolved-attribute]
-                    run_config_yaml=result.run_config_yaml,  # ty: ignore[unresolved-attribute]
+                    id=result.run_id,  # ty: ignore[missing-attribute]
+                    status=result.status,  # ty: ignore[missing-attribute]
+                    created_at=result.creation_time,  # ty: ignore[missing-attribute]
+                    started_at=result.start_time,  # ty: ignore[missing-attribute]
+                    ended_at=result.end_time,  # ty: ignore[missing-attribute]
+                    job_name=result.job_name,  # ty: ignore[missing-attribute]
+                    tags=[DgApiRunTag(key=t.key, value=t.value) for t in result.tags],  # ty: ignore[missing-attribute]
+                    run_config_yaml=result.run_config_yaml,  # ty: ignore[missing-attribute]
                     stats=stats,
                 )
             case "RunNotFoundError":
-                raise DagsterPlusClientError(f"Run not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Run not found: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching run: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching run: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -148,14 +148,14 @@ class DgApiRunApi:
                             job_name=r.job_name,
                             tags=[DgApiRunTag(key=t.key, value=t.value) for t in r.tags],
                         )
-                        for r in result.results  # ty: ignore[unresolved-attribute]
+                        for r in result.results  # ty: ignore[missing-attribute]
                     ],
-                    total=result.count,  # ty: ignore[unresolved-attribute]
+                    total=result.count,  # ty: ignore[missing-attribute]
                 )
             case "InvalidPipelineRunsFilterError":
-                raise DagsterPlusClientError(f"Invalid runs filter: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Invalid runs filter: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching runs: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching runs: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -252,39 +252,39 @@ class DgApiRunApi:
         match result.typename__:
             case "LaunchRunSuccess":
                 return DgApiRunLaunchResult(
-                    run_id=result.run.run_id,  # ty: ignore[unresolved-attribute]
-                    status=result.run.status,  # ty: ignore[unresolved-attribute]
-                    job_name=result.run.job_name,  # ty: ignore[unresolved-attribute]
+                    run_id=result.run.run_id,  # ty: ignore[missing-attribute]
+                    status=result.run.status,  # ty: ignore[missing-attribute]
+                    job_name=result.run.job_name,  # ty: ignore[missing-attribute]
                 )
             case "RunConfigValidationInvalid":
-                joined = "\n  ".join(e.message for e in result.errors)  # ty: ignore[unresolved-attribute]
+                joined = "\n  ".join(e.message for e in result.errors)  # ty: ignore[missing-attribute]
                 raise DagsterPlusClientError(f"Invalid run config:\n  {joined}")
             case "PipelineNotFoundError":
-                raise DagsterPlusClientError(f"Job not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Job not found: {result.message}")  # ty: ignore[missing-attribute]
             case "InvalidStepError":
                 raise DagsterPlusClientError(
-                    f"Invalid step key: {result.invalid_step_key}"  # ty: ignore[unresolved-attribute]
+                    f"Invalid step key: {result.invalid_step_key}"  # ty: ignore[missing-attribute]
                 )
             case "InvalidOutputError":
                 raise DagsterPlusClientError(
-                    f"Invalid output `{result.invalid_output_name}` on step `{result.step_key}`"  # ty: ignore[unresolved-attribute]
+                    f"Invalid output `{result.invalid_output_name}` on step `{result.step_key}`"  # ty: ignore[missing-attribute]
                 )
             case "InvalidSubsetError":
-                raise DagsterPlusClientError(f"Invalid subset: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Invalid subset: {result.message}")  # ty: ignore[missing-attribute]
             case "PresetNotFoundError":
-                raise DagsterPlusClientError(f"Preset not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Preset not found: {result.message}")  # ty: ignore[missing-attribute]
             case "ConflictingExecutionParamsError":
                 raise DagsterPlusClientError(
-                    f"Conflicting execution params: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Conflicting execution params: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "NoModeProvidedError":
-                raise DagsterPlusClientError(f"No mode provided: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"No mode provided: {result.message}")  # ty: ignore[missing-attribute]
             case "RunConflict":
-                raise DagsterPlusClientError(f"Run conflict: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Run conflict: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Unauthorized: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Unauthorized: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error launching run: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error launching run: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -294,17 +294,17 @@ class DgApiRunApi:
         match result.typename__:
             case "TerminateRunSuccess":
                 return DgApiRunTerminateResult(
-                    run_id=result.run.run_id,  # ty: ignore[unresolved-attribute]
-                    status=result.run.status,  # ty: ignore[unresolved-attribute]
+                    run_id=result.run.run_id,  # ty: ignore[missing-attribute]
+                    status=result.run.status,  # ty: ignore[missing-attribute]
                 )
             case "TerminateRunFailure":
-                raise DagsterPlusClientError(f"Could not terminate run: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Could not terminate run: {result.message}")  # ty: ignore[missing-attribute]
             case "RunNotFoundError":
-                raise DagsterPlusClientError(f"Run not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Run not found: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Unauthorized: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Unauthorized: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error terminating run: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error terminating run: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -327,11 +327,11 @@ class DgApiRunApi:
         match result.typename__:
             case "LaunchRunSuccess":
                 return DgApiRunReexecuteResult(
-                    run_id=result.run.run_id,  # ty: ignore[unresolved-attribute]
-                    status=result.run.status,  # ty: ignore[unresolved-attribute]
-                    job_name=result.run.job_name,  # ty: ignore[unresolved-attribute]
-                    root_run_id=result.run.root_run_id,  # ty: ignore[unresolved-attribute]
-                    parent_run_id=result.run.parent_run_id,  # ty: ignore[unresolved-attribute]
+                    run_id=result.run.run_id,  # ty: ignore[missing-attribute]
+                    status=result.run.status,  # ty: ignore[missing-attribute]
+                    job_name=result.run.job_name,  # ty: ignore[missing-attribute]
+                    root_run_id=result.run.root_run_id,  # ty: ignore[missing-attribute]
+                    parent_run_id=result.run.parent_run_id,  # ty: ignore[missing-attribute]
                 )
             case _:
                 raise error_for_typename(result.typename__)(
@@ -357,10 +357,10 @@ class DgApiRunApi:
         match result.typename__:
             case "LaunchBackfillSuccess":
                 return DgApiBackfillReexecuteResult(
-                    backfill_id=result.backfill_id,  # ty: ignore[unresolved-attribute]
+                    backfill_id=result.backfill_id,  # ty: ignore[missing-attribute]
                     launched_run_ids=[
                         run_id
-                        for run_id in (result.launched_run_ids or [])  # ty: ignore[unresolved-attribute]
+                        for run_id in (result.launched_run_ids or [])  # ty: ignore[missing-attribute]
                         if run_id is not None
                     ],
                 )
@@ -437,11 +437,11 @@ class DgApiRunApi:
         ).partition_sets_or_error
         match result.typename__:
             case "PartitionSets":
-                names = [s.name for s in result.results]  # ty: ignore[unresolved-attribute]
+                names = [s.name for s in result.results]  # ty: ignore[missing-attribute]
             case "PipelineNotFoundError":
-                raise DagsterPlusClientError(f"Job not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Job not found: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error finding partitions: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error finding partitions: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
         if len(names) != 1:
@@ -480,7 +480,7 @@ class DgApiRunApi:
 
         match result.typename__:
             case "LaunchBackfillSuccess":
-                return DgApiBackfillIdResult(backfill_id=result.backfill_id)  # ty: ignore[unresolved-attribute]
+                return DgApiBackfillIdResult(backfill_id=result.backfill_id)  # ty: ignore[missing-attribute]
             case _:
                 raise error_for_typename(result.typename__)(
                     f"Error launching backfill: {_launch_error(result)}"
@@ -492,32 +492,32 @@ class DgApiRunApi:
         match result.typename__:
             case "PartitionBackfill":
                 b = result
-                asset_data = b.asset_backfill_data  # ty: ignore[unresolved-attribute]
+                asset_data = b.asset_backfill_data  # ty: ignore[missing-attribute]
                 asset_statuses = (
                     [_build_asset_backfill_status(s) for s in asset_data.asset_backfill_statuses]
                     if asset_data is not None
                     else []
                 )
                 return DgApiBackfill(
-                    id=b.id,  # ty: ignore[unresolved-attribute]
-                    status=b.status,  # ty: ignore[unresolved-attribute]
-                    is_asset_backfill=b.is_asset_backfill,  # ty: ignore[unresolved-attribute]
-                    job_name=b.job_name,  # ty: ignore[unresolved-attribute]
-                    creation_time=b.creation_time,  # ty: ignore[unresolved-attribute]
-                    end_timestamp=b.end_timestamp,  # ty: ignore[unresolved-attribute]
-                    num_partitions=b.num_partitions,  # ty: ignore[unresolved-attribute]
-                    num_cancelable=None if b.is_asset_backfill else b.num_cancelable,  # ty: ignore[unresolved-attribute]
-                    error=b.error.message if b.error else None,  # ty: ignore[unresolved-attribute]
+                    id=b.id,  # ty: ignore[missing-attribute]
+                    status=b.status,  # ty: ignore[missing-attribute]
+                    is_asset_backfill=b.is_asset_backfill,  # ty: ignore[missing-attribute]
+                    job_name=b.job_name,  # ty: ignore[missing-attribute]
+                    creation_time=b.creation_time,  # ty: ignore[missing-attribute]
+                    end_timestamp=b.end_timestamp,  # ty: ignore[missing-attribute]
+                    num_partitions=b.num_partitions,  # ty: ignore[missing-attribute]
+                    num_cancelable=None if b.is_asset_backfill else b.num_cancelable,  # ty: ignore[missing-attribute]
+                    error=b.error.message if b.error else None,  # ty: ignore[missing-attribute]
                     asset_statuses=asset_statuses,
                     run_status_counts=[
                         DgApiBackfillRunStatusCount(run_status=c.run_status, count=c.count)
-                        for c in b.partition_status_counts  # ty: ignore[unresolved-attribute]
+                        for c in b.partition_status_counts  # ty: ignore[missing-attribute]
                     ],
                 )
             case "BackfillNotFoundError":
-                raise DagsterPlusClientError(f"Backfill not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Backfill not found: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching backfill: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -527,11 +527,11 @@ class DgApiRunApi:
         ).partition_backfill_or_error
         match result.typename__:
             case "PartitionBackfill":
-                return result.status  # ty: ignore[unresolved-attribute]
+                return result.status  # ty: ignore[missing-attribute]
             case "BackfillNotFoundError":
-                raise DagsterPlusClientError(f"Backfill not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Backfill not found: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching backfill: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -548,11 +548,11 @@ class DgApiRunApi:
 
         match result.typename__:
             case "CancelBackfillSuccess":
-                return DgApiBackfillIdResult(backfill_id=result.backfill_id)  # ty: ignore[unresolved-attribute]
+                return DgApiBackfillIdResult(backfill_id=result.backfill_id)  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error canceling backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error canceling backfill: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error canceling backfill: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error canceling backfill: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

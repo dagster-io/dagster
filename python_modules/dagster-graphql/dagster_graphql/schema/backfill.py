@@ -141,21 +141,21 @@ class GrapheneBulkActionStatus(graphene.Enum):
         # the pyright ignores are required because GrapheneBulkActionStatus.STATUS and GrapheneRunStatus.STATUS
         # are interpreted as a Literal string during static analysis, but it is actually an Enum value
         if self.args[0] == GrapheneBulkActionStatus.REQUESTED.value:
-            return GrapheneRunStatus.STARTED  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.STARTED  # ty: ignore[invalid-explicit-return]
         if self.args[0] == GrapheneBulkActionStatus.COMPLETED.value:
-            return GrapheneRunStatus.SUCCESS  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.SUCCESS  # ty: ignore[invalid-explicit-return]
         if self.args[0] == GrapheneBulkActionStatus.COMPLETED_SUCCESS.value:
-            return GrapheneRunStatus.SUCCESS  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.SUCCESS  # ty: ignore[invalid-explicit-return]
         if self.args[0] == GrapheneBulkActionStatus.COMPLETED_FAILED.value:
-            return GrapheneRunStatus.FAILURE  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.FAILURE  # ty: ignore[invalid-explicit-return]
         if self.args[0] == GrapheneBulkActionStatus.FAILED.value:
-            return GrapheneRunStatus.FAILURE  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.FAILURE  # ty: ignore[invalid-explicit-return]
         if self.args[0] == GrapheneBulkActionStatus.CANCELED.value:
-            return GrapheneRunStatus.CANCELED  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.CANCELED  # ty: ignore[invalid-explicit-return]
         if self.args[0] == GrapheneBulkActionStatus.CANCELING.value:
-            return GrapheneRunStatus.CANCELING  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.CANCELING  # ty: ignore[invalid-explicit-return]
         if self.args[0] == GrapheneBulkActionStatus.FAILING.value:
-            return GrapheneRunStatus.FAILURE  # ty: ignore[invalid-return-type]
+            return GrapheneRunStatus.FAILURE  # ty: ignore[invalid-explicit-return]
 
         raise DagsterInvariantViolationError(
             f"Unable to convert BulkActionStatus {self.args[0]} to a RunStatus. {self.args[0]} is an unknown status."
@@ -485,7 +485,7 @@ class GraphenePartitionBackfill(graphene.ObjectType):
 
     @property
     def creation_timestamp(self) -> float:
-        return self.timestamp  # ty: ignore[invalid-return-type]
+        return self.timestamp  # ty: ignore[invalid-explicit-return]
 
     def resolve_unfinishedRuns(
         self, graphene_info: ResolveInfo, limit: int | None = None
@@ -621,7 +621,7 @@ class GraphenePartitionBackfill(graphene.ObjectType):
         if not root_partitions_subset:
             return None
 
-        return GrapheneAssetBackfillTargetPartitions(root_partitions_subset)  # ty: ignore[invalid-return-type]
+        return GrapheneAssetBackfillTargetPartitions(root_partitions_subset)  # ty: ignore[invalid-explicit-return]
 
     def resolve_assetBackfillData(
         self, graphene_info: ResolveInfo

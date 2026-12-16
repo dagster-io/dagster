@@ -607,7 +607,7 @@ def test_job_init_failure():
     event = result.all_events[-1]
     assert event.event_type_value == "PIPELINE_FAILURE"
     assert event.job_failure_data  # ty: ignore[redundant-condition]
-    assert mem_instance.get_run_by_id(result.run_id).is_failure_or_canceled  # ty: ignore[unresolved-attribute]
+    assert mem_instance.get_run_by_id(result.run_id).is_failure_or_canceled  # ty: ignore[missing-attribute, missing-union-attribute]
 
     with dg.instance_for_test() as fs_instance:
         result = failing_init_job.execute_in_process(
@@ -619,7 +619,7 @@ def test_job_init_failure():
         event = result.get_run_failure_event()
         assert event.event_type_value == "PIPELINE_FAILURE"
         assert event.job_failure_data  # ty: ignore[redundant-condition]
-        assert fs_instance.get_run_by_id(result.run_id).is_failure_or_canceled  # ty: ignore[unresolved-attribute]
+        assert fs_instance.get_run_by_id(result.run_id).is_failure_or_canceled  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def get_retry_job() -> dg.JobDefinition:
@@ -909,7 +909,7 @@ def test_selector_with_subset_for_execution():
         def_one()
         def_two()
 
-    assert pipe.get_subset(op_selection=["def_two"]).op_selection_data.resolved_op_selection == {  # ty: ignore[unresolved-attribute]
+    assert pipe.get_subset(op_selection=["def_two"]).op_selection_data.resolved_op_selection == {  # ty: ignore[missing-attribute, missing-union-attribute]
         "def_two"
     }
 

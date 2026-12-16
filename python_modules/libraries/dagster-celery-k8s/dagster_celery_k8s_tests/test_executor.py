@@ -68,7 +68,7 @@ def celery_mock():
                         "execute_step_args_packed",
                     )
                 )
-                args = execute_step_args.get_command_args()  # ty: ignore[unresolved-attribute]
+                args = execute_step_args.get_command_args()  # ty: ignore[missing-attribute]
                 result = subprocess.run(args, check=True, capture_output=True)
                 raw_logs = result.stdout
 

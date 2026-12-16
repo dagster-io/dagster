@@ -779,7 +779,7 @@ class DirectOpExecutionContext(OpExecutionContext, BaseDirectExecutionContext):
         )
         return self._execution_properties.typed_event_stream_error_message
 
-    def set_requires_typed_event_stream(self, *, error_message: str | None) -> None:  # ty: ignore[invalid-method-override]
+    def set_requires_typed_event_stream(self, *, error_message: str | None) -> None:  # ty: ignore[incompatible-method-override]
         self._check_bound_to_invocation(fn_name="set_requires_typed_event_stream", fn_type="method")
         self._execution_properties.requires_typed_event_stream = True
         self._execution_properties.typed_event_stream_error_message = error_message

@@ -60,7 +60,7 @@ class PipesPrefectTaskClient(BasePipesPrefectClient):
     def _is_dagster_maintained(cls) -> bool:
         return True
 
-    def _launch(  # ty: ignore[invalid-method-override]
+    def _launch(  # ty: ignore[incompatible-method-override]
         self,
         *,
         context: OpExecutionContext | AssetExecutionContext,

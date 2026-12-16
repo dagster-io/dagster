@@ -2,7 +2,7 @@
 
 import ast
 
-from ariadne_codegen.plugins.base import Plugin  # ty: ignore[unresolved-import]
+from ariadne_codegen.plugins.base import Plugin  # ty: ignore[import-not-found]
 from graphql import FragmentDefinitionNode
 
 # builtin generics whose args python 3.10 refuses to resolve, and their typing equivalents

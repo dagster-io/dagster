@@ -54,7 +54,7 @@ def fetch_row_count_metadata(
             " will not be included in the event. This can occur when a dlt source yields no data."
         )
         return TableMetadataSet(row_count=None, storage_kind=storage_kind)
-    table_name = jobs_metadata[0].get("table_name")  # ty: ignore[unresolved-attribute]
+    table_name = jobs_metadata[0].get("table_name")  # ty: ignore[missing-attribute]
     try:
         return TableMetadataSet(
             row_count=_fetch_row_count(dlt_pipeline, table_name),

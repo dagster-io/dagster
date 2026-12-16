@@ -151,7 +151,7 @@ def test_fivetran_asset_run(tables, infer_missing_tables, should_error, schema_p
             ]
             assert len(asset_materializations) == 4 if infer_missing_tables else 3
             found_asset_keys = set(
-                mat.event_specific_data.materialization.asset_key  # ty: ignore[unresolved-attribute]
+                mat.event_specific_data.materialization.asset_key  # ty: ignore[missing-attribute, missing-union-attribute]
                 for mat in asset_materializations
             )
             if schema_prefix:

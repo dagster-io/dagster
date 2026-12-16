@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 class StepKindSerializer(EnumSerializer["StepKind"]):
-    def unpack(self, storage_str: str) -> "StepKind":  # ty: ignore[invalid-method-override]
+    def unpack(self, storage_str: str) -> "StepKind":  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         # old name for unresolved mapped
         if storage_str == "UNRESOLVED":
             return StepKind.UNRESOLVED_MAPPED

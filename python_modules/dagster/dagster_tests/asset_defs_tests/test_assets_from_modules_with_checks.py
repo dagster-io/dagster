@@ -12,9 +12,9 @@ def test_load():
     assets = dg.load_assets_from_current_module()
 
     assert len(assets) == 1
-    assert assets[0].key == dg.AssetKey(["my_asset"])  # ty: ignore[unresolved-attribute]
-    assert len(assets[0].check_specs) == 1  # ty: ignore[invalid-argument-type,unresolved-attribute]
-    assert next(iter(assets[0].check_specs)).asset_key == dg.AssetKey(["my_asset"])  # ty: ignore[unresolved-attribute]
+    assert assets[0].key == dg.AssetKey(["my_asset"])  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert len(assets[0].check_specs) == 1  # ty: ignore[invalid-argument-type, missing-attribute, missing-union-attribute]
+    assert next(iter(assets[0].check_specs)).asset_key == dg.AssetKey(["my_asset"])  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_materialize():
@@ -30,9 +30,9 @@ def test_prefix_load():
     assets = dg.load_assets_from_current_module(key_prefix="foo")
 
     assert len(assets) == 1
-    assert assets[0].key == dg.AssetKey(["foo", "my_asset"])  # ty: ignore[unresolved-attribute]
-    assert len(assets[0].check_specs) == 1  # ty: ignore[invalid-argument-type,unresolved-attribute]
-    assert next(iter(assets[0].check_specs)).asset_key == dg.AssetKey(["foo", "my_asset"])  # ty: ignore[unresolved-attribute]
+    assert assets[0].key == dg.AssetKey(["foo", "my_asset"])  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert len(assets[0].check_specs) == 1  # ty: ignore[invalid-argument-type, missing-attribute, missing-union-attribute]
+    assert next(iter(assets[0].check_specs)).asset_key == dg.AssetKey(["foo", "my_asset"])  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_prefix_materialize():

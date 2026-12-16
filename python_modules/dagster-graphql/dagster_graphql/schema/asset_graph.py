@@ -1547,7 +1547,7 @@ class GrapheneAssetNode(graphene.ObjectType):
     ) -> GrapheneAssetCheckOrError:
         validation_error = check_asset_checks_support(graphene_info, self._repository_handle)
         if validation_error:
-            return validation_error  # ty: ignore[invalid-return-type]
+            return validation_error  # ty: ignore[invalid-explicit-return]
 
         remote_check_nodes = graphene_info.context.asset_graph.get_checks_for_asset(
             self._asset_node_snap.asset_key
@@ -1564,10 +1564,10 @@ class GrapheneAssetNode(graphene.ObjectType):
             None,
         )
         if not matching_node:
-            return GrapheneAssetCheckNotFoundError(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetCheckNotFoundError(  # ty: ignore[invalid-explicit-return]
                 message=f"Asset check '{checkName}' not found for asset '{self._asset_node_snap.asset_key.to_user_string()}'"
             )
-        return GrapheneAssetCheck(matching_node)  # ty: ignore[invalid-return-type]
+        return GrapheneAssetCheck(matching_node)  # ty: ignore[invalid-explicit-return]
 
     def resolve_assetChecksOrError(
         self,

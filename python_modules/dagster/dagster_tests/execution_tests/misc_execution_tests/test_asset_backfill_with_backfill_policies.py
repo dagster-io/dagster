@@ -454,21 +454,21 @@ def test_asset_backfill_status_count_with_backfill_policies():
     counts = completed_backfill_data.get_backfill_status_per_asset_key(asset_graph)
 
     assert counts[0].asset_key == unpartitioned_upstream_of_partitioned.key
-    assert counts[0].backfill_status == AssetBackfillStatus.MATERIALIZED  # ty: ignore[unresolved-attribute]
+    assert counts[0].backfill_status == AssetBackfillStatus.MATERIALIZED  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert counts[1].asset_key == upstream_daily_partitioned_asset.key
     assert (
-        counts[1].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[unresolved-attribute]
+        counts[1].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[missing-attribute, missing-union-attribute]
         == num_of_daily_partitions
     )
-    assert counts[1].num_targeted_partitions == num_of_daily_partitions  # ty: ignore[unresolved-attribute]
+    assert counts[1].num_targeted_partitions == num_of_daily_partitions  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert counts[2].asset_key == downstream_weekly_partitioned_asset.key
     assert (
-        counts[2].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[unresolved-attribute]
+        counts[2].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[missing-attribute, missing-union-attribute]
         == num_of_weekly_partitions
     )
-    assert counts[2].num_targeted_partitions == num_of_weekly_partitions  # ty: ignore[unresolved-attribute]
+    assert counts[2].num_targeted_partitions == num_of_weekly_partitions  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_backfill_run_contains_more_than_one_asset():
@@ -542,39 +542,39 @@ def test_backfill_run_contains_more_than_one_asset():
 
     assert counts[0].asset_key == upstream_a.key
     assert (
-        counts[0].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[unresolved-attribute]
+        counts[0].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[missing-attribute, missing-union-attribute]
         == upstream_num_of_partitions
     )
-    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[0].num_targeted_partitions == upstream_num_of_partitions  # ty: ignore[unresolved-attribute]
+    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[0].num_targeted_partitions == upstream_num_of_partitions  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert counts[1].asset_key == upstream_b.key
     assert (
-        counts[1].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[unresolved-attribute]
+        counts[1].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[missing-attribute, missing-union-attribute]
         == upstream_num_of_partitions
     )
-    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[1].num_targeted_partitions == upstream_num_of_partitions  # ty: ignore[unresolved-attribute]
+    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[1].num_targeted_partitions == upstream_num_of_partitions  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert counts[2].asset_key == downstream_a.key
     assert (
-        counts[2].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[unresolved-attribute]
+        counts[2].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[missing-attribute, missing-union-attribute]
         == downstream_num_of_partitions
     )
-    assert counts[2].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[2].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[2].num_targeted_partitions == downstream_num_of_partitions  # ty: ignore[unresolved-attribute]
+    assert counts[2].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[2].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[2].num_targeted_partitions == downstream_num_of_partitions  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert counts[3].asset_key == downstream_b.key
     assert (
-        counts[3].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[unresolved-attribute]
+        counts[3].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED]  # ty: ignore[missing-attribute, missing-union-attribute]
         == downstream_num_of_partitions
     )
-    assert counts[3].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[3].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[3].num_targeted_partitions == downstream_num_of_partitions  # ty: ignore[unresolved-attribute]
+    assert counts[3].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[3].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[3].num_targeted_partitions == downstream_num_of_partitions  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_dynamic_partitions_multi_run_backfill_policy():
@@ -784,18 +784,18 @@ def test_assets_backfill_with_partition_mapping_run_to_complete(same_partitions)
 
     counts = completed_backfill_data.get_backfill_status_per_asset_key(asset_graph)
     assert counts[0].asset_key == upstream_a.key
-    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED] == 3  # ty: ignore[unresolved-attribute]
-    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[unresolved-attribute]
+    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED] == 3  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[0].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert counts[1].asset_key == downstream_b.key
     assert (
-        counts[1].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED] == 3  # ty: ignore[unresolved-attribute]
+        counts[1].partitions_counts_by_status[AssetBackfillStatus.MATERIALIZED] == 3  # ty: ignore[missing-attribute, missing-union-attribute]
         if same_partitions
         else 6
     )
-    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[unresolved-attribute]
-    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[unresolved-attribute]
+    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.FAILED] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert counts[1].partitions_counts_by_status[AssetBackfillStatus.IN_PROGRESS] == 0  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_assets_backfill_with_partition_mapping_without_backfill_policy():

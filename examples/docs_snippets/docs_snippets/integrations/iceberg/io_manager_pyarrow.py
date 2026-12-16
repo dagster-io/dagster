@@ -1,7 +1,7 @@
 import pandas as pd
 import pyarrow as pa
-from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[unresolved-import]
-from dagster_iceberg.io_manager.arrow import PyArrowIcebergIOManager  # ty: ignore[unresolved-import]
+from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[import-not-found]
+from dagster_iceberg.io_manager.arrow import PyArrowIcebergIOManager  # ty: ignore[import-not-found]
 
 from dagster import Definitions, asset
 

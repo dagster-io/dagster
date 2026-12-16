@@ -2,7 +2,7 @@
 
 import time
 
-import dspy  # ty: ignore[unresolved-import]
+import dspy  # ty: ignore[import-not-found]
 
 from .puzzle import ConnectionsGameLogic, Puzzle, create_game_state
 

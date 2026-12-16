@@ -1,7 +1,7 @@
-import daft as da  # ty: ignore[unresolved-import]
+import daft as da  # ty: ignore[import-not-found]
 import pandas as pd
-from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[unresolved-import]
-from dagster_iceberg.io_manager.daft import DaftIcebergIOManager  # ty: ignore[unresolved-import]
+from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[import-not-found]
+from dagster_iceberg.io_manager.daft import DaftIcebergIOManager  # ty: ignore[import-not-found]
 
 from dagster import Definitions, asset
 

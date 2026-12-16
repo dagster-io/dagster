@@ -121,7 +121,7 @@ def schedule(
         check.callable_param(fn, "fn")
         validate_resource_annotated_function(fn)
 
-        schedule_name = name or fn.__name__  # ty: ignore[unresolved-attribute]
+        schedule_name = name or fn.__name__  # ty: ignore[missing-attribute]
 
         validated_tags = None
 

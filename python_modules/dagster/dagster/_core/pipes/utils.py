@@ -152,7 +152,7 @@ class PipesFileMessageReader(PipesMessageReader):
         )
         self._cleanup_file = cleanup_file
 
-    def on_launched(self, params: PipesLaunchedData) -> None:  # ty: ignore[invalid-method-override]
+    def on_launched(self, params: PipesLaunchedData) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         self.launched_payload = params
 
     @contextmanager

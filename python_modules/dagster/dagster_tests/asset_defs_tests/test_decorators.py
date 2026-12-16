@@ -456,8 +456,8 @@ def test_infer_output_dagster_type():
     def my_asset() -> str:
         return "foo"
 
-    assert my_asset.op.outs["result"].dagster_type.display_name == "String"  # ty: ignore[unresolved-attribute]
-    assert my_asset.op.outs["result"].dagster_type.typing_type == str  # ty: ignore[unresolved-attribute]
+    assert my_asset.op.outs["result"].dagster_type.display_name == "String"  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert my_asset.op.outs["result"].dagster_type.typing_type == str  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_infer_output_dagster_type_none():
@@ -465,8 +465,8 @@ def test_infer_output_dagster_type_none():
     def my_asset() -> None:
         pass
 
-    assert my_asset.op.outs["result"].dagster_type.typing_type == type(None)  # ty: ignore[unresolved-attribute]
-    assert my_asset.op.outs["result"].dagster_type.display_name == "Nothing"  # ty: ignore[unresolved-attribute]
+    assert my_asset.op.outs["result"].dagster_type.typing_type == type(None)  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert my_asset.op.outs["result"].dagster_type.display_name == "Nothing"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_infer_output_dagster_type_empty():
@@ -474,8 +474,8 @@ def test_infer_output_dagster_type_empty():
     def my_asset():
         pass
 
-    assert my_asset.op.outs["result"].dagster_type.typing_type is Any  # ty: ignore[unresolved-attribute]
-    assert my_asset.op.outs["result"].dagster_type.display_name == "Any"  # ty: ignore[unresolved-attribute]
+    assert my_asset.op.outs["result"].dagster_type.typing_type is Any  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert my_asset.op.outs["result"].dagster_type.display_name == "Any"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_asset_with_docstring_description():
@@ -742,7 +742,7 @@ def test_asset_io_manager_def():
 
     # If IO manager def is passed directly, then it doesn't appear as a
     # required resource key on the underlying op.
-    assert set(the_asset.node_def.required_resource_keys) == set()  # ty: ignore[unresolved-attribute]
+    assert set(the_asset.node_def.required_resource_keys) == set()  # ty: ignore[missing-attribute]
 
     @dg.asset(io_manager_key="blah", resource_defs={"blah": the_manager})
     def other_asset():
@@ -750,7 +750,7 @@ def test_asset_io_manager_def():
 
     # If IO manager def is provided as a resource def, it appears in required
     # resource keys on the underlying op.
-    assert set(other_asset.node_def.required_resource_keys) == {"blah"}  # ty: ignore[unresolved-attribute]
+    assert set(other_asset.node_def.required_resource_keys) == {"blah"}  # ty: ignore[missing-attribute]
 
 
 def test_asset_retry_policy():

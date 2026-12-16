@@ -55,9 +55,9 @@ def test_fs_stores():
             result = simple.execute_in_process(instance=instance)
 
             assert run_store.has_run(result.run_id)
-            assert instance.get_run_by_id(result.run_id).status == DagsterRunStatus.SUCCESS  # ty: ignore[unresolved-attribute]
+            assert instance.get_run_by_id(result.run_id).status == DagsterRunStatus.SUCCESS  # ty: ignore[missing-attribute, missing-union-attribute]
             assert DagsterEventType.PIPELINE_SUCCESS in [
-                event.dagster_event.event_type  # ty: ignore[unresolved-attribute]
+                event.dagster_event.event_type  # ty: ignore[missing-attribute, missing-union-attribute]
                 for event in event_store.get_logs_for_run(result.run_id)
                 if event.is_dagster_event
             ]
@@ -291,7 +291,7 @@ def test_threadsafe_local_temp_instance():
     shared = DagsterInstance.local_temp()
 
     def _run(_):
-        shared.root_directory  # noqa: B018  # ty: ignore[unresolved-attribute]
+        shared.root_directory  # noqa: B018  # ty: ignore[missing-attribute, missing-union-attribute]
         with DagsterInstance.local_temp() as instance:
             instance.root_directory  # noqa: B018
         return True

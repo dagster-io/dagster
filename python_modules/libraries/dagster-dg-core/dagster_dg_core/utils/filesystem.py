@@ -33,7 +33,7 @@ class PathChangeHandler(FileSystemEventHandler):
         )
         self.clear_and_execute(self._prev_hash)
 
-    def dispatch(self, _event: FileSystemEvent):  # ty: ignore[invalid-method-override]
+    def dispatch(self, _event: FileSystemEvent):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         new_hash = hash_paths(self._paths, self._includes, self._excludes, error_on_missing=False)
 
         if new_hash != self._prev_hash:

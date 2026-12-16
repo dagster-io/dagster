@@ -111,7 +111,7 @@ def generate_oss_permissions():
 def _are_dagster_cloud_packages_available():
     """Check if dagster_cloud_dagit is available (not in OSS repo or CI OSS-only environments)."""
     try:
-        import dagster_cloud_dagit  # noqa: F401  # ty: ignore[unresolved-import]
+        import dagster_cloud_dagit  # noqa: F401  # ty: ignore[import-not-found]
 
         return True
     except ImportError:
@@ -149,7 +149,7 @@ def main():
     generate_oss_permissions()
 
     if _are_dagster_cloud_packages_available():
-        from dagster_cloud_dagit.graphql.schema import create_dagster_cloud_dagit_schema  # ty: ignore[unresolved-import]
+        from dagster_cloud_dagit.graphql.schema import create_dagster_cloud_dagit_schema  # ty: ignore[import-not-found]
 
         app_cloud_gql_schema = create_dagster_cloud_dagit_schema().graphql_schema
 

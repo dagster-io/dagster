@@ -288,7 +288,7 @@ def create_k8s_job_task(celery_app, **task_kwargs):
         )
         check.inst_param(execute_step_args, "execute_step_args", ExecuteStepArgs)
         check.invariant(
-            len(execute_step_args.step_keys_to_execute) == 1,  # ty: ignore[unresolved-attribute]
+            len(execute_step_args.step_keys_to_execute) == 1,  # ty: ignore[missing-attribute]
             "Celery K8s task executor can only execute 1 step at a time",
         )
 
@@ -316,13 +316,13 @@ def create_k8s_job_task(celery_app, **task_kwargs):
             kubernetes.config.load_kube_config(kubeconfig_file)
 
         api_client = DagsterKubernetesClient.production_client()
-        instance = DagsterInstance.from_ref(execute_step_args.instance_ref)  # ty: ignore[unresolved-attribute]
+        instance = DagsterInstance.from_ref(execute_step_args.instance_ref)  # ty: ignore[missing-attribute]
         dagster_run = check.not_none(
-            instance.get_run_by_id(execute_step_args.run_id),  # ty: ignore[unresolved-attribute]
-            f"Could not load run {execute_step_args.run_id}",  # ty: ignore[unresolved-attribute]
+            instance.get_run_by_id(execute_step_args.run_id),  # ty: ignore[missing-attribute]
+            f"Could not load run {execute_step_args.run_id}",  # ty: ignore[missing-attribute]
         )
 
-        step_key = execute_step_args.step_keys_to_execute[0]  # ty: ignore[unresolved-attribute]
+        step_key = execute_step_args.step_keys_to_execute[0]  # ty: ignore[missing-attribute]
 
         celery_worker_name = self.request.hostname
         celery_pod_name = os.environ.get("HOSTNAME")
@@ -354,9 +354,9 @@ def create_k8s_job_task(celery_app, **task_kwargs):
             return []
 
         # Ensure we stay below k8s name length limits
-        k8s_name_key = get_k8s_job_name(execute_step_args.run_id, step_key)  # ty: ignore[unresolved-attribute]
+        k8s_name_key = get_k8s_job_name(execute_step_args.run_id, step_key)  # ty: ignore[missing-attribute]
 
-        retry_state = execute_step_args.known_state.get_retry_state()  # ty: ignore[unresolved-attribute]
+        retry_state = execute_step_args.known_state.get_retry_state()  # ty: ignore[missing-attribute]
 
         if retry_state.get_attempt_count(step_key):
             attempt_number = retry_state.get_attempt_count(step_key)
@@ -366,18 +366,18 @@ def create_k8s_job_task(celery_app, **task_kwargs):
             job_name = f"dagster-step-{k8s_name_key}"
             pod_name = f"dagster-step-{k8s_name_key}"
 
-        args = execute_step_args.get_command_args()  # ty: ignore[unresolved-attribute]
+        args = execute_step_args.get_command_args()  # ty: ignore[missing-attribute]
 
         labels = {
             "dagster/job": dagster_run.job_name,
             "dagster/op": step_key,
-            "dagster/run-id": execute_step_args.run_id,  # ty: ignore[unresolved-attribute]
+            "dagster/run-id": execute_step_args.run_id,  # ty: ignore[missing-attribute]
         }
         if dagster_run.remote_job_origin:
             labels["dagster/code-location"] = (
                 dagster_run.remote_job_origin.repository_origin.code_location_origin.location_name
             )
-        per_op_override = per_step_k8s_config.get(step_key, {})  # ty: ignore[unresolved-attribute]
+        per_op_override = per_step_k8s_config.get(step_key, {})  # ty: ignore[missing-attribute, missing-union-attribute]
 
         tag_container_context = K8sContainerContext(run_k8s_config=user_defined_k8s_config)
         executor_config_container_context = K8sContainerContext(
@@ -470,7 +470,7 @@ def create_k8s_job_task(celery_app, **task_kwargs):
                 job_name=job_name,
                 namespace=job_namespace,
                 instance=instance,
-                run_id=execute_step_args.run_id,  # ty: ignore[unresolved-attribute]
+                run_id=execute_step_args.run_id,  # ty: ignore[missing-attribute]
                 wait_timeout=job_wait_timeout,
             )
         except (DagsterK8sError, DagsterK8sTimeoutError) as err:

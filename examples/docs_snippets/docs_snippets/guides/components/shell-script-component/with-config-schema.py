@@ -11,4 +11,4 @@ class ShellCommand(dg.Component, dg.Resolvable):
     script_path: str
     asset_specs: Sequence[dg.ResolvedAssetSpec]
 
-    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions: ...  # ty: ignore[empty-body]
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]

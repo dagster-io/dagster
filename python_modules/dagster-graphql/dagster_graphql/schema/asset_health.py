@@ -70,18 +70,18 @@ class GrapheneAssetHealthCheckMeta(graphene.Union):
         metadata: AssetHealthCheckMetadata,
     ) -> "GrapheneAssetHealthCheckMeta":
         if isinstance(metadata, AssetHealthCheckDegradedMetadata):
-            return GrapheneAssetHealthCheckDegradedMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthCheckDegradedMeta(  # ty: ignore[invalid-explicit-return]
                 numFailedChecks=metadata.num_failed_checks,
                 numWarningChecks=metadata.num_warning_checks,
                 totalNumChecks=metadata.total_num_checks,
             )
         elif isinstance(metadata, AssetHealthCheckWarningMetadata):
-            return GrapheneAssetHealthCheckWarningMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthCheckWarningMeta(  # ty: ignore[invalid-explicit-return]
                 numWarningChecks=metadata.num_warning_checks,
                 totalNumChecks=metadata.total_num_checks,
             )
         elif isinstance(metadata, AssetHealthCheckUnknownMetadata):
-            return GrapheneAssetHealthCheckUnknownMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthCheckUnknownMeta(  # ty: ignore[invalid-explicit-return]
                 numNotExecutedChecks=metadata.num_not_executed_checks,
                 totalNumChecks=metadata.total_num_checks,
             )
@@ -151,17 +151,17 @@ class GrapheneAssetHealthMaterializationMeta(graphene.Union):
         metadata: AssetHealthMaterializationMetadata,
     ) -> "GrapheneAssetHealthMaterializationMeta":
         if isinstance(metadata, AssetHealthMaterializationDegradedNotPartitionedMeta):
-            return GrapheneAssetHealthMaterializationDegradedNotPartitionedMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthMaterializationDegradedNotPartitionedMeta(  # ty: ignore[invalid-explicit-return]
                 failedRunId=metadata.failed_run_id,
             )
         elif isinstance(metadata, AssetHealthMaterializationHealthyPartitionedMeta):
-            return GrapheneAssetHealthMaterializationHealthyPartitionedMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthMaterializationHealthyPartitionedMeta(  # ty: ignore[invalid-explicit-return]
                 numMissingPartitions=metadata.num_missing_partitions,
                 totalNumPartitions=metadata.total_num_partitions,
                 latestRunId=metadata.latest_run_id,
             )
         elif isinstance(metadata, AssetHealthMaterializationDegradedPartitionedMeta):
-            return GrapheneAssetHealthMaterializationDegradedPartitionedMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthMaterializationDegradedPartitionedMeta(  # ty: ignore[invalid-explicit-return]
                 numFailedPartitions=metadata.num_failed_partitions,
                 numMissingPartitions=metadata.num_missing_partitions,
                 totalNumPartitions=metadata.total_num_partitions,
@@ -169,11 +169,11 @@ class GrapheneAssetHealthMaterializationMeta(graphene.Union):
                 latestFailedRunId=metadata.latest_failed_to_materialize_run_id,
             )
         elif isinstance(metadata, AssetHealthMaterializationWarningNotPartitionedMeta):
-            return GrapheneAssetHealthMaterializationWarningNotPartitionedMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthMaterializationWarningNotPartitionedMeta(  # ty: ignore[invalid-explicit-return]
                 failedRunId=metadata.failed_run_id,
             )
         elif isinstance(metadata, AssetHealthMaterializationWarningPartitionedMeta):
-            return GrapheneAssetHealthMaterializationWarningPartitionedMeta(  # ty: ignore[invalid-return-type]
+            return GrapheneAssetHealthMaterializationWarningPartitionedMeta(  # ty: ignore[invalid-explicit-return]
                 numUpForRetryPartitions=metadata.num_up_for_retry_partitions,
                 numMissingPartitions=metadata.num_missing_partitions,
                 totalNumPartitions=metadata.total_num_partitions,
@@ -228,7 +228,7 @@ class GrapheneAssetHealth(graphene.ObjectType):
             )
         _, materialization_status_metadata = await self.materialization_status_task
         return (
-            GrapheneAssetHealthMaterializationMeta.from_metadata_class(  # ty: ignore[invalid-return-type]
+            GrapheneAssetHealthMaterializationMeta.from_metadata_class(  # ty: ignore[invalid-explicit-return]
                 asset_key=self._asset_key, metadata=materialization_status_metadata
             )
             if materialization_status_metadata
@@ -254,7 +254,7 @@ class GrapheneAssetHealth(graphene.ObjectType):
 
         _, asset_checks_status_metadata = await self.asset_check_status_task
         return (
-            GrapheneAssetHealthCheckMeta.from_metadata_class(asset_checks_status_metadata)  # ty: ignore[invalid-return-type]
+            GrapheneAssetHealthCheckMeta.from_metadata_class(asset_checks_status_metadata)  # ty: ignore[invalid-explicit-return]
             if asset_checks_status_metadata
             else None
         )
@@ -278,7 +278,7 @@ class GrapheneAssetHealth(graphene.ObjectType):
 
         _, freshness_status_metadata = await self.freshness_status_task
         return (
-            GrapheneAssetHealthFreshnessMeta(  # ty: ignore[invalid-return-type]
+            GrapheneAssetHealthFreshnessMeta(  # ty: ignore[invalid-explicit-return]
                 lastMaterializedTimestamp=freshness_status_metadata.last_materialized_timestamp
             )
             if freshness_status_metadata

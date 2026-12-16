@@ -118,9 +118,9 @@ def _telemetry_wrapper(
 ) -> Callable[P, T]:
     metadata = check.opt_mapping_param(metadata, "metadata", key_type=str, value_type=str)
 
-    if f.__name__ not in TELEMETRY_WHITELISTED_FUNCTIONS:  # ty: ignore[unresolved-attribute]
+    if f.__name__ not in TELEMETRY_WHITELISTED_FUNCTIONS:  # ty: ignore[missing-attribute]
         raise DagsterInvariantViolationError(
-            f"Attempted to log telemetry for function {f.__name__} that is not in telemetry whitelisted "  # ty: ignore[unresolved-attribute]
+            f"Attempted to log telemetry for function {f.__name__} that is not in telemetry whitelisted "  # ty: ignore[missing-attribute]
             f"functions list: {TELEMETRY_WHITELISTED_FUNCTIONS}."
         )
     sig = inspect.signature(f)
@@ -142,7 +142,7 @@ def _telemetry_wrapper(
         start_time = datetime.datetime.now()
         log_action(
             instance=instance,
-            action=f.__name__ + "_started",  # ty: ignore[unresolved-attribute]
+            action=f.__name__ + "_started",  # ty: ignore[missing-attribute]
             client_time=start_time,
             metadata=metadata,
         )
@@ -151,7 +151,7 @@ def _telemetry_wrapper(
         success_metadata = {"success": getattr(result, "success", None)}
         log_action(
             instance=instance,
-            action=f.__name__ + "_ended",  # ty: ignore[unresolved-attribute]
+            action=f.__name__ + "_ended",  # ty: ignore[missing-attribute]
             client_time=end_time,
             elapsed_time=end_time - start_time,
             metadata=merge_dicts(success_metadata, metadata),

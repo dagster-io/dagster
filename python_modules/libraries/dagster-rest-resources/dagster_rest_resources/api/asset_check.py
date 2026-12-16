@@ -25,7 +25,7 @@ class DgApiAssetCheckApi:
 
         match node_result.typename__:
             case "AssetNode":
-                checks_result = node_result.asset_checks_or_error  # ty: ignore[unresolved-attribute]
+                checks_result = node_result.asset_checks_or_error  # ty: ignore[missing-attribute]
                 match checks_result.typename__:
                     case "AssetChecks":
                         return DgApiAssetCheckList(
@@ -38,25 +38,25 @@ class DgApiAssetCheckApi:
                                     job_names=list(c.job_names),
                                     can_execute_individually=c.can_execute_individually,
                                 )
-                                for c in checks_result.checks  # ty: ignore[unresolved-attribute]
+                                for c in checks_result.checks  # ty: ignore[missing-attribute]
                             ]
                         )
                     case "AssetCheckNeedsMigrationError":
                         raise DagsterPlusClientError(
-                            f"Asset check needs migration: {checks_result.message}"  # ty: ignore[unresolved-attribute]
+                            f"Asset check needs migration: {checks_result.message}"  # ty: ignore[missing-attribute]
                         )
                     case "AssetCheckNeedsUserCodeUpgrade":
                         raise DagsterPlusClientError(
-                            f"Asset check needs user code upgrade: {checks_result.message}"  # ty: ignore[unresolved-attribute]
+                            f"Asset check needs user code upgrade: {checks_result.message}"  # ty: ignore[missing-attribute]
                         )
                     case "AssetCheckNeedsAgentUpgradeError":
                         raise DagsterPlusClientError(
-                            f"Asset check needs agent update: {checks_result.message}"  # ty: ignore[unresolved-attribute]
+                            f"Asset check needs agent update: {checks_result.message}"  # ty: ignore[missing-attribute]
                         )
                     case _ as unreachable:
                         assert_never(unreachable)
             case "AssetNotFoundError":
-                raise DagsterPlusClientError(f"Asset not found: {node_result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Asset not found: {node_result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

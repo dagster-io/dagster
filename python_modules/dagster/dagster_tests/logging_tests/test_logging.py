@@ -87,7 +87,7 @@ def test_logging_custom_log_levels():
             dagster_run=dg.DagsterRun(job_name="system", run_id="123"),
         )
         with pytest.raises(AttributeError):
-            dl.foo("test")  # ty: ignore[unresolved-attribute]
+            dl.foo("test")  # ty: ignore[missing-attribute]
 
 
 def test_logging_integer_log_levels():

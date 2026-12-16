@@ -321,7 +321,7 @@ def test_time_window_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert out_df["A"].tolist() == ["1", "1", "1"]
 
@@ -338,7 +338,7 @@ def test_time_window_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
         assert sorted(out_df["A"].tolist()) == ["1", "1", "1", "2", "2", "2"]
 
@@ -355,7 +355,7 @@ def test_time_window_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["2", "2", "2", "3", "3", "3"]
 
@@ -423,7 +423,7 @@ def test_static_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert out_df["A"].tolist() == ["1", "1", "1"]
 
@@ -440,7 +440,7 @@ def test_static_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["1", "1", "1", "2", "2", "2"]
 
@@ -457,7 +457,7 @@ def test_static_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["2", "2", "2", "3", "3", "3"]
 
@@ -537,7 +537,7 @@ def test_multi_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert out_df["A"].tolist() == ["1", "1", "1"]
 
@@ -554,7 +554,7 @@ def test_multi_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["1", "1", "1", "2", "2", "2"]
 
@@ -571,7 +571,7 @@ def test_multi_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["1", "1", "1", "2", "2", "2", "3", "3", "3"]
 
@@ -588,7 +588,7 @@ def test_multi_partitioned_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["2", "2", "2", "3", "3", "3", "4", "4", "4"]
 
@@ -664,7 +664,7 @@ def test_dynamic_partitions(spark, io_manager):
                     .execute(
                         f"SELECT * FROM {snowflake_table_path}",
                     )
-                    .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                    .fetch_pandas_all()  # ty: ignore[missing-attribute]
                 )
                 assert out_df["A"].tolist() == ["1", "1", "1"]
 
@@ -684,7 +684,7 @@ def test_dynamic_partitions(spark, io_manager):
                     .execute(
                         f"SELECT * FROM {snowflake_table_path}",
                     )
-                    .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                    .fetch_pandas_all()  # ty: ignore[missing-attribute]
                 )
                 assert sorted(out_df["A"].tolist()) == ["1", "1", "1", "2", "2", "2"]
 
@@ -702,7 +702,7 @@ def test_dynamic_partitions(spark, io_manager):
                     .execute(
                         f"SELECT * FROM {snowflake_table_path}",
                     )
-                    .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                    .fetch_pandas_all()  # ty: ignore[missing-attribute]
                 )
                 assert sorted(out_df["A"].tolist()) == ["2", "2", "2", "3", "3", "3"]
 
@@ -785,7 +785,7 @@ def test_self_dependent_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["1", "1", "1"]
 
@@ -806,6 +806,6 @@ def test_self_dependent_asset(spark, io_manager):
                 .execute(
                     f"SELECT * FROM {snowflake_table_path}",
                 )
-                .fetch_pandas_all()  # ty: ignore[unresolved-attribute]
+                .fetch_pandas_all()  # ty: ignore[missing-attribute]
             )
             assert sorted(out_df["A"].tolist()) == ["1", "1", "1", "2", "2", "2"]

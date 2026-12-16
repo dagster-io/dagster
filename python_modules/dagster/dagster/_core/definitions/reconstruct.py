@@ -165,7 +165,7 @@ class ReconstructableRepository(
 
 
 class ReconstructableJobSerializer(NamedTupleSerializer):
-    def before_unpack(self, _, unpacked_dict: dict[str, Any]) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
+    def before_unpack(self, _, unpacked_dict: dict[str, Any]) -> dict[str, Any]:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         solid_selection_str = unpacked_dict.get("solid_selection_str")
         solids_to_execute = unpacked_dict.get("solids_to_execute")
         if solid_selection_str:
@@ -408,8 +408,8 @@ def reconstructable(target: Callable[..., "JobDefinition"]) -> ReconstructableJo
 
     if seven.qualname_differs(target):
         raise DagsterInvariantViolationError(
-            f'Reconstructable target "{target.__name__}" has a different '  # ty: ignore[unresolved-attribute]
-            f'__qualname__ "{target.__qualname__}" indicating it is not '  # ty: ignore[unresolved-attribute]
+            f'Reconstructable target "{target.__name__}" has a different '  # ty: ignore[missing-attribute]
+            f'__qualname__ "{target.__qualname__}" indicating it is not '  # ty: ignore[missing-attribute]
             "defined at module scope. Use a function or decorated function "
             "defined at module scope instead, or use build_reconstructable_job."
         )
@@ -434,7 +434,7 @@ def reconstructable(target: Callable[..., "JobDefinition"]) -> ReconstructableJo
 
     pointer = FileCodePointer(
         python_file=python_file,
-        fn_name=target.__name__,  # ty: ignore[unresolved-attribute]
+        fn_name=target.__name__,  # ty: ignore[missing-attribute]
         working_directory=os.getcwd(),
     )
 
@@ -598,7 +598,7 @@ def _check_is_loadable(definition: object) -> LoadableDefinition:
             "Loadable attributes must be either a JobDefinition, GraphDefinition, Definitions, "
             f"or RepositoryDefinition. Got {definition!r}."
         )
-    return definition  # ty: ignore[invalid-return-type]
+    return definition  # ty: ignore[invalid-explicit-return]
 
 
 def load_def_in_module(
@@ -652,7 +652,7 @@ def def_from_pointer(
             f"Got {target}, {pointer.describe()}"
         )
 
-    return _check_is_loadable(target())  # ty: ignore[call-top-callable]
+    return _check_is_loadable(target())  # ty: ignore[call-to-function-with-unknown-signature]
 
 
 def job_def_from_pointer(pointer: CodePointer) -> "JobDefinition":

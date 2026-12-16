@@ -152,7 +152,7 @@ class TestPostgresEventLogStorage(TestEventLogStorage):
             with instance_for_test(overrides=safe_load_yaml(explicit_cfg)) as explicit_instance:
                 from_explicit = explicit_instance._event_storage  # noqa: SLF001
 
-                assert from_url.postgres_url == from_explicit.postgres_url  # ty: ignore[unresolved-attribute]
+                assert from_url.postgres_url == from_explicit.postgres_url  # ty: ignore[missing-attribute]
 
 
 def test_has_table_returns_connection_to_pool(conn_string):

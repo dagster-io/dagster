@@ -6,7 +6,7 @@ from dagster import ConfigurableResource, EnvVar
 from dagster_dbt import DbtCliResource
 from dagster_duckdb_pandas import DuckDBPandasIOManager
 from dagster_gcp_pandas import BigQueryPandasIOManager
-from dagster_hex.resources import hex_resource  # ty: ignore[unresolved-import]
+from dagster_hex.resources import hex_resource  # ty: ignore[import-not-found]
 from google.cloud import bigquery
 from pydantic import Field
 

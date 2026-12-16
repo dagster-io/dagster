@@ -63,16 +63,16 @@ load_from:
                 assert code_locations.get(default_location_name)
                 local_port = code_locations.get(default_location_name)
 
-                assert local_port.socket == first_socket  # ty: ignore[unresolved-attribute]
-                assert local_port.host == "localhost"  # ty: ignore[unresolved-attribute]
-                assert local_port.port is None  # ty: ignore[unresolved-attribute]
+                assert local_port.socket == first_socket  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port.host == "localhost"  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port.port is None  # ty: ignore[missing-attribute, missing-union-attribute]
 
                 assert code_locations.get("local_port_default_host")
                 local_port_default_host = code_locations.get("local_port_default_host")
 
-                assert local_port_default_host.socket == second_socket  # ty: ignore[unresolved-attribute]
-                assert local_port_default_host.host == "localhost"  # ty: ignore[unresolved-attribute]
-                assert local_port_default_host.port is None  # ty: ignore[unresolved-attribute]
+                assert local_port_default_host.socket == second_socket  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port_default_host.host == "localhost"  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port_default_host.port is None  # ty: ignore[missing-attribute, missing-union-attribute]
 
                 assert all(map(lambda x: x.name, code_locations.values()))
 
@@ -111,14 +111,14 @@ def test_grpc_server_env_vars():
         port_origin = origins["my_grpc_server_port"]
         assert isinstance(origins["my_grpc_server_port"], GrpcServerCodeLocationOrigin)
 
-        assert port_origin.port == 1234  # ty: ignore[unresolved-attribute]
-        assert port_origin.host == "barhost"  # ty: ignore[unresolved-attribute]
+        assert port_origin.port == 1234  # ty: ignore[missing-attribute]
+        assert port_origin.host == "barhost"  # ty: ignore[missing-attribute]
 
         socket_origin = origins["my_grpc_server_socket"]
         assert isinstance(origins["my_grpc_server_socket"], GrpcServerCodeLocationOrigin)
 
-        assert socket_origin.socket == "barsocket"  # ty: ignore[unresolved-attribute]
-        assert socket_origin.host == "barhost"  # ty: ignore[unresolved-attribute]
+        assert socket_origin.socket == "barsocket"  # ty: ignore[missing-attribute]
+        assert socket_origin.host == "barhost"  # ty: ignore[missing-attribute]
 
 
 def test_all_grpc_workspace_opts_reach_origin():
@@ -181,7 +181,7 @@ load_from:
             dg.file_relative_path(__file__, "not_a_real.yaml"),
         )
         origin = next(iter(origins.values()))
-        assert origin.use_ssl  # ty: ignore[unresolved-attribute]
+        assert origin.use_ssl  # ty: ignore[missing-attribute]
 
         # Actually connecting to the server will fail since it's expecting SSL
         # and we didn't set up the server with SSL
@@ -247,16 +247,16 @@ load_from:
                 assert code_locations.get(default_location_name)
                 local_port = code_locations.get(default_location_name)
 
-                assert local_port.port == first_port  # ty: ignore[unresolved-attribute]
-                assert local_port.host == "localhost"  # ty: ignore[unresolved-attribute]
-                assert local_port.socket is None  # ty: ignore[unresolved-attribute]
+                assert local_port.port == first_port  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port.host == "localhost"  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port.socket is None  # ty: ignore[missing-attribute, missing-union-attribute]
 
                 assert code_locations.get("local_port_default_host")
                 local_port_default_host = code_locations.get("local_port_default_host")
 
-                assert local_port_default_host.port == second_port  # ty: ignore[unresolved-attribute]
-                assert local_port_default_host.host == "localhost"  # ty: ignore[unresolved-attribute]
-                assert local_port_default_host.socket is None  # ty: ignore[unresolved-attribute]
+                assert local_port_default_host.port == second_port  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port_default_host.host == "localhost"  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert local_port_default_host.socket is None  # ty: ignore[missing-attribute, missing-union-attribute]
 
                 assert all(map(lambda x: x.name, code_locations.values()))
 

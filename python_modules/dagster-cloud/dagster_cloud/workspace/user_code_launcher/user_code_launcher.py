@@ -1459,7 +1459,7 @@ class DagsterCloudUserCodeLauncher(
             self._reconcile_grpc_metadata_thread.join()
 
         if self._run_worker_monitoring_thread:
-            self._run_worker_monitoring_thread_shutdown_event.set()  # ty: ignore[unresolved-attribute]
+            self._run_worker_monitoring_thread_shutdown_event.set()  # ty: ignore[missing-attribute, missing-union-attribute]
             self._run_worker_monitoring_thread.join()
 
         if self._reconcile_location_utilization_metrics_thread:
@@ -1720,7 +1720,7 @@ class DagsterCloudUserCodeLauncher(
                     if (
                         isinstance(e, DagsterUserCodeUnreachableError)
                         and isinstance(e.__cause__, grpc.RpcError)
-                        and cast("grpc.RpcError", e.__cause__).code()  # ty: ignore[unresolved-attribute, redundant-cast]
+                        and cast("grpc.RpcError", e.__cause__).code()  # ty: ignore[missing-attribute, redundant-cast]
                         in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.UNKNOWN}
                     ):
                         first_unavailable_time = self._first_unavailable_times.get(

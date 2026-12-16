@@ -36,14 +36,14 @@ class DgApiOrganizationApi:
 
         match result.typename__:
             case "OrganizationSettings":
-                return DgApiOrganizationSettings(settings=result.settings or {})  # ty: ignore[unresolved-attribute]
+                return DgApiOrganizationSettings(settings=result.settings or {})  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(
-                    f"Error setting organization settings: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error setting organization settings: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "PythonError":
                 raise DagsterPlusServerError(
-                    f"Error setting organization settings: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error setting organization settings: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case _ as unreachable:
                 assert_never(unreachable)

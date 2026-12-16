@@ -25,7 +25,7 @@ class SubsetAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
         self, context: AutomationContext[T_EntityKey]
     ) -> EntitySubset[T_EntityKey]: ...
 
-    async def evaluate(  # ty: ignore[invalid-method-override]
+    async def evaluate(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[T_EntityKey]
     ) -> AutomationResult[T_EntityKey]:
         # don't compute anything if there are no candidates
@@ -57,7 +57,7 @@ class TimedSubsetAutomationCondition(BuiltinAutomationCondition[T_EntityKey]):
         self, context: AutomationContext[T_EntityKey]
     ) -> tuple[EntitySubset[T_EntityKey], TimingMetadata[T_EntityKey] | None]: ...
 
-    async def evaluate(  # ty: ignore[invalid-method-override]
+    async def evaluate(  # ty: ignore[incompatible-method-override]
         self, context: AutomationContext[T_EntityKey]
     ) -> AutomationResult[T_EntityKey]:
         # don't compute anything if there are no candidates

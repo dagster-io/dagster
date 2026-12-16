@@ -928,7 +928,7 @@ class GrapheneAssetWipeMutation(graphene.Mutation):
             Permissions.WIPE_ASSETS,
         )
 
-        return wipe_assets(graphene_info, normalized_ranges)  # ty: ignore[invalid-return-type]
+        return wipe_assets(graphene_info, normalized_ranges)  # ty: ignore[invalid-explicit-return]
 
 
 class GrapheneReportRunlessAssetEventsSuccess(graphene.ObjectType):

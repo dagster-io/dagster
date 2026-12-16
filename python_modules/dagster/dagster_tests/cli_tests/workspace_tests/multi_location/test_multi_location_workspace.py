@@ -190,7 +190,7 @@ def test_grpc_multi_location_workspace(config_source):
     with ExitStack() as stack:
         instance = stack.enter_context(dg.instance_for_test())
         code_locations = {
-            name: stack.enter_context(origin.create_single_location(instance))  # ty: ignore[unresolved-attribute]
+            name: stack.enter_context(origin.create_single_location(instance))  # ty: ignore[missing-attribute]
             for name, origin in origins.items()
         }
 
@@ -208,17 +208,17 @@ def test_grpc_multi_location_workspace(config_source):
         assert loaded_from_module_location.repository_names == {"hello_world_repository"}
 
         named_loaded_from_file_location = code_locations.get("named_loaded_from_file")
-        assert named_loaded_from_file_location.repository_names == {"hello_world_repository_name"}  # ty: ignore[unresolved-attribute]
+        assert named_loaded_from_file_location.repository_names == {"hello_world_repository_name"}  # ty: ignore[missing-attribute, missing-union-attribute]
         assert isinstance(named_loaded_from_file_location, GrpcServerCodeLocation)
 
         named_loaded_from_module_location = code_locations.get("named_loaded_from_module")
-        assert named_loaded_from_module_location.repository_names == {"hello_world_repository_name"}  # ty: ignore[unresolved-attribute]
+        assert named_loaded_from_module_location.repository_names == {"hello_world_repository_name"}  # ty: ignore[missing-attribute, missing-union-attribute]
         assert isinstance(named_loaded_from_module_location, GrpcServerCodeLocation)
 
         named_loaded_from_module_attribute_location = code_locations.get(
             "named_loaded_from_module_attribute"
         )
-        assert named_loaded_from_module_attribute_location.repository_names == {  # ty: ignore[unresolved-attribute]
+        assert named_loaded_from_module_attribute_location.repository_names == {  # ty: ignore[missing-attribute, missing-union-attribute]
             "hello_world_repository_name"
         }
         assert isinstance(named_loaded_from_module_attribute_location, GrpcServerCodeLocation)
@@ -226,7 +226,7 @@ def test_grpc_multi_location_workspace(config_source):
         named_loaded_from_file_attribute_location = code_locations.get(
             "named_loaded_from_file_attribute"
         )
-        assert named_loaded_from_file_attribute_location.repository_names == {  # ty: ignore[unresolved-attribute]
+        assert named_loaded_from_file_attribute_location.repository_names == {  # ty: ignore[missing-attribute, missing-union-attribute]
             "hello_world_repository_name"
         }
         assert isinstance(named_loaded_from_file_attribute_location, GrpcServerCodeLocation)

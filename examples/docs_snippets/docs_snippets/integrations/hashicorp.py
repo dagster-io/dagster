@@ -2,7 +2,7 @@
 
 import os
 
-from dagster_hashicorp.vault import vault_resource  # ty: ignore[unresolved-import]
+from dagster_hashicorp.vault import vault_resource  # ty: ignore[import-not-found]
 
 import dagster as dg
 

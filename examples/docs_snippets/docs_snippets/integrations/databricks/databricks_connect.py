@@ -1,6 +1,6 @@
 import os
 
-from databricks.connect import DatabricksSession  # ty: ignore[unresolved-import]
+from databricks.connect import DatabricksSession  # ty: ignore[import-not-found]
 from pyspark.sql import SparkSession
 
 import dagster as dg

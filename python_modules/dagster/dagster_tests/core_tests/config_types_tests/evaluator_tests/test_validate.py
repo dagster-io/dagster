@@ -24,8 +24,8 @@ def test_parse_scalar_failure():
     error = result.errors[0]  # ty: ignore[not-subscriptable]
     assert error.reason == DagsterEvaluationErrorReason.RUNTIME_TYPE_MISMATCH
     assert not error.stack.entries
-    assert error.error_data.config_type_snap.given_name == "String"  # ty: ignore[unresolved-attribute]
-    assert error.error_data.value_rep == "2343"  # ty: ignore[unresolved-attribute]
+    assert error.error_data.config_type_snap.given_name == "String"  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert error.error_data.value_rep == "2343"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 SingleLevelShape = dg.Shape({"level_one": dg.Field(str)})
@@ -45,7 +45,7 @@ def test_single_level_scalar_mismatch():
     error = result.errors[0]  # ty: ignore[not-subscriptable]
     assert error.reason == DagsterEvaluationErrorReason.RUNTIME_TYPE_MISMATCH
     assert len(error.stack.entries) == 1
-    assert error.stack.entries[0].field_name == "level_one"  # ty: ignore[unresolved-attribute]
+    assert error.stack.entries[0].field_name == "level_one"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_root_missing_field():
@@ -56,7 +56,7 @@ def test_root_missing_field():
     error = result.errors[0]  # ty: ignore[not-subscriptable]
     assert error.reason == DagsterEvaluationErrorReason.MISSING_REQUIRED_FIELD
     assert len(result.errors_at_level()) == 1
-    assert error.error_data.field_name == "level_one"  # ty: ignore[unresolved-attribute]
+    assert error.error_data.field_name == "level_one"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 DoubleLevelShape = dg.Shape(
@@ -97,10 +97,10 @@ def test_nested_error_one_field_not_defined():
     assert len(result.errors) == 1  # ty: ignore[invalid-argument-type]
     error = result.errors[0]  # ty: ignore[not-subscriptable]
     assert error.reason == DagsterEvaluationErrorReason.FIELD_NOT_DEFINED
-    assert error.error_data.field_name == "no_field_one"  # ty: ignore[unresolved-attribute]
+    assert error.error_data.field_name == "no_field_one"  # ty: ignore[missing-attribute, missing-union-attribute]
     assert len(error.stack.entries) == 1
     stack_entry = error.stack.entries[0]
-    assert stack_entry.field_name == "level_one"  # ty: ignore[unresolved-attribute]
+    assert stack_entry.field_name == "level_one"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_nested_error_two_fields_not_defined():
@@ -123,7 +123,7 @@ def test_nested_error_two_fields_not_defined():
 
     assert fields_error.reason == DagsterEvaluationErrorReason.FIELDS_NOT_DEFINED
 
-    assert fields_error.error_data.field_names == ["no_field_one", "no_field_two"]  # ty: ignore[unresolved-attribute]
+    assert fields_error.error_data.field_names == ["no_field_one", "no_field_two"]  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_nested_error_missing_fields():
@@ -134,7 +134,7 @@ def test_nested_error_missing_fields():
     assert len(result.errors) == 1  # ty: ignore[invalid-argument-type]
     error = result.errors[0]  # ty: ignore[not-subscriptable]
     assert error.reason == DagsterEvaluationErrorReason.MISSING_REQUIRED_FIELD
-    assert error.error_data.field_name == "bool_field"  # ty: ignore[unresolved-attribute]
+    assert error.error_data.field_name == "bool_field"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_nested_error_multiple_missing_fields():
@@ -146,7 +146,7 @@ def test_nested_error_multiple_missing_fields():
 
     fields_error = result.errors[0]  # ty: ignore[not-subscriptable]
     assert fields_error.reason == DagsterEvaluationErrorReason.MISSING_REQUIRED_FIELDS
-    assert fields_error.error_data.field_names == ["bool_field", "string_field"]  # ty: ignore[unresolved-attribute]
+    assert fields_error.error_data.field_names == ["bool_field", "string_field"]  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_nested_missing_and_not_defined():
@@ -163,7 +163,7 @@ def test_nested_missing_and_not_defined():
     )
 
     assert fields_error.reason == DagsterEvaluationErrorReason.MISSING_REQUIRED_FIELDS
-    assert fields_error.error_data.field_names == ["bool_field", "string_field"]  # ty: ignore[unresolved-attribute]
+    assert fields_error.error_data.field_names == ["bool_field", "string_field"]  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert (
         get_field_name_error(result, "not_defined").reason
@@ -234,11 +234,11 @@ def test_deep_scalar():
     assert len(result.errors) == 1  # ty: ignore[invalid-argument-type]
     error = result.errors[0]  # ty: ignore[not-subscriptable]
     assert error.reason == DagsterEvaluationErrorReason.RUNTIME_TYPE_MISMATCH
-    assert error.error_data.config_type_snap.given_name == "String"  # ty: ignore[unresolved-attribute]
-    assert error.error_data.value_rep == "123"  # ty: ignore[unresolved-attribute]
+    assert error.error_data.config_type_snap.given_name == "String"  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert error.error_data.value_rep == "123"  # ty: ignore[missing-attribute, missing-union-attribute]
     assert len(error.stack.entries) == 3
 
-    assert [entry.field_name for entry in error.stack.entries] == [  # ty: ignore[unresolved-attribute]
+    assert [entry.field_name for entry in error.stack.entries] == [  # ty: ignore[missing-attribute, missing-union-attribute]
         "level_two_dict",
         "level_three_dict",
         "level_three_string",
@@ -270,13 +270,13 @@ def test_deep_mixed_level_errors():
     assert len(root_errors) == 1
     root_error = root_errors[0]
     assert root_error.reason == DagsterEvaluationErrorReason.FIELD_NOT_DEFINED
-    assert root_error.error_data.field_name == "level_one_not_defined"  # ty: ignore[unresolved-attribute]
+    assert root_error.error_data.field_name == "level_one_not_defined"  # ty: ignore[missing-attribute, missing-union-attribute]
 
     level_two_errors = result.errors_at_level("level_two_dict")
     assert len(level_two_errors) == 1
     level_two_error = level_two_errors[0]
     assert level_two_error.reason == DagsterEvaluationErrorReason.MISSING_REQUIRED_FIELD
-    assert level_two_error.error_data.field_name == "level_two_int_field"  # ty: ignore[unresolved-attribute]
+    assert level_two_error.error_data.field_name == "level_two_int_field"  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert not result.errors_at_level("level_two_dict", "level_three_dict")
 

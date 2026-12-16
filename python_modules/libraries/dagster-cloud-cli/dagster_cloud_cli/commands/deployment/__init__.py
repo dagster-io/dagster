@@ -26,7 +26,7 @@ app.add_typer(alert_policies_app, name="alert-policies", no_args_is_help=True)
 
 # Lives in the agent package, which this CLI doesn't depend on.
 if importlib.util.find_spec("dagster_cloud") is not None:
-    from dagster_cloud.copy_materializations import copy_materializations_command  # ty: ignore[unresolved-import]
+    from dagster_cloud.copy_materializations import copy_materializations_command  # ty: ignore[import-not-found]
 
     app.command(name="copy-materializations")(copy_materializations_command)
 else:

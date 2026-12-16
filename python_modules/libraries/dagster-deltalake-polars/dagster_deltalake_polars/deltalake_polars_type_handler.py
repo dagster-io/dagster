@@ -17,7 +17,7 @@ PolarsTypes: TypeAlias = pl.DataFrame | pl.LazyFrame
 
 
 class DeltaLakePolarsTypeHandler(DeltalakeBaseArrowTypeHandler[PolarsTypes]):
-    def from_arrow(  # ty: ignore[invalid-method-override]
+    def from_arrow(  # ty: ignore[incompatible-method-override]
         self,
         obj: ds.Dataset | pa.RecordBatchReader,
         target_type: type[PolarsTypes],
@@ -27,7 +27,7 @@ class DeltaLakePolarsTypeHandler(DeltalakeBaseArrowTypeHandler[PolarsTypes]):
         elif isinstance(obj, ds.Dataset):
             df = pl.scan_pyarrow_dataset(obj)
             if target_type == pl.DataFrame:
-                return df.collect()  # ty: ignore[invalid-return-type]
+                return df.collect()  # ty: ignore[invalid-explicit-return]
             else:
                 return df
         else:
@@ -36,7 +36,7 @@ class DeltaLakePolarsTypeHandler(DeltalakeBaseArrowTypeHandler[PolarsTypes]):
     def to_arrow(self, obj: PolarsTypes) -> tuple[pa.RecordBatchReader, dict[str, Any]]:
         if isinstance(obj, pl.LazyFrame):
             obj = obj.collect()  # ty: ignore[invalid-assignment]
-        return obj.to_arrow().to_reader(), {}  # ty: ignore[unresolved-attribute]
+        return obj.to_arrow().to_reader(), {}  # ty: ignore[missing-attribute]
 
     def load_input(
         self,

@@ -71,7 +71,7 @@ class SnowflakePolarsTypeHandler(DbTypeHandler[pl.DataFrame]):
             write_mode = "replace"
 
             # Use the fully qualified table name
-            full_table_name = f"{table_slice.database.upper()}.{table_slice.schema.upper()}.{table_slice.table.upper()}"  # ty: ignore[unresolved-attribute]
+            full_table_name = f"{table_slice.database.upper()}.{table_slice.schema.upper()}.{table_slice.table.upper()}"  # ty: ignore[missing-attribute, missing-union-attribute]
 
             # If we're appending to a partition, we need to delete existing data for that partition first
             # Determine the write mode based on whether we're dealing with partitions
@@ -87,7 +87,7 @@ class SnowflakePolarsTypeHandler(DbTypeHandler[pl.DataFrame]):
             # This is more efficient than converting to pandas
 
             with connection.cursor() as cursor:
-                cursor.execute(f"USE DATABASE {table_slice.database.upper()}")  # ty: ignore[unresolved-attribute]
+                cursor.execute(f"USE DATABASE {table_slice.database.upper()}")  # ty: ignore[missing-attribute, missing-union-attribute]
                 cursor.execute(f"USE SCHEMA {table_slice.schema.upper()}")
 
             with_uppercase_cols.write_database(

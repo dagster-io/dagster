@@ -1,4 +1,4 @@
-from dagster_cube import CubeResource  # ty: ignore[unresolved-import]
+from dagster_cube import CubeResource  # ty: ignore[import-not-found]
 
 import dagster as dg
 

@@ -536,7 +536,7 @@ class MockSecretsLoader(SecretsLoader, ConfigurableClass):
         self._inst_data = inst_data
         self.env_vars = env_vars
 
-    def get_secrets_for_environment(self, location_name: str) -> dict[str, str]:  # ty: ignore[invalid-method-override]
+    def get_secrets_for_environment(self, location_name: str) -> dict[str, str]:  # ty: ignore[incompatible-method-override]
         return self.env_vars.copy()
 
     @property

@@ -1,7 +1,7 @@
 import tempfile
 from datetime import datetime
 
-from dagster_sftp import SFTPFileInfoConfig, SFTPResource  # ty: ignore[unresolved-import]
+from dagster_sftp import SFTPFileInfoConfig, SFTPResource  # ty: ignore[import-not-found]
 
 import dagster as dg
 

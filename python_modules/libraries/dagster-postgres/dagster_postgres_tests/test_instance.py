@@ -206,23 +206,23 @@ def test_statement_timeouts(hostname):
         instance.upgrade()
 
         with pytest.raises(db.exc.OperationalError, match="QueryCanceled"):
-            with instance._run_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            with instance._run_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[missing-attribute]
                 conn.execute(db.text("select pg_sleep(1)")).fetchone()
 
         with pytest.raises(db.exc.OperationalError, match="QueryCanceled"):
-            with instance._event_storage._connect() as conn:  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            with instance._event_storage._connect() as conn:  # noqa: SLF001  # ty: ignore[missing-attribute]
                 conn.execute(db.text("select pg_sleep(1)")).fetchone()
 
         with pytest.raises(db.exc.OperationalError, match="QueryCanceled"):
-            with instance._schedule_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            with instance._schedule_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[missing-attribute]
                 conn.execute(db.text("select pg_sleep(1)")).fetchone()
 
 
 def test_skip_autocreate(hostname, conn_string):
     with instance_for_test(overrides=safe_load_yaml(unified_pg_config(hostname))) as instance:
-        instance.run_storage.create_clean_storage(conn_string, should_autocreate_tables=False)  # ty: ignore[unresolved-attribute]
-        instance.event_log_storage.create_clean_storage(conn_string, should_autocreate_tables=False)  # ty: ignore[unresolved-attribute]
-        instance.schedule_storage.create_clean_storage(conn_string, should_autocreate_tables=False)  # ty: ignore[unresolved-attribute]
+        instance.run_storage.create_clean_storage(conn_string, should_autocreate_tables=False)  # ty: ignore[missing-attribute]
+        instance.event_log_storage.create_clean_storage(conn_string, should_autocreate_tables=False)  # ty: ignore[missing-attribute]
+        instance.schedule_storage.create_clean_storage(conn_string, should_autocreate_tables=False)  # ty: ignore[missing-attribute]
 
     with instance_for_test(
         overrides=safe_load_yaml(skip_autocreate_pg_config(hostname))
@@ -248,9 +248,9 @@ def test_specify_pg_params(hostname):
     ) as instance:
         postgres_url = f"postgresql://test:test@{hostname}:5432/test?application_name=myapp&connect_timeout=10&options=-c%20synchronous_commit%3Doff"
 
-        assert instance._event_storage.postgres_url == postgres_url  # noqa: SLF001  # ty: ignore[unresolved-attribute]
-        assert instance._run_storage.postgres_url == postgres_url  # noqa: SLF001  # ty: ignore[unresolved-attribute]
-        assert instance._schedule_storage.postgres_url == postgres_url  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+        assert instance._event_storage.postgres_url == postgres_url  # noqa: SLF001  # ty: ignore[missing-attribute]
+        assert instance._run_storage.postgres_url == postgres_url  # noqa: SLF001  # ty: ignore[missing-attribute]
+        assert instance._schedule_storage.postgres_url == postgres_url  # noqa: SLF001  # ty: ignore[missing-attribute]
 
 
 def test_conn_str():

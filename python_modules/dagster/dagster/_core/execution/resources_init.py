@@ -167,7 +167,7 @@ def _core_resource_initialization_event_generator(
                     # Add tags with information about the resource
                     log_manager=resource_log_manager.with_tags(
                         resource_name=resource_name,
-                        resource_fn_name=str(resource_fn.__name__),  # ty: ignore[unresolved-attribute]
+                        resource_fn_name=str(resource_fn.__name__),  # ty: ignore[missing-attribute]
                     ),
                     resources=resources,
                     instance=instance,

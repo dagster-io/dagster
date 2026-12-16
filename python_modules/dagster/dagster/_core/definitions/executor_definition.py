@@ -137,7 +137,7 @@ class ExecutorDefinition(NamedConfigurableDefinition):
         return self._executor_creation_fn
 
     def copy_for_configured(self, name, description, config_schema) -> Self:
-        return ExecutorDefinition(  # ty: ignore[invalid-return-type]
+        return ExecutorDefinition(  # ty: ignore[invalid-explicit-return]
             name=name,
             config_schema=config_schema,
             executor_creation_fn=self.executor_creation_fn,
@@ -247,7 +247,7 @@ class _ExecutorDecoratorCallable:
         check.callable_param(fn, "fn")
 
         if not self.name:
-            self.name = fn.__name__  # ty: ignore[unresolved-attribute]
+            self.name = fn.__name__  # ty: ignore[missing-attribute]
 
         executor_def = ExecutorDefinition(
             name=self.name,

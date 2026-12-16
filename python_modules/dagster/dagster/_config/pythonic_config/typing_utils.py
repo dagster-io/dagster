@@ -150,7 +150,7 @@ class BaseResourceMeta(BaseConfigMeta):
                     # configured resource.
                     base = annotations[field]
                     annotations[field] = Annotated[
-                        base
+                        base  # ty: ignore[invalid-type-form]
                         | LateBoundTypesForResourceTypeChecking.get_partial_resource_type(base),  # ty: ignore[invalid-type-form]
                         "resource_dependency",
                     ]

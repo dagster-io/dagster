@@ -710,7 +710,7 @@ def test_execute_step_verify_step_framework_error(mock_verify_step):
             assert log_entry.step_key == "fake_step"
 
             assert "Unexpected framework error text" in str(
-                log_entry.dagster_event.event_specific_data.error  # ty: ignore[unresolved-attribute]
+                log_entry.dagster_event.event_specific_data.error  # ty: ignore[missing-attribute, missing-union-attribute]
             )
 
 

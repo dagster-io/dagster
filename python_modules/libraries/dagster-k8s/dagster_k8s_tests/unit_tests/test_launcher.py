@@ -196,7 +196,7 @@ def test_launcher_with_container_context(kubeconfig_file):
             k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
 
             updated_run = instance.get_run_by_id(run.run_id)
-            assert updated_run.tags[DOCKER_IMAGE_TAG] == "fake_job_image"  # ty: ignore[unresolved-attribute]
+            assert updated_run.tags[DOCKER_IMAGE_TAG] == "fake_job_image"  # ty: ignore[missing-attribute, missing-union-attribute]
 
             # Check that user defined k8s config was passed down to the k8s job.
             mock_method_calls = mock_k8s_client_batch_api.method_calls
@@ -366,7 +366,7 @@ def test_launcher_with_k8s_config(kubeconfig_file, deployment_name: str):
             k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
 
             updated_run = instance.get_run_by_id(run.run_id)
-            assert updated_run.tags[DOCKER_IMAGE_TAG] == "fake_job_image"  # ty: ignore[unresolved-attribute]
+            assert updated_run.tags[DOCKER_IMAGE_TAG] == "fake_job_image"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         # Check that user defined k8s config was passed down to the k8s job.
         mock_method_calls = mock_k8s_client_batch_api.method_calls
@@ -462,7 +462,7 @@ def test_user_defined_k8s_config_in_run_tags(kubeconfig_file):
             k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
 
             updated_run = instance.get_run_by_id(run.run_id)
-            assert updated_run.tags[DOCKER_IMAGE_TAG] == expected_image  # ty: ignore[unresolved-attribute]
+            assert updated_run.tags[DOCKER_IMAGE_TAG] == expected_image  # ty: ignore[missing-attribute, missing-union-attribute]
 
         # Check that user defined k8s config was passed down to the k8s job.
         mock_method_calls = mock_k8s_client_batch_api.method_calls
@@ -603,7 +603,7 @@ def test_no_postgres(kubeconfig_file):
             k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
 
             updated_run = instance.get_run_by_id(run.run_id)
-            assert updated_run.tags[DOCKER_IMAGE_TAG] == "fake_job_image"  # ty: ignore[unresolved-attribute]
+            assert updated_run.tags[DOCKER_IMAGE_TAG] == "fake_job_image"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         # Check that user defined k8s config was passed down to the k8s job.
         mock_method_calls = mock_k8s_client_batch_api.method_calls

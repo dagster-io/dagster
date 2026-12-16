@@ -107,7 +107,7 @@ class DgApiComputeLogApi:
 
             match result.typename__:
                 case "EventConnection":
-                    for event in result.events:  # ty: ignore[unresolved-attribute]
+                    for event in result.events:  # ty: ignore[missing-attribute]
                         if not isinstance(
                             event,
                             GetLogsCapturedEventsLogsForRunEventConnectionEventsLogsCapturedEvent,
@@ -117,8 +117,8 @@ class DgApiComputeLogApi:
                             continue
                         collected.append(event)
 
-                    server_has_more = result.has_more  # ty: ignore[unresolved-attribute]
-                    new_cursor = result.cursor  # ty: ignore[unresolved-attribute]
+                    server_has_more = result.has_more  # ty: ignore[missing-attribute]
+                    new_cursor = result.cursor  # ty: ignore[missing-attribute]
 
                     if server_has_more and not new_cursor:
                         break
@@ -126,9 +126,9 @@ class DgApiComputeLogApi:
                     after_cursor = new_cursor
 
                 case "RunNotFoundError":
-                    raise DagsterPlusClientError(f"Error fetching logs for run: {result.message}")  # ty: ignore[unresolved-attribute]
+                    raise DagsterPlusClientError(f"Error fetching logs for run: {result.message}")  # ty: ignore[missing-attribute]
                 case "PythonError":
-                    raise DagsterPlusServerError(f"Error fetching logs for run: {result.message}")  # ty: ignore[unresolved-attribute]
+                    raise DagsterPlusServerError(f"Error fetching logs for run: {result.message}")  # ty: ignore[missing-attribute]
                 case _ as unreachable:
                     assert_never(unreachable)
 

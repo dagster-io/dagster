@@ -117,7 +117,7 @@ class StaticPartitionMapping(
                 f" {extra_keys}"
             )
 
-    def get_downstream_partitions_for_partitions(  # ty: ignore[invalid-method-override]
+    def get_downstream_partitions_for_partitions(  # ty: ignore[incompatible-method-override]
         self,
         upstream_partitions_subset: PartitionsSubset,
         upstream_partitions_def: StaticPartitionsDefinition,
@@ -134,7 +134,7 @@ class StaticPartitionMapping(
                 downstream_keys.update(self._mapping[key])
             return downstream_subset.with_partition_keys(downstream_keys)
 
-    def get_upstream_mapped_partitions_result_for_partitions(  # ty: ignore[invalid-method-override]
+    def get_upstream_mapped_partitions_result_for_partitions(  # ty: ignore[incompatible-method-override]
         self,
         downstream_partitions_subset: PartitionsSubset | None,
         downstream_partitions_def: PartitionsDefinition | None,

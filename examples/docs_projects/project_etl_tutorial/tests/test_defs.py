@@ -1,5 +1,5 @@
 import duckdb
-from etl_tutorial.defs.assets import serialize_duckdb_query  # ty: ignore[unresolved-import]
+from etl_tutorial.defs.assets import serialize_duckdb_query  # ty: ignore[import-not-found]
 
 
 def _count(db_path: str, table: str) -> int:

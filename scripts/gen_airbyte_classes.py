@@ -563,7 +563,7 @@ from dagster._annotations import public
                                 )
                                 foo = importlib.util.module_from_spec(spec)  # ty: ignore[invalid-argument-type]
                                 sys.modules["module.name"] = foo
-                                spec.loader.exec_module(foo)  # ty: ignore[unresolved-attribute]
+                                spec.loader.exec_module(foo)  # ty: ignore[missing-attribute, missing-union-attribute]
 
                                 out = new_out
                                 successes += 1

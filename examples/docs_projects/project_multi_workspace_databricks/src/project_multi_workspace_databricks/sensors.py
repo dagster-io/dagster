@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterator
 
 import dagster as dg
-from kafka import KafkaConsumer  # ty: ignore[unresolved-import]
+from kafka import KafkaConsumer  # ty: ignore[import-not-found]
 from pydantic import Field
 
 # Configuration constants

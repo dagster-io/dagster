@@ -597,12 +597,12 @@ class AsyncJSONIOManager(dg.ConfigurableIOManager, dg.UPathIOManager):
         import morefs.asyn_local
 
         if isinstance(path, UPath):
-            so = path.fs.storage_options.copy()  # ty: ignore[unresolved-attribute]
+            so = path.fs.storage_options.copy()  # ty: ignore[missing-attribute]
             cls = type(path.fs)
             if cls is fsspec.implementations.local.LocalFileSystem:
                 cls = morefs.asyn_local.AsyncLocalFileSystem
             so["asynchronous"] = True
-            return cls(**so)  # ty: ignore[invalid-return-type]
+            return cls(**so)  # ty: ignore[invalid-explicit-return]
         elif isinstance(path, Path):
             return morefs.asyn_local.AsyncLocalFileSystem()
         else:

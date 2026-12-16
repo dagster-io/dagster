@@ -585,7 +585,7 @@ def test_bare_executor():
     assert isinstance(job, dg.JobDefinition)
 
     # ignore typecheck because we know our implementation doesn't use the context
-    assert job.executor_def.executor_creation_fn(None) is executor_inst  # ty: ignore[call-non-callable,invalid-argument-type]
+    assert job.executor_def.executor_creation_fn(None) is executor_inst  # ty: ignore[not-callable, invalid-argument-type]
 
 
 def test_assets_with_io_manager():

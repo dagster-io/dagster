@@ -334,8 +334,8 @@ class TestDatabricksClientHasCredentials:
                 client_id="test-client-id", client_secret="test-client-secret"
             ),
         )
-        assert client.oauth_credentials.client_id == "test-client-id"  # ty: ignore[unresolved-attribute]
-        assert client.oauth_credentials.client_secret == "test-client-secret"  # ty: ignore[unresolved-attribute]
+        assert client.oauth_credentials.client_id == "test-client-id"  # ty: ignore[missing-attribute]
+        assert client.oauth_credentials.client_secret == "test-client-secret"  # ty: ignore[missing-attribute]
         assert client.token is None
         assert client.azure_credentials is None
 
@@ -348,9 +348,9 @@ class TestDatabricksClientHasCredentials:
                 azure_tenant_id="test-tenant-id",
             ),
         )
-        assert client.azure_credentials.azure_client_id == "test-client-id"  # ty: ignore[unresolved-attribute]
-        assert client.azure_credentials.azure_client_secret == "test-client-secret"  # ty: ignore[unresolved-attribute]
-        assert client.azure_credentials.azure_tenant_id == "test-tenant-id"  # ty: ignore[unresolved-attribute]
+        assert client.azure_credentials.azure_client_id == "test-client-id"  # ty: ignore[missing-attribute]
+        assert client.azure_credentials.azure_client_secret == "test-client-secret"  # ty: ignore[missing-attribute]
+        assert client.azure_credentials.azure_tenant_id == "test-tenant-id"  # ty: ignore[missing-attribute]
         assert client.token is None
         assert client.oauth_credentials is None
 

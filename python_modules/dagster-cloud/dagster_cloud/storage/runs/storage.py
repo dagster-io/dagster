@@ -186,7 +186,7 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
         return (
             self._override_graphql_client
             if self._override_graphql_client
-            else self._instance.graphql_client  # ty: ignore[unresolved-attribute]
+            else self._instance.graphql_client  # ty: ignore[missing-attribute]
         )
 
     def _execute_query(self, query, variables=None, idempotent_mutation=False):
@@ -247,7 +247,7 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
     def supports_bucket_queries(self) -> bool:
         return False
 
-    def get_runs(  # ty: ignore[invalid-method-override], fix me!
+    def get_runs(  # ty: ignore[incompatible-method-override], fix me!
         self,
         filters: RunsFilter | None = None,
         cursor: str | None = None,
@@ -292,7 +292,7 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
         )
         return res["data"]["runs"]["getRunsCount"]
 
-    def get_run_group(self, run_id: str) -> tuple[str, Iterable[DagsterRun]] | None:  # ty: ignore[invalid-method-override], fix me!
+    def get_run_group(self, run_id: str) -> tuple[str, Iterable[DagsterRun]] | None:  # ty: ignore[incompatible-method-override], fix me!
         res = self._execute_query(
             GET_RUN_GROUP_QUERY, variables={"runId": check.str_param(run_id, "run_id")}
         )
@@ -389,7 +389,7 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
         )
         return res["data"]["runs"]["canSuspendRun"]
 
-    def has_job_snapshot(self, pipeline_snapshot_id: str) -> bool:  # ty: ignore[invalid-method-override], fix me!
+    def has_job_snapshot(self, pipeline_snapshot_id: str) -> bool:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         res = self._execute_query(
             HAS_PIPELINE_SNAPSHOT_QUERY,
             variables={
@@ -398,7 +398,7 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
         )
         return res["data"]["runs"]["hasPipelineSnapshot"]
 
-    def add_job_snapshot(  # ty: ignore[invalid-method-override], fix me!
+    def add_job_snapshot(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         self, pipeline_snapshot: JobSnap, snapshot_id: str | None = None
     ) -> str:
         self._execute_query(
@@ -412,7 +412,7 @@ class GraphQLRunStorage(RunStorage, ConfigurableClass):
         )
         return snapshot_id if snapshot_id else pipeline_snapshot.snapshot_id
 
-    def get_job_snapshot(self, pipeline_snapshot_id: str) -> JobSnap:  # ty: ignore[invalid-method-override], fix me!
+    def get_job_snapshot(self, pipeline_snapshot_id: str) -> JobSnap:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         res = self._execute_query(
             GET_PIPELINE_SNAPSHOT_QUERY,
             variables={

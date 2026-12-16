@@ -1,5 +1,5 @@
 import torch
-from project_ml.defs.assets.model_assets import DigitCNN  # ty: ignore[unresolved-import]
+from project_ml.defs.assets.model_assets import DigitCNN  # ty: ignore[import-not-found]
 
 
 def test_model_creation():

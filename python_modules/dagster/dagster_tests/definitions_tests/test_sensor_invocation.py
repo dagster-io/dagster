@@ -20,15 +20,15 @@ def test_sensor_invocation_args():
     def basic_sensor_no_arg():
         return dg.RunRequest(run_key=None, run_config={}, tags={})
 
-    assert basic_sensor_no_arg().run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor_no_arg().run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
     # Test underscore name
     @dg.sensor(job_name="foo_job")
     def basic_sensor(_):
         return dg.RunRequest(run_key=None, run_config={}, tags={})
 
-    assert basic_sensor(dg.build_sensor_context()).run_config == {}  # ty: ignore[unresolved-attribute]
-    assert basic_sensor(None).run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor(dg.build_sensor_context()).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert basic_sensor(None).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
     # Test sensor arbitrary arg name
     @dg.sensor(job_name="foo_job")
@@ -38,10 +38,10 @@ def test_sensor_invocation_args():
     context = dg.build_sensor_context()
 
     # Pass context as positional arg
-    assert basic_sensor_with_context(context).run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor_with_context(context).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
     # pass context as kwarg
-    assert basic_sensor_with_context(_arbitrary_context=context).run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor_with_context(_arbitrary_context=context).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
     # pass context as wrong kwarg
     with pytest.raises(
@@ -792,7 +792,7 @@ def test_run_status_sensor_run_request():
     def basic_sensor(_):
         return dg.RunRequest(run_key=None, run_config={}, tags={})
 
-    assert basic_sensor(context).run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor(context).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
     # test with context
     @dg.run_status_sensor(run_status=DagsterRunStatus.SUCCESS)
@@ -800,7 +800,7 @@ def test_run_status_sensor_run_request():
         assert context.dagster_event.event_type_value == "PIPELINE_SUCCESS"
         return dg.RunRequest(run_key=None, run_config={}, tags={})
 
-    assert basic_sensor_w_arg(context).run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor_w_arg(context).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_run_failure_w_run_request():
@@ -830,7 +830,7 @@ def test_run_failure_w_run_request():
     def basic_sensor(_):
         return dg.RunRequest(run_key=None, run_config={}, tags={})
 
-    assert basic_sensor(context).run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor(context).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
     # test with context
     @dg.run_failure_sensor
@@ -838,7 +838,7 @@ def test_run_failure_w_run_request():
         assert context.dagster_event.event_type_value == "PIPELINE_FAILURE"
         return dg.RunRequest(run_key=None, run_config={}, tags={})
 
-    assert basic_sensor_w_arg(context).run_config == {}  # ty: ignore[unresolved-attribute]
+    assert basic_sensor_w_arg(context).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_multi_asset_sensor():
@@ -879,7 +879,7 @@ def test_multi_asset_sensor():
                 repository_def=repository_def,
                 definitions=definitions,
             )
-            assert a_and_b_sensor(ctx).run_config == {}  # ty: ignore[unresolved-attribute]
+            assert a_and_b_sensor(ctx).run_config == {}  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_multi_asset_sensor_selection():
@@ -1062,7 +1062,7 @@ def test_multi_asset_sensor_can_start_from_asset_sensor_cursor():
 
     @dg.multi_asset_sensor(monitored_assets=[my_asset.key])
     def my_multi_asset_sensor(context):
-        ctx.advance_all_cursors()  # ty: ignore[unresolved-attribute]
+        ctx.advance_all_cursors()  # ty: ignore[missing-attribute]
 
     with dg.instance_for_test() as instance:
         ctx = dg.build_sensor_context(
@@ -1771,7 +1771,7 @@ def test_dynamic_partitions_sensor():
             instance=instance,
         )
         run_request = test_sensor(ctx)
-        assert run_request.partition_key == "apple"  # ty: ignore[unresolved-attribute]
+        assert run_request.partition_key == "apple"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_sensor_invocation_runconfig() -> None:

@@ -48,7 +48,7 @@ def test_dynamic_output_definition_single_partition_materialization():
     check_materialization(materializations[0], dg.AssetKey(["table1"]), metadata={"nrows": 123})
     seen_paths = set()
     for i in range(1, 5):
-        path = materializations[i].asset_key.path  # ty: ignore[unresolved-attribute]
+        path = materializations[i].asset_key.path  # ty: ignore[missing-attribute, missing-union-attribute]
         seen_paths.add(tuple(path))
         check_materialization(
             materializations[i],

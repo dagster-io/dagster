@@ -593,7 +593,7 @@ def test_with_description_replacements(test_jaffle_shop_manifest: dict[str, Any]
     expected_description = "customized description"
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_description(self, _: Mapping[str, Any]) -> str:  # ty: ignore[invalid-method-override]
+        def get_description(self, _: Mapping[str, Any]) -> str:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return expected_description
 
     expected_specs_by_key = {
@@ -633,7 +633,7 @@ def test_with_metadata_replacements(test_jaffle_shop_manifest: dict[str, Any]) -
     expected_metadata = {"customized": "metadata"}
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_metadata(self, _: Mapping[str, Any]) -> Mapping[str, Any]:  # ty: ignore[invalid-method-override]
+        def get_metadata(self, _: Mapping[str, Any]) -> Mapping[str, Any]:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return expected_metadata
 
     expected_specs_by_key = {
@@ -658,7 +658,7 @@ def test_with_tag_replacements(test_jaffle_shop_manifest: dict[str, Any]) -> Non
     expected_tags = {"customized": "tag"}
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_tags(self, _: Mapping[str, Any]) -> Mapping[str, str]:  # ty: ignore[invalid-method-override]
+        def get_tags(self, _: Mapping[str, Any]) -> Mapping[str, str]:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return expected_tags
 
     expected_specs_by_key = {
@@ -683,7 +683,7 @@ def test_with_owner_replacements(test_jaffle_shop_manifest: dict[str, Any]) -> N
     expected_owners = ["custom@custom.com"]
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_owners(self, _: Mapping[str, Any]) -> Sequence[str] | None:  # ty: ignore[invalid-method-override]
+        def get_owners(self, _: Mapping[str, Any]) -> Sequence[str] | None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return expected_owners
 
     expected_specs_by_key = {
@@ -708,7 +708,7 @@ def test_with_group_replacements(test_jaffle_shop_manifest: dict[str, Any]) -> N
     expected_group = "customized_group"
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_group_name(self, _: Mapping[str, Any]) -> str | None:  # ty: ignore[invalid-method-override]
+        def get_group_name(self, _: Mapping[str, Any]) -> str | None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return expected_group
 
     expected_specs_by_key = {
@@ -734,7 +734,7 @@ def test_with_code_version_replacements(test_jaffle_shop_manifest: dict[str, Any
     expected_code_version = "customized_code_version"
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_code_version(self, _: Mapping[str, Any]) -> str | None:  # ty: ignore[invalid-method-override]
+        def get_code_version(self, _: Mapping[str, Any]) -> str | None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return expected_code_version
 
     @dbt_assets(
@@ -764,7 +764,7 @@ def test_with_auto_materialize_policy_replacements(
     expected_auto_materialize_policy = AutoMaterializePolicy.eager()
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_auto_materialize_policy(  # ty: ignore[invalid-method-override]
+        def get_auto_materialize_policy(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             self, _: Mapping[str, Any]
         ) -> AutoMaterializePolicy | None:
             return expected_auto_materialize_policy
@@ -797,7 +797,7 @@ def test_with_automation_condition_replacements(test_jaffle_shop_manifest: dict[
     expected_automation_condition = AutomationCondition.eager()
 
     class CustomDagsterDbtTranslator(DagsterDbtTranslator):
-        def get_automation_condition(self, _: Mapping[str, Any]) -> AutomationCondition | None:  # ty: ignore[invalid-method-override]
+        def get_automation_condition(self, _: Mapping[str, Any]) -> AutomationCondition | None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             return expected_automation_condition
 
     expected_specs_by_key = {

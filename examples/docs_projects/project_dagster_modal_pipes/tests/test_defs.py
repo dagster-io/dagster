@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 import dagster as dg
-from project_dagster_modal_pipes.definitions import defs as _raw_defs  # ty: ignore[unresolved-import]
+from project_dagster_modal_pipes.definitions import defs as _raw_defs  # ty: ignore[import-not-found]
 
 defs: dg.Definitions = _raw_defs() if not isinstance(_raw_defs, dg.Definitions) else _raw_defs
 

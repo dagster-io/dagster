@@ -90,11 +90,11 @@ class TestMySQLRunStorage(TestRunStorage):
                     overrides=safe_load_yaml(explicit_cfg)
                 ) as from_explicit_instance:
                     assert (
-                        from_url_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[unresolved-attribute]
-                        == from_explicit_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+                        from_url_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[missing-attribute]
+                        == from_explicit_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[missing-attribute]
                     )
                 with instance_for_test(overrides=safe_load_yaml(env_cfg)) as from_env_instance:
                     assert (
-                        from_url_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[unresolved-attribute]
-                        == from_env_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+                        from_url_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[missing-attribute]
+                        == from_env_instance._run_storage.mysql_url  # noqa: SLF001  # ty: ignore[missing-attribute]
                     )

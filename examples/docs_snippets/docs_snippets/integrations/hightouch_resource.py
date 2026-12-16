@@ -1,4 +1,4 @@
-from dagster_hightouch import ConfigurableHightouchResource  # ty: ignore[unresolved-import]
+from dagster_hightouch import ConfigurableHightouchResource  # ty: ignore[import-not-found]
 
 import dagster as dg
 

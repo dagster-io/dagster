@@ -235,7 +235,7 @@ def test_check_op_config_correct():
     def single_op_job():
         op_with_config()
 
-    op_config_key = op_with_config.config_schema.config_type.key  # ty: ignore[unresolved-attribute]
+    op_config_key = op_with_config.config_schema.config_type.key  # ty: ignore[missing-attribute, missing-union-attribute]
 
     config_snaps = build_config_schema_snapshot(single_op_job).all_config_snaps_by_key
 
@@ -261,7 +261,7 @@ def test_check_op_list_list_config_correct():
     def single_op_job():
         op_with_config()
 
-    op_config_key = op_with_config.config_schema.config_type.key  # ty: ignore[unresolved-attribute]
+    op_config_key = op_with_config.config_schema.config_type.key  # ty: ignore[missing-attribute, missing-union-attribute]
 
     config_snaps = build_config_schema_snapshot(single_op_job).all_config_snaps_by_key
     assert op_config_key in config_snaps
@@ -310,7 +310,7 @@ def test_kitchen_sink_break_out():
 
     config_snaps = build_config_schema_snapshot(single_op_job).all_config_snaps_by_key
 
-    op_config_key = op_with_kitchen_sink_config.config_schema.config_type.key  # ty: ignore[unresolved-attribute]
+    op_config_key = op_with_kitchen_sink_config.config_schema.config_type.key  # ty: ignore[missing-attribute, missing-union-attribute]
     assert op_config_key in config_snaps
     op_config_snap = config_snaps[op_config_key]
 
@@ -361,7 +361,7 @@ def test_scalar_union():
 
     config_snaps = build_config_schema_snapshot(single_op_job).all_config_snaps_by_key
 
-    scalar_union_key = op_with_config.config_schema.config_type.key  # ty: ignore[unresolved-attribute]
+    scalar_union_key = op_with_config.config_schema.config_type.key  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert scalar_union_key in config_snaps
 

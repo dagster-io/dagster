@@ -15,7 +15,7 @@ def test_observe_result_asset():
 
     result = observe([ret_untyped])
     assert result.success
-    observations = result.asset_observations_for_node(ret_untyped.node_def.name)  # ty: ignore[unresolved-attribute]
+    observations = result.asset_observations_for_node(ret_untyped.node_def.name)  # ty: ignore[missing-attribute, missing-union-attribute]
     assert len(observations) == 1, observations
     assert "one" in observations[0].metadata
     assert observations[0].tags["foo"] == "bar"

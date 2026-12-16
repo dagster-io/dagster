@@ -371,7 +371,7 @@ class DbtEventIterator(Iterator[T]):
         adapter_type = self._dbt_cli_invocation.manifest.get("metadata", {}).get("adapter_type")
         if adapter_type == "snowflake":
             try:
-                from dagster_cloud.dagster_insights import dbt_with_snowflake_insights  # ty: ignore[unresolved-import]
+                from dagster_cloud.dagster_insights import dbt_with_snowflake_insights  # ty: ignore[import-not-found]
             except ImportError as e:
                 raise DagsterInvalidPropertyError(
                     "The `dagster_cloud` library is required to use the `with_insights`"
@@ -390,7 +390,7 @@ class DbtEventIterator(Iterator[T]):
             )
         elif adapter_type == "bigquery":
             try:
-                from dagster_cloud.dagster_insights import dbt_with_bigquery_insights  # ty: ignore[unresolved-import]
+                from dagster_cloud.dagster_insights import dbt_with_bigquery_insights  # ty: ignore[import-not-found]
             except ImportError as e:
                 raise DagsterInvalidPropertyError(
                     "The `dagster_cloud` library is required to use the `with_insights`"

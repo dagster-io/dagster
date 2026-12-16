@@ -19,4 +19,4 @@ class ShellCommand(dg.Component, dg.Model, dg.Resolvable):
 
     # highlight-end
 
-    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions: ...  # ty: ignore[empty-body]
+    def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]

@@ -69,7 +69,7 @@ class _Op:
         validate_resource_annotated_function(fn)
 
         if not self.name:
-            self.name = fn.__name__  # ty: ignore[unresolved-attribute]
+            self.name = fn.__name__  # ty: ignore[missing-attribute]
 
         compute_fn = (
             DecoratedOpFunction(decorated_fn=fn)
@@ -271,7 +271,7 @@ class DecoratedOpFunction(NamedTuple):
 
     @property
     def name(self):
-        return self.decorated_fn.__name__  # ty: ignore[unresolved-attribute]
+        return self.decorated_fn.__name__  # ty: ignore[missing-attribute]
 
     @lru_cache(maxsize=1)
     def has_context_arg(self) -> bool:

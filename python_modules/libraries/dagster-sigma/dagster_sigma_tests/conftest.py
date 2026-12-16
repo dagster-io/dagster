@@ -110,7 +110,7 @@ def lineage_warn_fixture(responses: aioresponses) -> None:
     # clear out the existing response
     url_to_warn = "https://aws-api.sigmacomputing.com/v2/workbooks/4ea60fe9-f487-43b0-aa7a-3ef43ca3a90e/lineage/elements/_MuHPbskp0"
     key_to_del = None
-    for key, response in responses._matches.items():  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+    for key, response in responses._matches.items():  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
         if str(response.url_or_pattern) == url_to_warn:
             key_to_del = key
 

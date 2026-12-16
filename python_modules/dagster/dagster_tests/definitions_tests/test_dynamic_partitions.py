@@ -271,7 +271,7 @@ def test_dynamic_partitioned_run():
         assert dg.materialize([my_asset], instance=instance, partition_key="a").success
         materialization = instance.get_latest_materialization_event(dg.AssetKey("my_asset"))
         assert materialization
-        assert materialization.dagster_event.partition == "a"  # ty: ignore[unresolved-attribute]
+        assert materialization.dagster_event.partition == "a"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         with pytest.raises(CheckError):
             partitions_def.get_partition_keys()

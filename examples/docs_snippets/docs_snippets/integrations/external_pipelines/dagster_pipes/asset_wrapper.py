@@ -11,7 +11,7 @@ def wrapper_asset(
     return pipes_subprocess_client.run(
         command=[shutil.which("python"), external_python_code_path],  # ty: ignore[invalid-argument-type]
         context=context,
-    ).get_results()  # ty: ignore[invalid-return-type]
+    ).get_results()  # ty: ignore[invalid-explicit-return]
 
 
 @dg.definitions

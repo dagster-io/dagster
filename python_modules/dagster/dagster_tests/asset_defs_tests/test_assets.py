@@ -462,10 +462,10 @@ def test_asset_with_io_manager_def():
     events = []
 
     class MyIOManager(dg.IOManager):
-        def handle_output(self, context, _obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, context, _obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             events.append(f"entered for {context.step_key}")
 
-        def load_input(self, _context):  # ty: ignore[invalid-method-override]
+        def load_input(self, _context):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     @dg.io_manager
@@ -485,10 +485,10 @@ def test_asset_with_io_manager_def_plain_old_python_object_iomanager() -> None:
     events = []
 
     class MyIOManager(dg.IOManager):
-        def handle_output(self, context, _obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, context, _obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             events.append(f"entered for {context.step_key}")
 
-        def load_input(self, _context):  # ty: ignore[invalid-method-override]
+        def load_input(self, _context):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     @dg.asset(io_manager_def=MyIOManager())
@@ -638,10 +638,10 @@ def test_multi_asset_resources_execution():
         def __init__(self, the_list):
             self._the_list = the_list
 
-        def handle_output(self, _context, obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, _context, obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             self._the_list.append(obj)
 
-        def load_input(self, _context):  # ty: ignore[invalid-method-override]
+        def load_input(self, _context):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     foo_list = []
@@ -687,11 +687,11 @@ def test_multi_asset_io_manager_execution_specs() -> None:
         def __init__(self, the_list):
             self._the_list = the_list
 
-        def handle_output(self, _context, obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, _context, obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             assert isinstance(obj, int)
             self._the_list.append(obj)
 
-        def load_input(self, _context):  # ty: ignore[invalid-method-override]
+        def load_input(self, _context):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     foo_list = []
@@ -802,7 +802,7 @@ def test_graph_backed_asset_io_manager():
     events = []
 
     class MyIOManager(dg.IOManager):
-        def handle_output(self, context, _obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, context, _obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             events.append(f"entered handle_output for {context.step_key}")
 
         def load_input(self, context):
@@ -1309,7 +1309,7 @@ def test_graph_backed_asset_subset_two_routes():
     result = dg.materialize([assets], selection=["asset2"])
     assert result.success
     materialized_assets = [
-        event.event_specific_data.materialization.asset_key  # ty: ignore[unresolved-attribute]
+        event.event_specific_data.materialization.asset_key  # ty: ignore[missing-attribute, missing-union-attribute]
         for event in result.get_asset_materialization_events()
     ]
     assert materialized_assets == [dg.AssetKey("asset2")]
@@ -1338,7 +1338,7 @@ def test_graph_backed_asset_subset_two_routes_yield_only_selected():
     result = dg.materialize([assets], selection=["asset2"])
     assert result.success
     materialized_assets = [
-        event.event_specific_data.materialization.asset_key  # ty: ignore[unresolved-attribute]
+        event.event_specific_data.materialization.asset_key  # ty: ignore[missing-attribute, missing-union-attribute]
         for event in result.get_asset_materialization_events()
     ]
     assert materialized_assets == [dg.AssetKey("asset2")]

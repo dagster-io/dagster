@@ -1,5 +1,5 @@
 import dagster as dg
-from pinecone import Pinecone  # ty: ignore[unresolved-import]
+from pinecone import Pinecone  # ty: ignore[import-not-found]
 from pydantic import Field
 
 

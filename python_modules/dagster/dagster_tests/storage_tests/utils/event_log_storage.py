@@ -1753,7 +1753,7 @@ class TestEventLogStorage:
         materializations = [
             e
             for e in events
-            if e.dagster_event.event_type == "ASSET_MATERIALIZATION"  # ty: ignore[unresolved-attribute]
+            if e.dagster_event.event_type == "ASSET_MATERIALIZATION"  # ty: ignore[missing-attribute, missing-union-attribute]
         ]
         storage.store_event_batch(materializations)
 
@@ -1789,7 +1789,7 @@ class TestEventLogStorage:
         materializations = [
             e
             for e in events
-            if e.dagster_event.event_type == "ASSET_MATERIALIZATION"  # ty: ignore[unresolved-attribute]
+            if e.dagster_event.event_type == "ASSET_MATERIALIZATION"  # ty: ignore[missing-attribute, missing-union-attribute]
         ]
         storage.store_event_batch(materializations)
 

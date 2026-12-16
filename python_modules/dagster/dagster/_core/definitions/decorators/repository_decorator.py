@@ -94,7 +94,7 @@ class _Repository:
         check.callable_param(fn, "fn")
 
         if not self.name:
-            self.name = fn.__name__  # ty: ignore[unresolved-attribute]
+            self.name = fn.__name__  # ty: ignore[missing-attribute]
 
         cacheable_asset_data: dict[str, Sequence[AssetsDefinitionCacheableData]] = {}
 

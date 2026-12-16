@@ -27,7 +27,7 @@ class LatestRunExecutedWithRootTargetCondition(SubsetAutomationCondition[AssetOr
     def name(self) -> str:
         return "executed_with_root_target"
 
-    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[incompatible-method-override]
         def _filter_fn(run_record: "RunRecord") -> bool:
             if context.key == context.root_context.key:
                 # this happens when this is evaluated for a self-dependent asset. in these cases,
@@ -87,7 +87,7 @@ class LatestRunExecutedWithTagsCondition(SubsetAutomationCondition[AssetOrCheckK
     def name(self) -> str:
         return _get_run_tag_filter_name("executed_with_tags", self.tag_keys, self.tag_values)
 
-    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[invalid-method-override]
+    async def compute_subset(self, context: AutomationContext) -> EntitySubset:  # ty: ignore[incompatible-method-override]
         return await context.asset_graph_view.compute_latest_run_matches_subset(
             from_subset=context.candidate_subset,
             filter_fn=lambda run_record: _run_tag_filter_fn(
@@ -128,7 +128,7 @@ class NewUpdatesWithRunTagsCondition(SubsetAutomationCondition[AssetKey]):
         run_records = await RunRecord.gen_many(context, run_ids)
         return [record for record in run_records if record]
 
-    async def compute_subset(  # ty: ignore[invalid-method-override]
+    async def compute_subset(  # ty: ignore[incompatible-method-override]
         self,
         context: AutomationContext,
     ) -> EntitySubset[AssetKey]:

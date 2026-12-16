@@ -122,16 +122,16 @@ class DgApiRunEventApi:
 
         match result.typename__:
             case "EventConnection":
-                events = [self._convert_event(e) for e in result.events]  # ty: ignore[unresolved-attribute]
+                events = [self._convert_event(e) for e in result.events]  # ty: ignore[missing-attribute]
                 return DgApiRunEventList(
                     items=events,
-                    cursor=result.cursor or None,  # ty: ignore[unresolved-attribute]
-                    has_more=result.has_more,  # ty: ignore[unresolved-attribute]
+                    cursor=result.cursor or None,  # ty: ignore[missing-attribute]
+                    has_more=result.has_more,  # ty: ignore[missing-attribute]
                 )
             case "RunNotFoundError":
-                raise DagsterPlusClientError(f"Error fetching events: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error fetching events: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching events: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching events: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

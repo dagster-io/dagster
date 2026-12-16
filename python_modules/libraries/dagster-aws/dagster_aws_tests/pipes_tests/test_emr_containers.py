@@ -60,29 +60,29 @@ def manual_asset(
 
         pipes_emr_containers_client._start(context, params)  # noqa: SLF001
 
-        pipes_emr_containers_client._client.start_job_run.assert_called_once()  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+        pipes_emr_containers_client._client.start_job_run.assert_called_once()  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
         assert (
-            pipes_emr_containers_client._client.start_job_run.call_args.kwargs["virtualClusterId"]  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            pipes_emr_containers_client._client.start_job_run.call_args.kwargs["virtualClusterId"]  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
             == "test"
         )
 
         if pipes_emr_containers_client.pipes_params_bootstrap_method == "args":
             assert (
                 "--dagster-pipes-context"
-                in pipes_emr_containers_client._client.start_job_run.call_args.kwargs["jobDriver"][  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+                in pipes_emr_containers_client._client.start_job_run.call_args.kwargs["jobDriver"][  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
                     "sparkSubmitJobDriver"
                 ]["sparkSubmitParameters"]
             )
 
             assert (
                 "--dagster-pipes-messages"
-                in pipes_emr_containers_client._client.start_job_run.call_args.kwargs["jobDriver"][  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+                in pipes_emr_containers_client._client.start_job_run.call_args.kwargs["jobDriver"][  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
                     "sparkSubmitJobDriver"
                 ]["sparkSubmitParameters"]
             )
 
         elif pipes_emr_containers_client.pipes_params_bootstrap_method == "env":
-            configurations = pipes_emr_containers_client._client.start_job_run.call_args.kwargs[  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            configurations = pipes_emr_containers_client._client.start_job_run.call_args.kwargs[  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
                 "configurationOverrides"
             ]["applicationConfiguration"]
 

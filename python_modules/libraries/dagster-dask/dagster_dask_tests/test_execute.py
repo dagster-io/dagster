@@ -203,7 +203,7 @@ def test_dask_terminate():
                 interrupt_thread.start()
 
             if event.event_type == DagsterEventType.STEP_FAILURE:
-                assert "DagsterExecutionInterruptedError" in event.event_specific_data.error.message  # ty: ignore[unresolved-attribute]
+                assert "DagsterExecutionInterruptedError" in event.event_specific_data.error.message  # ty: ignore[missing-attribute, missing-union-attribute]
 
             result_types.append(event.event_type)
 

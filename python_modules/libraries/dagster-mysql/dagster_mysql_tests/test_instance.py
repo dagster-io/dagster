@@ -91,7 +91,7 @@ def test_connection_leak(conn_string):
 
     # This includes a number of internal connections, so just ensure it did not scale
     # with number of instances
-    assert row[0] < num_instances  # ty: ignore[not-subscriptable,unsupported-operator]
+    assert row[0] < num_instances  # ty: ignore[not-subscriptable, unsupported-operator]
 
     for copy in copies:
         copy.dispose()
@@ -139,13 +139,13 @@ def test_statement_timeouts(conn_string):
         instance.upgrade()
 
         with pytest.raises(db.exc.OperationalError, match="QueryCanceled"):
-            with instance._run_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            with instance._run_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[missing-attribute]
                 conn.execute(db.text("select sleep(1)")).fetchone()
 
         with pytest.raises(db.exc.OperationalError, match="QueryCanceled"):
-            with instance._event_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            with instance._event_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[missing-attribute]
                 conn.execute(db.text("select sleep(1)")).fetchone()
 
         with pytest.raises(db.exc.OperationalError, match="QueryCanceled"):
-            with instance._schedule_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+            with instance._schedule_storage.connect() as conn:  # noqa: SLF001  # ty: ignore[missing-attribute]
                 conn.execute(db.text("select sleep(1)")).fetchone()

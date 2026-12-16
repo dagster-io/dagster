@@ -1,4 +1,4 @@
-def is_company_holiday(foo) -> bool: ...  # ty: ignore[empty-body]
+def is_company_holiday(foo) -> bool: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
 
 
 # start_custom_condition

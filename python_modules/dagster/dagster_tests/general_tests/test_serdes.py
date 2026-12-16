@@ -544,7 +544,7 @@ def test_named_tuple_field_serializers() -> None:
         ) -> Sequence[Sequence[str]]:
             return list(entries.items())
 
-        def unpack(  # ty: ignore[invalid-method-override]
+        def unpack(  # ty: ignore[incompatible-method-override]
             self,
             entries: Sequence[Sequence[str]],
             whitelist_map: WhitelistMap,
@@ -798,7 +798,7 @@ def test_long_int():
     x = NumHolder(98765432109876543210)
     ser_x = dg.serialize_value(x, test_map)
     roundtrip_x = dg.deserialize_value(ser_x, whitelist_map=test_map)
-    assert x.num == roundtrip_x.num  # ty: ignore[unresolved-attribute]
+    assert x.num == roundtrip_x.num  # ty: ignore[missing-attribute]
 
 
 def test_enum_storage_name() -> None:
@@ -843,11 +843,11 @@ def test_enum_custom_serializer():
     test_env = WhitelistMap.create()
 
     class MyEnumSerializer(EnumSerializer["Foo"]):
-        def unpack(self, packed_val: str) -> "Foo":  # ty: ignore[invalid-method-override]
+        def unpack(self, packed_val: str) -> "Foo":  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             packed_val = packed_val.replace("BLUE", "RED")
             return Foo[packed_val]
 
-        def pack(self, unpacked_val: "Foo", whitelist_map: WhitelistMap, descent_path: str) -> str:  # ty: ignore[invalid-method-override]
+        def pack(self, unpacked_val: "Foo", whitelist_map: WhitelistMap, descent_path: str) -> str:  # ty: ignore[incompatible-method-override]
             return f"Foo.{unpacked_val.name.replace('RED', 'BLUE')}"
 
     @_whitelist_for_serdes(test_env, serializer=MyEnumSerializer)

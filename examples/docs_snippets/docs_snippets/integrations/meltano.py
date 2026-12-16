@@ -1,4 +1,4 @@
-from dagster_meltano import meltano_resource, meltano_run_op  # ty: ignore[unresolved-import]
+from dagster_meltano import meltano_resource, meltano_run_op  # ty: ignore[import-not-found]
 
 import dagster as dg
 

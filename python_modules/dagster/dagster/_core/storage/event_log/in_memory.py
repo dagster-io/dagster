@@ -95,7 +95,7 @@ class InMemoryEventLogStorage(SqlEventLogStorage, ConfigurableClass):
             except Exception:
                 logging.exception("Exception in callback for event watch on run %s.", event.run_id)
 
-    def watch(self, run_id: str, cursor: str, callback: Callable[..., Any]):  # ty: ignore[invalid-method-override]
+    def watch(self, run_id: str, cursor: str, callback: Callable[..., Any]):  # ty: ignore[incompatible-method-override]
         self._handlers[run_id].add(callback)
 
     def end_watch(self, run_id: str, handler: Callable[..., Any]):

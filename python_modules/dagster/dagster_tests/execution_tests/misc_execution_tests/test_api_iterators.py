@@ -92,12 +92,12 @@ def test_execute_run_iterator():
             event = next(iterator)
             event_type = event.event_type_value
 
-        iterator.close()  # ty: ignore[unresolved-attribute]
+        iterator.close()  # ty: ignore[missing-attribute]
         events = [record.dagster_event for record in records if record.is_dagster_event]
         messages = [record.user_message for record in records if not record.is_dagster_event]
-        job_failure_events = [event for event in events if event.is_job_failure]  # ty: ignore[unresolved-attribute]
+        job_failure_events = [event for event in events if event.is_job_failure]  # ty: ignore[missing-attribute, missing-union-attribute]
         assert len(job_failure_events) == 1
-        assert "GeneratorExit" in job_failure_events[0].job_failure_data.error.message  # ty: ignore[unresolved-attribute]
+        assert "GeneratorExit" in job_failure_events[0].job_failure_data.error.message  # ty: ignore[missing-attribute, missing-union-attribute]
         assert len([message for message in messages if message == "CLEANING A"]) > 0
         assert len([message for message in messages if message == "CLEANING B"]) > 0
 
@@ -203,7 +203,7 @@ def test_restart_running_run_worker():
             ]
         )
 
-        assert instance.get_run_by_id(dagster_run.run_id).status == DagsterRunStatus.FAILURE  # ty: ignore[unresolved-attribute]
+        assert instance.get_run_by_id(dagster_run.run_id).status == DagsterRunStatus.FAILURE  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_start_run_worker_after_run_failure():
@@ -343,7 +343,7 @@ def test_execute_plan_iterator():
             event = next(iterator)
             event_type = event.event_type_value
 
-        iterator.close()  # ty: ignore[unresolved-attribute]
+        iterator.close()  # ty: ignore[missing-attribute]
         messages = [record.user_message for record in records if not record.is_dagster_event]
         assert len([message for message in messages if message == "CLEANING A"]) > 0
         assert len([message for message in messages if message == "CLEANING B"]) > 0
@@ -392,7 +392,7 @@ def test_run_fails_while_loading_code():
         list(gen_execute_run)
 
         # Execution is stopped, stays in failure state
-        assert instance.get_run_by_id(run.run_id).status == DagsterRunStatus.FAILURE  # ty: ignore[unresolved-attribute]
+        assert instance.get_run_by_id(run.run_id).status == DagsterRunStatus.FAILURE  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 @pytest.mark.parametrize(

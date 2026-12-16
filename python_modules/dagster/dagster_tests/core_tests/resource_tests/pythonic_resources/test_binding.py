@@ -330,10 +330,10 @@ def test_bind_io_manager_default() -> None:
     outputs = []
 
     class MyIOManager(dg.ConfigurableIOManager):
-        def load_input(self, _) -> None:  # ty: ignore[invalid-method-override]
+        def load_input(self, _) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
-        def handle_output(self, _, obj) -> None:  # ty: ignore[invalid-method-override]
+        def handle_output(self, _, obj) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             outputs.append(obj)
 
     @dg.op
@@ -360,17 +360,17 @@ def test_bind_io_manager_override() -> None:
     outputs = []
 
     class MyIOManager(dg.ConfigurableIOManager):
-        def load_input(self, _) -> None:  # ty: ignore[invalid-method-override]
+        def load_input(self, _) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
-        def handle_output(self, _, obj) -> None:  # ty: ignore[invalid-method-override]
+        def handle_output(self, _, obj) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             outputs.append(obj)
 
     class MyOtherIOManager(dg.ConfigurableIOManager):
-        def load_input(self, _) -> None:  # ty: ignore[invalid-method-override]
+        def load_input(self, _) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
-        def handle_output(self, _, obj) -> None:  # ty: ignore[invalid-method-override]
+        def handle_output(self, _, obj) -> None:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     @dg.op

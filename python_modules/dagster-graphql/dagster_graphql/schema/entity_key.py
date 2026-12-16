@@ -45,11 +45,11 @@ class GrapheneEntityKey(graphene.Union):
     @staticmethod
     def from_entity_key(key: EntityKey) -> "GrapheneEntityKey":
         if isinstance(key, AssetKey):
-            return GrapheneAssetKey(path=key.path)  # ty: ignore[invalid-return-type]
+            return GrapheneAssetKey(path=key.path)  # ty: ignore[invalid-explicit-return]
         elif isinstance(key, AssetJobKey):
-            return GrapheneAssetJobKey(key=key)  # ty: ignore[invalid-return-type]
+            return GrapheneAssetJobKey(key=key)  # ty: ignore[invalid-explicit-return]
         elif isinstance(key, AssetCheckKey):
-            return GrapheneAssetCheckHandle(handle=key)  # ty: ignore[invalid-return-type]
+            return GrapheneAssetCheckHandle(handle=key)  # ty: ignore[invalid-explicit-return]
         else:
             raise NotImplementedError(
                 f"GraphQL representation not yet supported for {type(key).__name__}"

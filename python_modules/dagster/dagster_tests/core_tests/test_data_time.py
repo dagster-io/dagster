@@ -118,7 +118,7 @@ def test_calculate_data_time_unpartitioned(ignore_asset_tags, runs_to_expected_d
             for entry in instance.all_logs(
                 result.run_id, of_type=DagsterEventType.ASSET_MATERIALIZATION
             ):
-                asset_key = entry.dagster_event.event_specific_data.materialization.asset_key  # ty: ignore[unresolved-attribute]
+                asset_key = entry.dagster_event.event_specific_data.materialization.asset_key  # ty: ignore[missing-attribute, missing-union-attribute]
                 # CachingDataTimeResolver truncates entry timestamps to millisecond
                 # granularity to match the int(t * 1000) rendering used elsewhere in
                 # GraphQL; mirror that here so equality holds.

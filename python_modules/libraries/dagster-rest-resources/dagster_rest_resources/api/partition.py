@@ -41,15 +41,15 @@ class DgApiPartitionApi:
         match result.typename__:
             case "AddDynamicPartitionSuccess":
                 return DgApiDynamicPartition(
-                    partitions_def_name=result.partitions_def_name,  # ty: ignore[unresolved-attribute]
-                    partition_key=result.partition_key,  # ty: ignore[unresolved-attribute]
+                    partitions_def_name=result.partitions_def_name,  # ty: ignore[missing-attribute]
+                    partition_key=result.partition_key,  # ty: ignore[missing-attribute]
                 )
             case "DuplicateDynamicPartitionError":
-                raise DagsterPlusClientError(f"Partition already exists: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Partition already exists: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error adding partition: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error adding partition: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error adding partition: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error adding partition: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -80,14 +80,14 @@ class DgApiPartitionApi:
         match result.typename__:
             case "DeleteDynamicPartitionsSuccess":
                 return DgApiDynamicPartitionsDeleteResult(
-                    partitions_def_name=result.partitions_def_name,  # ty: ignore[unresolved-attribute]
+                    partitions_def_name=result.partitions_def_name,  # ty: ignore[missing-attribute]
                     partition_keys=partition_keys,
                 )
             case "UnsupportedOperationError":
-                raise DagsterPlusClientError(f"Error deleting partitions: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error deleting partitions: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error deleting partitions: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error deleting partitions: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error deleting partitions: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error deleting partitions: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)

@@ -1,6 +1,6 @@
 import pandas as pd
-from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[unresolved-import]
-from dagster_iceberg.io_manager.pandas import PandasIcebergIOManager  # ty: ignore[unresolved-import]
+from dagster_iceberg.config import IcebergCatalogConfig  # ty: ignore[import-not-found]
+from dagster_iceberg.io_manager.pandas import PandasIcebergIOManager  # ty: ignore[import-not-found]
 
 from dagster import (
     DailyPartitionsDefinition,
@@ -42,7 +42,7 @@ resources = {
         "schema_update_mode": "update",
     },
 )
-def iris_dataset_partitioned(context) -> pd.DataFrame: ...  # ty: ignore[empty-body]
+def iris_dataset_partitioned(context) -> pd.DataFrame: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
 
 
 # end_defining_the_asset

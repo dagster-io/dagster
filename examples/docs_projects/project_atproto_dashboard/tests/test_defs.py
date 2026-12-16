@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 import dagster as dg
-from project_atproto_dashboard.defs.ingestion import actor_feed_snapshot, starter_pack_snapshot  # ty: ignore[unresolved-import]
+from project_atproto_dashboard.defs.ingestion import actor_feed_snapshot, starter_pack_snapshot  # ty: ignore[import-not-found]
 
 
 def _make_mock_s3():

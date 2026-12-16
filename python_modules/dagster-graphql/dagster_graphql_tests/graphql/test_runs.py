@@ -1062,7 +1062,7 @@ def test_asset_batching():
             assert len(materializations) == 3
 
             counter = traced_counter.get()
-            counts = counter.counts()  # ty: ignore[unresolved-attribute]
+            counts = counter.counts()  # ty: ignore[missing-attribute, missing-union-attribute]
             assert counts
             assert counts.get("DagsterInstance.get_run_records") == 1
 

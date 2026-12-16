@@ -74,10 +74,10 @@ def get_asset_health(
                 policy = node.freshness_policy
                 if latest_mat and hasattr(policy, "fail_window") and policy.fail_window:
                     lag = datetime.now().timestamp() - latest_mat.timestamp
-                    fail_secs = policy.fail_window.total_seconds()  # ty: ignore[unresolved-attribute]
+                    fail_secs = policy.fail_window.total_seconds()  # ty: ignore[missing-attribute]
                     warn_secs = (
-                        policy.warn_window.total_seconds()  # ty: ignore[unresolved-attribute]
-                        if policy.warn_window  # ty: ignore[unresolved-attribute]
+                        policy.warn_window.total_seconds()  # ty: ignore[missing-attribute]
+                        if policy.warn_window  # ty: ignore[missing-attribute]
                         else None
                     )
                     if lag > fail_secs:

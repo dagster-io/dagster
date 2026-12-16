@@ -308,14 +308,14 @@ class Manager:
         # deferred import for perf
         import scrapbook
 
-        if not self.op_def.has_output(output_name):  # ty: ignore[unresolved-attribute]
+        if not self.op_def.has_output(output_name):  # ty: ignore[missing-attribute, missing-union-attribute]
             raise DagstermillError(
-                f"Op {self.op_def.name} does not have output named {output_name}.Expected one of"  # ty: ignore[unresolved-attribute]
-                f" {[str(output_def.name) for output_def in self.op_def.output_defs]}"  # ty: ignore[unresolved-attribute]
+                f"Op {self.op_def.name} does not have output named {output_name}.Expected one of"  # ty: ignore[missing-attribute, missing-union-attribute]
+                f" {[str(output_def.name) for output_def in self.op_def.output_defs]}"  # ty: ignore[missing-attribute, missing-union-attribute]
             )
 
         # pass output value cross process boundary using io manager
-        step_context = self.context._step_context  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+        step_context = self.context._step_context  # noqa: SLF001  # ty: ignore[missing-attribute]
         # Note: yield_result currently does not support DynamicOutput
 
         # dagstermill assets do not support yielding additional results within the notebook:

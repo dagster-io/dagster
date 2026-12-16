@@ -1,6 +1,6 @@
-import lakefs_client  # ty: ignore[unresolved-import]
-from lakefs_client import models  # ty: ignore[unresolved-import]
-from lakefs_client.client import LakeFSClient  # ty: ignore[unresolved-import]
+import lakefs_client  # ty: ignore[import-not-found]
+from lakefs_client import models  # ty: ignore[import-not-found]
+from lakefs_client.client import LakeFSClient  # ty: ignore[import-not-found]
 
 import dagster as dg
 

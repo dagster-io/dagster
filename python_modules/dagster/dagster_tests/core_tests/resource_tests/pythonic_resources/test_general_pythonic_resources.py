@@ -179,7 +179,7 @@ def test_abc_resource():
 
     # Can't instantiate abstract class
     with pytest.raises(TypeError):
-        Writer()  # ty: ignore[call-non-callable]
+        Writer()  # ty: ignore[not-callable, abstract-class-instantiation]
 
     @dg.job(resource_defs={"writer": PrefixedWriterResource(prefix="greeting: ")})
     def prefixed_job():
@@ -276,10 +276,10 @@ class AnIOManagerImplementation(dg.IOManager):
     def __init__(self, a_config_value: str):
         self.a_config_value = a_config_value
 
-    def load_input(self, _):  # ty: ignore[invalid-method-override]
+    def load_input(self, _):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         pass
 
-    def handle_output(self, _, obj):  # ty: ignore[invalid-method-override]
+    def handle_output(self, _, obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         pass
 
 
@@ -316,7 +316,7 @@ def test_io_manager_factory_class():
     class AnIOManagerFactory(dg.ConfigurableIOManagerFactory):
         a_config_value: str
 
-        def create_io_manager(self, _) -> dg.IOManager:  # ty: ignore[invalid-method-override]
+        def create_io_manager(self, _) -> dg.IOManager:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             """Implement as one would implement a @io_manager decorator function."""
             return AnIOManagerImplementation(self.a_config_value)
 
@@ -594,7 +594,7 @@ def test_nested_config_class_with_runtime_config(
         assert child.date == "2025-01-21"
         assert parent.child.date == "2025-01-21"
 
-    child = ChildResource.configure_at_launch()  # ty: ignore[unresolved-attribute]
+    child = ChildResource.configure_at_launch()  # ty: ignore[missing-attribute]
     dg.materialize(
         [test_asset],
         resources={
@@ -934,7 +934,7 @@ def test_context_on_resource_basic() -> None:
     # Can access context after binding one
     ContextUsingResource().with_replaced_resource_context(
         dg.build_init_resource_context()
-    ).access_context()  # ty: ignore[unresolved-attribute]
+    ).access_context()  # ty: ignore[missing-attribute]
 
     @dg.asset
     def my_test_asset(context_using: ContextUsingResource) -> None:
@@ -978,7 +978,7 @@ def test_context_on_resource_use_instance() -> None:
             assert (
                 OutputDirResource(output_dir=None)
                 .with_replaced_resource_context(dg.build_init_resource_context(instance=instance))
-                .get_effective_output_dir()  # ty: ignore[unresolved-attribute]
+                .get_effective_output_dir()  # ty: ignore[missing-attribute]
                 == "/tmp"
             )
 

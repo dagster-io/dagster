@@ -1239,7 +1239,7 @@ class MultiAssetSensorDefinition(SensorDefinition, IHasInternalInit):
                         " context.advance_all_cursors to update the cursor."
                     )
 
-                multi_asset_sensor_context.update_cursor_after_evaluation()  # ty: ignore[unresolved-attribute]
+                multi_asset_sensor_context.update_cursor_after_evaluation()  # ty: ignore[missing-attribute]
                 context.update_cursor(multi_asset_sensor_context.cursor)
 
             return _fn

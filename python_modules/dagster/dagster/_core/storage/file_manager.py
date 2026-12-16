@@ -273,7 +273,7 @@ class LocalFileManager(FileManager):
         with open(file_handle.path, mode, encoding=encoding) as file_obj:
             yield file_obj  # type: ignore  # (??)
 
-    def read_data(self, file_handle: LocalFileHandle) -> bytes:  # ty: ignore[invalid-method-override]
+    def read_data(self, file_handle: LocalFileHandle) -> bytes:  # ty: ignore[incompatible-method-override]
         with self.read(file_handle, mode="rb") as file_obj:
             return file_obj.read()  # type: ignore  # (??)
 

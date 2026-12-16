@@ -401,12 +401,12 @@ def execute_cursor_command(
             instance.update_instigator_state(
                 job_state.with_data(
                     SensorInstigatorData(
-                        last_tick_timestamp=job_state.instigator_data.last_tick_timestamp,  # ty: ignore[unresolved-attribute]
-                        last_run_key=job_state.instigator_data.last_run_key,  # ty: ignore[unresolved-attribute]
+                        last_tick_timestamp=job_state.instigator_data.last_tick_timestamp,  # ty: ignore[missing-attribute, missing-union-attribute]
+                        last_run_key=job_state.instigator_data.last_run_key,  # ty: ignore[missing-attribute, missing-union-attribute]
                         min_interval=sensor.min_interval_seconds,
                         cursor=cursor_value,
-                        last_tick_start_timestamp=job_state.instigator_data.last_tick_start_timestamp,  # ty: ignore[unresolved-attribute]
-                        last_sensor_start_timestamp=job_state.instigator_data.last_sensor_start_timestamp,  # ty: ignore[unresolved-attribute]
+                        last_tick_start_timestamp=job_state.instigator_data.last_tick_start_timestamp,  # ty: ignore[missing-attribute, missing-union-attribute]
+                        last_sensor_start_timestamp=job_state.instigator_data.last_sensor_start_timestamp,  # ty: ignore[missing-attribute, missing-union-attribute]
                         sensor_type=sensor.sensor_type,
                     ),
                 )

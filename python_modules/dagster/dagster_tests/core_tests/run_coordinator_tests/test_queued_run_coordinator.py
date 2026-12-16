@@ -207,4 +207,4 @@ def test_thread_config():
             }
         }
     ) as instance:
-        assert instance.run_coordinator.dequeue_num_workers == num  # ty: ignore[unresolved-attribute]
+        assert instance.run_coordinator.dequeue_num_workers == num  # ty: ignore[missing-attribute]

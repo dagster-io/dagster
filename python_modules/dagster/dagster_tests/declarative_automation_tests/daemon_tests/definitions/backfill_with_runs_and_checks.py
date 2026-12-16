@@ -52,19 +52,19 @@ def run2() -> dg.MaterializeResult:
 # these checks should never be executed as they are not required
 # and do not have an automation condition
 @dg.asset_check(name="outside", asset="backfillA")
-def outsideA() -> dg.AssetCheckResult: ...  # ty: ignore[empty-body]
+def outsideA() -> dg.AssetCheckResult: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
 
 
 @dg.asset_check(name="outside", asset="backfillB")
-def outsideB() -> dg.AssetCheckResult: ...  # ty: ignore[empty-body]
+def outsideB() -> dg.AssetCheckResult: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
 
 
 @dg.asset_check(name="outside", asset="run1")
-def outside1() -> dg.AssetCheckResult: ...  # ty: ignore[empty-body]
+def outside1() -> dg.AssetCheckResult: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
 
 
 @dg.asset_check(name="outside", asset="run2")
-def outside2() -> dg.AssetCheckResult: ...  # ty: ignore[empty-body]
+def outside2() -> dg.AssetCheckResult: ...  # ty: ignore[invalid-implicit-return-in-function-with-stub-body]
 
 
 defs = dg.Definitions(

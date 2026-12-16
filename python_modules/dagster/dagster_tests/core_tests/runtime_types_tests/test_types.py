@@ -161,8 +161,8 @@ def test_output_types_succeed_in_job():
         event for event in events_for_node if event.event_type == DagsterEventType.STEP_OUTPUT
     ].pop()
 
-    type_check_data = output_event.event_specific_data.type_check_data  # ty: ignore[unresolved-attribute]
-    assert type_check_data.success  # ty: ignore[unresolved-attribute]
+    type_check_data = output_event.event_specific_data.type_check_data  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert type_check_data.success  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_input_types_fail_in_job():
@@ -455,7 +455,7 @@ def test_raise_on_error_type_check_returns_false():
     ]
     for event in result.all_node_events:
         if event.event_type_value == DagsterEventType.STEP_FAILURE.value:
-            assert event.event_specific_data.error.cls_name == "DagsterTypeCheckDidNotPass"  # ty: ignore[unresolved-attribute]
+            assert event.event_specific_data.error.cls_name == "DagsterTypeCheckDidNotPass"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_raise_on_error_true_type_check_returns_unsuccessful_type_check():
@@ -487,7 +487,7 @@ def test_raise_on_error_true_type_check_returns_unsuccessful_type_check():
     ]
     for event in result.all_node_events:
         if event.event_type_value == DagsterEventType.STEP_FAILURE.value:
-            assert event.event_specific_data.error.cls_name == "DagsterTypeCheckDidNotPass"  # ty: ignore[unresolved-attribute]
+            assert event.event_specific_data.error.cls_name == "DagsterTypeCheckDidNotPass"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_raise_on_error_true_type_check_raises_exception():
@@ -517,7 +517,7 @@ def test_raise_on_error_true_type_check_raises_exception():
     ]
     for event in result.all_node_events:
         if event.event_type_value == DagsterEventType.STEP_FAILURE.value:
-            assert event.event_specific_data.error.cause.cls_name == "Failure"  # ty: ignore[unresolved-attribute]
+            assert event.event_specific_data.error.cause.cls_name == "Failure"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_raise_on_error_true_type_check_returns_true():
@@ -564,8 +564,8 @@ def test_raise_on_error_true_type_check_returns_successful_type_check():
     assert result.success
     for event in result.all_node_events:
         if event.event_type_value == DagsterEventType.STEP_OUTPUT.value:
-            assert event.event_specific_data.type_check_data  # ty: ignore[unresolved-attribute]
-            assert event.event_specific_data.type_check_data.metadata["bar"].text == "foo"  # ty: ignore[unresolved-attribute]
+            assert event.event_specific_data.type_check_data  # ty: ignore[missing-attribute, missing-union-attribute]
+            assert event.event_specific_data.type_check_data.metadata["bar"].text == "foo"  # ty: ignore[missing-attribute, missing-union-attribute]
 
     result = foo_job.execute_in_process(raise_on_error=False)
     assert result.success

@@ -167,8 +167,8 @@ class TestRunStorage:
         assert run.tags.get("foo") == "bar"
         assert storage.has_run(run_id)
         fetched_run = _get_run_by_id(storage, run_id)
-        assert fetched_run.run_id == run_id  # ty: ignore[unresolved-attribute]
-        assert fetched_run.job_name == "some_pipeline"  # ty: ignore[unresolved-attribute]
+        assert fetched_run.run_id == run_id  # ty: ignore[missing-attribute, missing-union-attribute]
+        assert fetched_run.job_name == "some_pipeline"  # ty: ignore[missing-attribute, missing-union-attribute]
 
     def test_clear(self, storage):
         if not self.can_delete_runs():
@@ -778,7 +778,7 @@ class TestRunStorage:
         )
 
         run = _get_run_by_id(storage, one)
-        assert run.tags[RUN_FAILURE_REASON_TAG] == RunFailureReason.RUN_EXCEPTION.value  # ty: ignore[unresolved-attribute]
+        assert run.tags[RUN_FAILURE_REASON_TAG] == RunFailureReason.RUN_EXCEPTION.value  # ty: ignore[missing-attribute, missing-union-attribute]
 
     def _get_run_event_entry(self, dagster_event: DagsterEvent, run_id: str):
         return dg.EventLogEntry(
@@ -1823,7 +1823,7 @@ class TestRunStorage:
 
         instance.handle_new_event(self._get_run_event_entry(dagster_job_start_event, run_id))
 
-        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTED  # ty: ignore[unresolved-attribute]
+        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTED  # ty: ignore[missing-attribute, missing-union-attribute]
 
         instance.handle_new_event(
             self._get_run_event_entry(
@@ -1840,7 +1840,7 @@ class TestRunStorage:
             )
         )
 
-        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTED  # ty: ignore[unresolved-attribute]
+        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTED  # ty: ignore[missing-attribute, missing-union-attribute]
 
         instance.handle_new_event(
             self._get_run_event_entry(
@@ -1857,7 +1857,7 @@ class TestRunStorage:
             )
         )
 
-        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.SUCCESS  # ty: ignore[unresolved-attribute]
+        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.SUCCESS  # ty: ignore[missing-attribute, missing-union-attribute]
 
     def test_handle_run_event_suspend_and_resume(self, storage, instance):
         run_id = make_new_run_id()
@@ -1931,11 +1931,11 @@ class TestRunStorage:
         assert not _resume_if(DagsterRunStatus.SUSPENDED, {"attempt": "2"})
         assert not _resume_if(DagsterRunStatus.STARTING, {"attempt": "1"})
         assert not _resume_if(DagsterRunStatus.STARTING, {"other": "2"})
-        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTING  # ty: ignore[unresolved-attribute]
+        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTING  # ty: ignore[missing-attribute, missing-union-attribute]
         assert _resumed_count() == 0
 
         assert _resume_if(DagsterRunStatus.STARTING, {"attempt": "2"})
-        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTED  # ty: ignore[unresolved-attribute]
+        assert _get_run_by_id(storage, run_id).status == DagsterRunStatus.STARTED  # ty: ignore[missing-attribute, missing-union-attribute]
         assert _resumed_count() == 1
 
         # The first write moved the run to STARTED, so a second one with the same conditions

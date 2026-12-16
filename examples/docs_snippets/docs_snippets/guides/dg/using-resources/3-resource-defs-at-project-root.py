@@ -1,4 +1,4 @@
-from my_project.defs.aresource import AResource  # ty: ignore[unresolved-import]
+from my_project.defs.aresource import AResource  # ty: ignore[import-not-found]
 
 import dagster as dg
 

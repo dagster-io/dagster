@@ -38,7 +38,7 @@ class DgApiCodeLocationApi:
         status_or_error = statuses_result.location_statuses_or_error
         match status_or_error.typename__:
             case "WorkspaceLocationStatusEntries":
-                statuses = {e.name: e.load_status for e in status_or_error.entries}  # ty: ignore[unresolved-attribute]
+                statuses = {e.name: e.load_status for e in status_or_error.entries}  # ty: ignore[missing-attribute]
             case "PythonError":
                 pass
             case _ as unreachable:
@@ -51,12 +51,12 @@ class DgApiCodeLocationApi:
             case "Workspace":
                 load_errors = {
                     e.name: _format_load_error(e.location_or_load_error)
-                    for e in workspace_or_error.location_entries  # ty: ignore[unresolved-attribute]
+                    for e in workspace_or_error.location_entries  # ty: ignore[missing-attribute]
                     if isinstance(e.location_or_load_error, LocationLoadError)
                 }
             case "PythonError":
                 error_unavailable = (
-                    f"Could not fetch load errors: {workspace_or_error.message.rstrip()}"  # ty: ignore[unresolved-attribute]
+                    f"Could not fetch load errors: {workspace_or_error.message.rstrip()}"  # ty: ignore[missing-attribute]
                 )
             case _ as unreachable:
                 assert_never(unreachable)
@@ -117,14 +117,14 @@ class DgApiCodeLocationApi:
 
         match result.typename__:
             case "WorkspaceEntry":
-                return DgApiAddCodeLocationResult(location_name=result.location_name)  # ty: ignore[unresolved-attribute]
+                return DgApiAddCodeLocationResult(location_name=result.location_name)  # ty: ignore[missing-attribute]
             case "InvalidLocationError":
-                errors = [e for e in result.errors if e is not None]  # ty: ignore[unresolved-attribute]
+                errors = [e for e in result.errors if e is not None]  # ty: ignore[missing-attribute]
                 raise DagsterPlusClientError("Invalid code location config:\n" + "\n".join(errors))
             case "UnauthorizedError":
-                raise DagsterPlusUnauthorizedError(f"Error adding code location: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusUnauthorizedError(f"Error adding code location: {result.message}")  # ty: ignore[missing-attribute]
             case "PythonError":
-                raise DagsterPlusServerError(f"Error adding code location: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error adding code location: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -133,13 +133,13 @@ class DgApiCodeLocationApi:
 
         match result.typename__:
             case "DeleteLocationSuccess":
-                return DgApiDeleteCodeLocationResult(location_name=result.location_name)  # ty: ignore[unresolved-attribute]
+                return DgApiDeleteCodeLocationResult(location_name=result.location_name)  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(
-                    f"Error deleting code location: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error deleting code location: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "PythonError":
-                raise DagsterPlusServerError(f"Error deleting code location: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error deleting code location: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -155,19 +155,19 @@ class DgApiCodeLocationApi:
         match result.typename__:
             case "WorkspaceLocationEntry":
                 return DgApiReloadCodeLocationResult(
-                    location_name=result.name,  # ty: ignore[unresolved-attribute]
-                    status=result.load_status,  # ty: ignore[unresolved-attribute]
+                    location_name=result.name,  # ty: ignore[missing-attribute]
+                    status=result.load_status,  # ty: ignore[missing-attribute]
                 )
             case "RepositoryLocationNotFound":
                 raise DagsterPlusClientError(f"Code location not found: {location_name}")
             case "ReloadNotSupported":
-                raise DagsterPlusClientError(f"Error reloading code location: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error reloading code location: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(
-                    f"Error reloading code location: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error reloading code location: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "PythonError":
-                raise DagsterPlusServerError(f"Error reloading code location: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error reloading code location: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 

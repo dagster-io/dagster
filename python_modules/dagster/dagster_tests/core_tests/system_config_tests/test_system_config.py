@@ -50,7 +50,7 @@ def test_all_types_provided():
     matching_types = [
         tt
         for tt in all_types
-        if tt.kind == ConfigTypeKind.STRICT_SHAPE and "with_default_int" in tt.fields.keys()  # ty: ignore[unresolved-attribute]
+        if tt.kind == ConfigTypeKind.STRICT_SHAPE and "with_default_int" in tt.fields.keys()  # ty: ignore[missing-attribute]
     ]
     assert len(matching_types) == 1
 
@@ -79,7 +79,7 @@ def test_provided_default_on_resources_config():
         some_op()
 
     env_type = create_run_config_schema_type(job_def)
-    some_resource_field = env_type.fields["resources"].config_type.fields["some_resource"]  # ty: ignore[unresolved-attribute]
+    some_resource_field = env_type.fields["resources"].config_type.fields["some_resource"]  # ty: ignore[missing-attribute]
     assert some_resource_field.is_required is False
 
     some_resource_config_field = some_resource_field.config_type.fields["config"]
@@ -168,7 +168,7 @@ def assert_has_fields(dtype, *fields):
 def test_op_configs_defaults():
     env_type = create_run_config_schema_type(define_test_solids_config_pipeline())
 
-    solids_field = env_type.fields["ops"]  # ty: ignore[unresolved-attribute]
+    solids_field = env_type.fields["ops"]  # ty: ignore[missing-attribute]
 
     assert_has_fields(solids_field.config_type, "int_config_op", "string_config_op")
 
@@ -321,9 +321,9 @@ def test_optional_op_with_optional_scalar_config():
 
     env_type = create_run_config_schema_type(job_def)
 
-    assert env_type.fields["ops"].is_required is False  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["ops"].is_required is False  # ty: ignore[missing-attribute]
 
-    solids_type = env_type.fields["ops"].config_type  # ty: ignore[unresolved-attribute]
+    solids_type = env_type.fields["ops"].config_type  # ty: ignore[missing-attribute]
 
     assert solids_type.fields["int_config_op"].is_required is False
 
@@ -351,9 +351,9 @@ def test_optional_op_with_required_scalar_config():
 
     env_type = create_run_config_schema_type(job_def)
 
-    assert env_type.fields["ops"].is_required is True  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["ops"].is_required is True  # ty: ignore[missing-attribute]
 
-    solids_type = env_type.fields["ops"].config_type  # ty: ignore[unresolved-attribute]
+    solids_type = env_type.fields["ops"].config_type  # ty: ignore[missing-attribute]
 
     assert solids_type.fields["int_config_op"].is_required is True
 
@@ -384,15 +384,15 @@ def test_required_op_with_required_subfield():
 
     env_type = create_run_config_schema_type(job_def)
 
-    assert env_type.fields["ops"].is_required is True  # ty: ignore[unresolved-attribute]
-    assert env_type.fields["ops"].config_type  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["ops"].is_required is True  # ty: ignore[missing-attribute]
+    assert env_type.fields["ops"].config_type  # ty: ignore[missing-attribute]
 
-    solids_type = env_type.fields["ops"].config_type  # ty: ignore[unresolved-attribute]
+    solids_type = env_type.fields["ops"].config_type  # ty: ignore[missing-attribute]
     assert solids_type.fields["int_config_op"].is_required is True
     int_config_solid_type = solids_type.fields["int_config_op"].config_type
     assert int_config_solid_type.fields["config"].is_required is True
 
-    assert env_type.fields["execution"].is_required is False  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["execution"].is_required is False  # ty: ignore[missing-attribute]
 
     env_obj = ResolvedRunConfig.build(
         job_def,
@@ -512,8 +512,8 @@ def test_optional_op_with_optional_subfield():
     ).to_job()
 
     env_type = create_run_config_schema_type(job_def)
-    assert env_type.fields["ops"].is_required is False  # ty: ignore[unresolved-attribute]
-    assert env_type.fields["execution"].is_required is False  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["ops"].is_required is False  # ty: ignore[missing-attribute]
+    assert env_type.fields["execution"].is_required is False  # ty: ignore[missing-attribute]
 
 
 def nested_field(config_type, *field_names):
@@ -545,9 +545,9 @@ def test_required_resource_with_required_subfield():
     )
 
     env_type = create_run_config_schema_type(job_def)
-    assert env_type.fields["ops"].is_required is False  # ty: ignore[unresolved-attribute]
-    assert env_type.fields["execution"].is_required is False  # ty: ignore[unresolved-attribute]
-    assert env_type.fields["resources"].is_required  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["ops"].is_required is False  # ty: ignore[missing-attribute]
+    assert env_type.fields["execution"].is_required is False  # ty: ignore[missing-attribute]
+    assert env_type.fields["resources"].is_required  # ty: ignore[missing-attribute]
     assert nested_field(env_type, "resources", "with_required").is_required
     assert nested_field(env_type, "resources", "with_required", "config").is_required
     assert nested_field(
@@ -569,9 +569,9 @@ def test_all_optional_field_on_single_resource():
     )
 
     env_type = create_run_config_schema_type(job_def)
-    assert env_type.fields["ops"].is_required is False  # ty: ignore[unresolved-attribute]
-    assert env_type.fields["execution"].is_required is False  # ty: ignore[unresolved-attribute]
-    assert env_type.fields["resources"].is_required is False  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["ops"].is_required is False  # ty: ignore[missing-attribute]
+    assert env_type.fields["execution"].is_required is False  # ty: ignore[missing-attribute]
+    assert env_type.fields["resources"].is_required is False  # ty: ignore[missing-attribute]
     assert nested_field(env_type, "resources", "with_optional").is_required is False
     assert nested_field(env_type, "resources", "with_optional", "config").is_required is False
     assert (
@@ -602,9 +602,9 @@ def test_optional_and_required_context():
     )
 
     env_type = create_run_config_schema_type(job_def)
-    assert env_type.fields["ops"].is_required is False  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["ops"].is_required is False  # ty: ignore[missing-attribute]
 
-    assert env_type.fields["execution"].is_required is False  # ty: ignore[unresolved-attribute]
+    assert env_type.fields["execution"].is_required is False  # ty: ignore[missing-attribute]
 
     assert nested_field(env_type, "resources").is_required
     assert nested_field(env_type, "resources", "optional_resource").is_required is False
@@ -651,7 +651,7 @@ def test_required_inputs():
 
     env_type = create_run_config_schema_type(job_def)
 
-    solids_type = env_type.fields["ops"].config_type  # ty: ignore[unresolved-attribute]
+    solids_type = env_type.fields["ops"].config_type  # ty: ignore[missing-attribute]
 
     first_add_fields = solids_type.fields["first_add"].config_type.fields
 
@@ -686,7 +686,7 @@ def test_mix_required_inputs():
     ).to_job()
 
     env_type = create_run_config_schema_type(job_def)
-    solids_type = env_type.fields["ops"].config_type  # ty: ignore[unresolved-attribute]
+    solids_type = env_type.fields["ops"].config_type  # ty: ignore[missing-attribute]
     add_numbers_type = solids_type.fields["add_numbers"].config_type
     inputs_fields_dict = add_numbers_type.fields["inputs"].config_type.fields
 

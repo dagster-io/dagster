@@ -97,7 +97,7 @@ def serialize_connections(connections: list[Connection] = []) -> list[Mapping[st
         if hasattr(c, "description") and c.description:
             serialized_connection["description"] = c.description
         serialized_connections.append(serialized_connection)
-    return serialized_connections  # ty: ignore[invalid-return-type]
+    return serialized_connections  # ty: ignore[invalid-explicit-return]
 
 
 if os.name == "nt":

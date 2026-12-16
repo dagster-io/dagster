@@ -47,7 +47,6 @@ from dagster._core.definitions.definition_config_schema import (
 from dagster._core.definitions.resource_definition import (
     ResourceDefinition,
     ResourceFunction,
-    ResourceFunctionWithContext,
     ResourceFunctionWithoutContext,
     has_at_least_one_parameter,
 )
@@ -63,7 +62,7 @@ T_Self = TypeVar("T_Self", bound="ConfigurableResourceFactory")
 ResourceId: TypeAlias = int
 
 
-class NestedResourcesResourceDefinition(ResourceDefinition, ABC):  # ty: ignore[invalid-method-override]
+class NestedResourcesResourceDefinition(ResourceDefinition, ABC):  # ty: ignore[incompatible-method-override]
     @property
     @abstractmethod
     def nested_partial_resources(self) -> Mapping[str, "CoercibleToResource"]: ...
@@ -76,7 +75,7 @@ class NestedResourcesResourceDefinition(ResourceDefinition, ABC):  # ty: ignore[
     @abstractmethod
     def configurable_resource_cls(self) -> type: ...
 
-    def get_resource_requirements(self, source_key: str) -> Iterator["ResourceRequirement"]:  # ty: ignore[invalid-method-override]
+    def get_resource_requirements(self, source_key: str) -> Iterator["ResourceRequirement"]:  # ty: ignore[incompatible-method-override]
         for attr_name, partial_resource in self.nested_partial_resources.items():
             yield PartialResourceDependencyRequirement(
                 class_name=self.configurable_resource_cls.__name__,
@@ -929,10 +928,11 @@ def _call_resource_fn_with_default(
             )
         context = context.replace_config(cast("dict", evr.value)["config"])
 
-    if has_at_least_one_parameter(obj.resource_fn):  # ty: ignore[invalid-argument-type]
-        result = cast("ResourceFunctionWithContext", obj.resource_fn)(context)
+    resource_fn = obj.resource_fn
+    if has_at_least_one_parameter(resource_fn):  # ty: ignore[invalid-argument-type]
+        result = resource_fn(context)
     else:
-        result = cast("ResourceFunctionWithoutContext", obj.resource_fn)()
+        result = cast("ResourceFunctionWithoutContext", resource_fn)()
 
     is_fn_generator = inspect.isgenerator(result) or isinstance(result, contextlib.ContextDecorator)
     if is_fn_generator:

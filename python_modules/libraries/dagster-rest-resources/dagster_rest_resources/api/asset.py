@@ -88,14 +88,14 @@ class DgApiAssetApi:
 
             match record_result.typename__:
                 case "AssetRecordConnection":
-                    records = record_result.assets  # ty: ignore[unresolved-attribute]
+                    records = record_result.assets  # ty: ignore[missing-attribute]
                     if not records:
                         next_cursor = None
                         break
-                    next_cursor = record_result.cursor  # ty: ignore[unresolved-attribute]
+                    next_cursor = record_result.cursor  # ty: ignore[missing-attribute]
 
                 case "PythonError":
-                    raise DagsterPlusServerError(f"Error listing assets: {record_result.message}")  # ty: ignore[unresolved-attribute]
+                    raise DagsterPlusServerError(f"Error listing assets: {record_result.message}")  # ty: ignore[missing-attribute]
                 case _ as unreachable:
                     assert_never(unreachable)
 
@@ -105,10 +105,10 @@ class DgApiAssetApi:
 
             match detail_result.typename__:
                 case "AssetConnection":
-                    nodes_by_key = {"/".join(n.key.path): n for n in detail_result.nodes}  # ty: ignore[unresolved-attribute]
+                    nodes_by_key = {"/".join(n.key.path): n for n in detail_result.nodes}  # ty: ignore[missing-attribute]
                 case "PythonError":
                     raise DagsterPlusServerError(
-                        f"Error fetching asset details: {detail_result.message}"  # ty: ignore[unresolved-attribute]
+                        f"Error fetching asset details: {detail_result.message}"  # ty: ignore[missing-attribute]
                     )
                 case _ as unreachable:
                     assert_never(unreachable)
@@ -143,7 +143,7 @@ class DgApiAssetApi:
 
         match result.typename__:
             case "AssetConnection":
-                nodes = result.nodes  # ty: ignore[unresolved-attribute]
+                nodes = result.nodes  # ty: ignore[missing-attribute]
                 if not nodes:
                     raise DagsterPlusClientError(f"Asset not found: {asset_key}")
                 asset = self._build_asset_from_node(nodes[0])
@@ -151,7 +151,7 @@ class DgApiAssetApi:
                     raise DagsterPlusClientError(f"Asset not found: {asset_key}")
                 return asset
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching asset: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching asset: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -164,13 +164,13 @@ class DgApiAssetApi:
 
         match result.typename__:
             case "AssetConnection":
-                nodes = result.nodes  # ty: ignore[unresolved-attribute]
+                nodes = result.nodes  # ty: ignore[missing-attribute]
                 if not nodes:
                     raise DagsterPlusClientError(f"Asset not found: {asset_key}")
                 node = nodes[0]
                 return self._build_asset_status(node, asset_key)
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching asset health: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching asset health: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -209,7 +209,7 @@ class DgApiAssetApi:
 
             match mat_result.typename__:
                 case "AssetConnection":
-                    if not mat_result.nodes:  # ty: ignore[unresolved-attribute]
+                    if not mat_result.nodes:  # ty: ignore[missing-attribute]
                         raise DagsterPlusClientError(f"Asset not found: {asset_key}")
                     events.extend(
                         DgApiAssetEvent(
@@ -222,11 +222,11 @@ class DgApiAssetApi:
                                 self._metadata_entry_to_dict(e) for e in mat.metadata_entries
                             ],
                         )
-                        for mat in mat_result.nodes[0].asset_materializations  # ty: ignore[unresolved-attribute]
+                        for mat in mat_result.nodes[0].asset_materializations  # ty: ignore[missing-attribute]
                     )
                 case "PythonError":
                     raise DagsterPlusServerError(
-                        f"Error fetching asset events: {mat_result.message}"  # ty: ignore[unresolved-attribute]
+                        f"Error fetching asset events: {mat_result.message}"  # ty: ignore[missing-attribute]
                     )
                 case _ as unreachable:
                     assert_never(unreachable)
@@ -241,7 +241,7 @@ class DgApiAssetApi:
 
             match obs_result.typename__:
                 case "AssetConnection":
-                    if not obs_result.nodes:  # ty: ignore[unresolved-attribute]
+                    if not obs_result.nodes:  # ty: ignore[missing-attribute]
                         raise DagsterPlusClientError(f"Asset not found: {asset_key}")
                     events.extend(
                         DgApiAssetEvent(
@@ -254,11 +254,11 @@ class DgApiAssetApi:
                                 self._metadata_entry_to_dict(e) for e in obs.metadata_entries
                             ],
                         )
-                        for obs in obs_result.nodes[0].asset_observations  # ty: ignore[unresolved-attribute]
+                        for obs in obs_result.nodes[0].asset_observations  # ty: ignore[missing-attribute]
                     )
                 case "PythonError":
                     raise DagsterPlusServerError(
-                        f"Error fetching asset events: {obs_result.message}"  # ty: ignore[unresolved-attribute]
+                        f"Error fetching asset events: {obs_result.message}"  # ty: ignore[missing-attribute]
                     )
                 case _ as unreachable:
                     assert_never(unreachable)
@@ -295,7 +295,7 @@ class DgApiAssetApi:
 
         match result.typename__:
             case "AssetConditionEvaluationRecords":
-                records = result.records  # ty: ignore[unresolved-attribute]
+                records = result.records  # ty: ignore[missing-attribute]
                 evaluations = [
                     DgApiEvaluationRecord(
                         evaluation_id=int(r.evaluation_id),
@@ -328,7 +328,7 @@ class DgApiAssetApi:
 
                 return DgApiEvaluationRecordList(items=evaluations)
             case "AutoMaterializeAssetEvaluationNeedsMigrationError":
-                raise DagsterPlusClientError(f"Migration required: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Migration required: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -346,7 +346,7 @@ class DgApiAssetApi:
             case "AssetNode":
                 return _build_location(result)
             case "AssetNotFoundError":
-                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -370,7 +370,7 @@ class DgApiAssetApi:
 
         match result.typename__:
             case "AssetNode":
-                partition_stats = result.partition_stats  # ty: ignore[unresolved-attribute]
+                partition_stats = result.partition_stats  # ty: ignore[missing-attribute]
                 if partition_stats is None:
                     raise DagsterPlusClientError("Asset does not have partitions")
                 return DgApiPartitionStats(
@@ -380,7 +380,7 @@ class DgApiAssetApi:
                     num_partitions=partition_stats.num_partitions,
                 )
             case "AssetNotFoundError":
-                raise DagsterPlusClientError(f"Error getting partition status: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Error getting partition status: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -401,7 +401,7 @@ class DgApiAssetApi:
 
         match result.typename__:
             case "AssetNode":
-                connection = result.partition_key_connection  # ty: ignore[unresolved-attribute]
+                connection = result.partition_key_connection  # ty: ignore[missing-attribute]
                 if connection is None:
                     raise DagsterPlusClientError("Asset does not have partitions")
                 return DgApiPartitionKeyList(
@@ -410,7 +410,7 @@ class DgApiAssetApi:
                     has_more=connection.has_more,
                 )
             case "AssetNotFoundError":
-                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -428,10 +428,10 @@ class DgApiAssetApi:
 
         match result.typename__:
             case "AssetNode":
-                if not result.is_partitioned:  # ty: ignore[unresolved-attribute]
+                if not result.is_partitioned:  # ty: ignore[missing-attribute]
                     raise DagsterPlusClientError("Asset does not have partitions")
-                asset_key_str = "/".join(result.asset_key.path)  # ty: ignore[unresolved-attribute]
-                statuses = result.asset_partition_statuses  # ty: ignore[unresolved-attribute]
+                asset_key_str = "/".join(result.asset_key.path)  # ty: ignore[missing-attribute]
+                statuses = result.asset_partition_statuses  # ty: ignore[missing-attribute]
                 if statuses.typename__ == "MultiPartitionStatuses":
                     multi_ranges = [
                         DgApiMultiPartitionRangeStatus(
@@ -453,7 +453,7 @@ class DgApiAssetApi:
                     statuses=_build_partition_statuses(statuses, status),
                 )
             case "AssetNotFoundError":
-                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -465,15 +465,15 @@ class DgApiAssetApi:
 
         match result.typename__:
             case "AssetNode":
-                definition = result.partition_definition  # ty: ignore[unresolved-attribute]
+                definition = result.partition_definition  # ty: ignore[missing-attribute]
                 if definition is None:
                     raise DagsterPlusClientError("Asset does not have partitions")
-                path = result.asset_key.path  # ty: ignore[unresolved-attribute]
+                path = result.asset_key.path  # ty: ignore[missing-attribute]
                 return DgApiAssetPartitionDefinition(
                     asset_key="/".join(path),
                     asset_key_parts=path,
-                    repository_name=result.repository.name,  # ty: ignore[unresolved-attribute]
-                    code_location_name=result.repository.location.name,  # ty: ignore[unresolved-attribute]
+                    repository_name=result.repository.name,  # ty: ignore[missing-attribute]
+                    code_location_name=result.repository.location.name,  # ty: ignore[missing-attribute]
                     type=definition.type,
                     dimensions=[
                         DgApiPartitionDimension(
@@ -485,7 +485,7 @@ class DgApiAssetApi:
                     ],
                 )
             case "AssetNotFoundError":
-                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -502,8 +502,8 @@ class DgApiAssetApi:
         match result.typename__:
             case "AssetNode":
                 node = result
-                asset_key_str = "/".join(node.asset_key.path)  # ty: ignore[unresolved-attribute]
-                materialization = next(iter(node.asset_materializations), None)  # ty: ignore[unresolved-attribute]
+                asset_key_str = "/".join(node.asset_key.path)  # ty: ignore[missing-attribute]
+                materialization = next(iter(node.asset_materializations), None)  # ty: ignore[missing-attribute]
                 source: Literal["materialization", "definition"] = "materialization"
                 timestamp = materialization.timestamp if materialization is not None else None
                 entry = (
@@ -513,17 +513,17 @@ class DgApiAssetApi:
                 )
                 if entry is None:
                     source, timestamp = "definition", None
-                    entry = _find_column_lineage(node.metadata_entries)  # ty: ignore[unresolved-attribute]
+                    entry = _find_column_lineage(node.metadata_entries)  # ty: ignore[missing-attribute]
                 if entry is None:
                     return DgApiAssetColumnLineage(
                         asset_key=asset_key_str,
-                        asset_key_parts=node.asset_key.path,  # ty: ignore[unresolved-attribute]
+                        asset_key_parts=node.asset_key.path,  # ty: ignore[missing-attribute]
                         columns=[],
                     )
 
                 return DgApiAssetColumnLineage(
                     asset_key=asset_key_str,
-                    asset_key_parts=node.asset_key.path,  # ty: ignore[unresolved-attribute]
+                    asset_key_parts=node.asset_key.path,  # ty: ignore[missing-attribute]
                     source=source,
                     materialization_timestamp=timestamp,
                     columns=[
@@ -542,7 +542,7 @@ class DgApiAssetApi:
                     ],
                 )
             case "AssetNotFoundError":
-                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Asset not found: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -649,9 +649,9 @@ class DgApiAssetApi:
             for owner in definition.owners:
                 match owner.typename__:
                     case "UserAssetOwner":
-                        owners.append({"email": owner.email})  # ty: ignore[unresolved-attribute]
+                        owners.append({"email": owner.email})  # ty: ignore[missing-attribute]
                     case "TeamAssetOwner":
-                        owners.append({"team": owner.team})  # ty: ignore[unresolved-attribute]
+                        owners.append({"team": owner.team})  # ty: ignore[missing-attribute]
 
         tags: list[dict] | None = None
         if definition.tags:
@@ -778,11 +778,11 @@ class DgApiAssetApi:
             if checks_metadata:
                 match checks_metadata.typename__:
                     case "AssetHealthCheckDegradedMeta":
-                        checks_status.num_failed_checks = checks_metadata.num_failed_checks  # ty: ignore[unresolved-attribute]
-                        checks_status.num_warning_checks = checks_metadata.num_warning_checks  # ty: ignore[unresolved-attribute]
+                        checks_status.num_failed_checks = checks_metadata.num_failed_checks  # ty: ignore[missing-attribute]
+                        checks_status.num_warning_checks = checks_metadata.num_warning_checks  # ty: ignore[missing-attribute]
                         checks_status.total_num_checks = checks_metadata.total_num_checks
                     case "AssetHealthCheckWarningMeta":
-                        checks_status.num_warning_checks = checks_metadata.num_warning_checks  # ty: ignore[unresolved-attribute]
+                        checks_status.num_warning_checks = checks_metadata.num_warning_checks  # ty: ignore[missing-attribute]
                         checks_status.total_num_checks = checks_metadata.total_num_checks
                     case "AssetHealthCheckUnknownMeta":
                         checks_status.total_num_checks = checks_metadata.total_num_checks

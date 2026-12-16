@@ -41,7 +41,7 @@ class PartitionsSubsetMappingNamedTupleSerializer(NamedTupleSerializer):
                         subsets_by_key
                     )
 
-        return value._replace(**replaced_value_by_field_name)  # ty: ignore[invalid-return-type]
+        return value._replace(**replaced_value_by_field_name)  # ty: ignore[invalid-explicit-return]
 
 
 @whitelist_for_serdes(serializer=PartitionsSubsetMappingNamedTupleSerializer)
@@ -98,7 +98,7 @@ class AssetGraphSubset(NamedTuple):
         for asset_key in self.asset_keys:
             yield check.not_none(self.get_asset_subset(asset_key))
 
-    def __contains__(self, asset: AssetKey | AssetKeyPartitionKey) -> bool:  # ty: ignore[invalid-method-override]
+    def __contains__(self, asset: AssetKey | AssetKeyPartitionKey) -> bool:  # ty: ignore[incompatible-method-override]
         """If asset is an AssetKeyPartitionKey, check if the given AssetKeyPartitionKey is in the
         subset. If asset is an AssetKey, check if any of partitions of the given AssetKey are in
         the subset.

@@ -73,7 +73,7 @@ class GraphQLScheduleStorage(ScheduleStorage["DagsterCloudAgentInstance"], Confi
     def wipe(self):
         raise Exception("Not allowed to wipe from user cloud")
 
-    def all_instigator_state(  # ty: ignore[invalid-method-override], fix me!
+    def all_instigator_state(  # ty: ignore[incompatible-method-override], fix me!
         self,
         repository_origin_id: str | None = None,
         repository_selector_id: str | None = None,
@@ -154,7 +154,7 @@ class GraphQLScheduleStorage(ScheduleStorage["DagsterCloudAgentInstance"], Confi
     ) -> Sequence[InstigatorTickSummary]:
         raise NotImplementedError("Not callable from user cloud")
 
-    def get_ticks(  # ty: ignore[invalid-method-override], fix me!
+    def get_ticks(  # ty: ignore[incompatible-method-override], fix me!
         self,
         origin_id: str,
         selector_id: str,

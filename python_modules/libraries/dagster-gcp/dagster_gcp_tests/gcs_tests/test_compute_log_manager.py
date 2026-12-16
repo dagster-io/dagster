@@ -74,9 +74,9 @@ def test_compute_log_manager(gcs_bucket):
 
             # Capture API
             log_data = manager.get_log_data(log_key)
-            stdout = log_data.stdout.decode("utf-8")  # ty: ignore[unresolved-attribute]
+            stdout = log_data.stdout.decode("utf-8")  # ty: ignore[missing-attribute, missing-union-attribute]
             assert stdout == HELLO_WORLD + SEPARATOR
-            stderr = log_data.stderr.decode("utf-8")  # ty: ignore[unresolved-attribute]
+            stderr = log_data.stderr.decode("utf-8")  # ty: ignore[missing-attribute, missing-union-attribute]
             for expected in EXPECTED_LOGS:
                 assert expected in stderr
 
@@ -99,9 +99,9 @@ def test_compute_log_manager(gcs_bucket):
 
             # Capture API
             log_data = manager.get_log_data(log_key)
-            stdout = log_data.stdout.decode("utf-8")  # ty: ignore[unresolved-attribute]
+            stdout = log_data.stdout.decode("utf-8")  # ty: ignore[missing-attribute, missing-union-attribute]
             assert stdout == HELLO_WORLD + SEPARATOR
-            stderr = log_data.stderr.decode("utf-8")  # ty: ignore[unresolved-attribute]
+            stderr = log_data.stderr.decode("utf-8")  # ty: ignore[missing-attribute, missing-union-attribute]
             for expected in EXPECTED_LOGS:
                 assert expected in stderr
 
@@ -153,7 +153,7 @@ def test_compute_log_manager_with_envvar(gcs_bucket):
 
                 # capture API
                 log_data = manager.get_log_data(log_key)
-                stdout = log_data.stdout.decode("utf-8")  # ty: ignore[unresolved-attribute]
+                stdout = log_data.stdout.decode("utf-8")  # ty: ignore[missing-attribute, missing-union-attribute]
                 assert stdout == HELLO_WORLD + SEPARATOR
 
                 # Check GCS directly
@@ -175,7 +175,7 @@ def test_compute_log_manager_with_envvar(gcs_bucket):
 
                 # capture API
                 log_data = manager.get_log_data(log_key)
-                stdout = log_data.stdout.decode("utf-8")  # ty: ignore[unresolved-attribute]
+                stdout = log_data.stdout.decode("utf-8")  # ty: ignore[missing-attribute, missing-union-attribute]
                 assert stdout == HELLO_WORLD + SEPARATOR
 
 
@@ -238,8 +238,8 @@ def test_external_compute_log_manager(gcs_bucket):
         )
         assert len(captured_log_entries) == 1
         entry = captured_log_entries[0]
-        assert entry.dagster_event.logs_captured_data.external_stdout_url  # ty: ignore[unresolved-attribute]
-        assert entry.dagster_event.logs_captured_data.external_stderr_url  # ty: ignore[unresolved-attribute]
+        assert entry.dagster_event.logs_captured_data.external_stdout_url  # ty: ignore[missing-attribute, missing-union-attribute]
+        assert entry.dagster_event.logs_captured_data.external_stderr_url  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 @pytest.mark.integration
@@ -251,7 +251,7 @@ def test_prefix_filter(gcs_bucket):
         time_str = get_current_datetime().strftime("%Y_%m_%d__%H_%M_%S")
         log_key = ["arbitrary", "log", "key", time_str]
         with manager.open_log_stream(log_key, ComputeIOType.STDERR) as write_stream:
-            write_stream.write("hello hello")  # ty: ignore[unresolved-attribute]
+            write_stream.write("hello hello")  # ty: ignore[missing-attribute, missing-union-attribute]
 
         logs = (
             storage.Client()
@@ -275,7 +275,7 @@ def test_get_log_keys_for_log_key_prefix(gcs_bucket):
         def write_log_file(file_id: int, io_type: ComputeIOType):
             full_log_key = [*log_key_prefix, f"{file_id}"]
             with manager.open_log_stream(full_log_key, io_type) as f:
-                f.write("foo")  # ty: ignore[unresolved-attribute]
+                f.write("foo")  # ty: ignore[missing-attribute, missing-union-attribute]
 
     log_keys = manager.get_log_keys_for_log_key_prefix(log_key_prefix, io_type=ComputeIOType.STDERR)
     assert len(log_keys) == 0
@@ -296,7 +296,7 @@ def test_get_log_keys_for_log_key_prefix(gcs_bucket):
 
     log_key = [*log_key_prefix, "4"]
     with manager.local_manager.open_log_stream(log_key, ComputeIOType.STDOUT) as f:
-        f.write("foo")  # ty: ignore[unresolved-attribute]
+        f.write("foo")  # ty: ignore[missing-attribute, missing-union-attribute]
     manager.upload_to_cloud_storage(log_key, ComputeIOType.STDOUT)
 
     log_keys = manager.get_log_keys_for_log_key_prefix(log_key_prefix, io_type=ComputeIOType.STDERR)
@@ -326,7 +326,7 @@ def test_storage_download_url_fallback(gcs_bucket):
             blob_fn.side_effect = _return_mocked_blob
 
             with manager.open_log_stream(log_key, ComputeIOType.STDERR) as write_stream:
-                write_stream.write("hello hello")  # ty: ignore[unresolved-attribute]
+                write_stream.write("hello hello")  # ty: ignore[missing-attribute, missing-union-attribute]
 
             # can read bytes
             log_data, _ = manager.get_log_data_for_type(log_key, ComputeIOType.STDERR, 0, None)

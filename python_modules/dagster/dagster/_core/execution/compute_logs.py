@@ -75,7 +75,7 @@ def redirect_stream(to_stream=os.devnull, from_stream=sys.stdout):
             yield from_stream
         finally:
             from_stream.flush()
-            to_stream.flush()  # ty: ignore[unresolved-attribute]
+            to_stream.flush()  # ty: ignore[missing-attribute, missing-union-attribute]
             os.dup2(copied.fileno(), from_fd)
 
 

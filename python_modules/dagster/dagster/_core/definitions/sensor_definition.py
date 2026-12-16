@@ -735,7 +735,7 @@ class SensorDefinition(IHasInternalInit):
         if name:
             self._name = check_valid_name(name)
         else:
-            self._name = evaluation_fn.__name__  # ty: ignore[unresolved-attribute]
+            self._name = evaluation_fn.__name__  # ty: ignore[missing-attribute]
 
         self._raw_fn: RawSensorEvaluationFunction = check.callable_param(
             evaluation_fn, "evaluation_fn"

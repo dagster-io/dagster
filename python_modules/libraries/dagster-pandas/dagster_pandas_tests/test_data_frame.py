@@ -62,7 +62,7 @@ def test_basic_job_with_pandas_dataframe_dagster_type():
     assert result.success
     for event in result.all_node_events:
         if event.event_type_value == "STEP_OUTPUT":
-            mock_df_output_metadata = event.event_specific_data.type_check_data.metadata  # ty: ignore[unresolved-attribute]
+            mock_df_output_metadata = event.event_specific_data.type_check_data.metadata  # ty: ignore[missing-attribute, missing-union-attribute]
             assert len(mock_df_output_metadata) == 1
             assert "max_pid" in mock_df_output_metadata
 
@@ -275,7 +275,7 @@ def test_basic_job_with_pandas_dataframe_dagster_type_metadata():
     assert result.success
     for event in result.all_node_events:
         if event.event_type_value == "STEP_OUTPUT":
-            mock_df_output_metadata = event.event_specific_data.type_check_data.metadata  # ty: ignore[unresolved-attribute]
+            mock_df_output_metadata = event.event_specific_data.type_check_data.metadata  # ty: ignore[missing-attribute, missing-union-attribute]
             assert len(mock_df_output_metadata) == 1
             assert "max_pid" in mock_df_output_metadata
 

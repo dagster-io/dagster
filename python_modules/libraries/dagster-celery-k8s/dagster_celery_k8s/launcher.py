@@ -328,7 +328,7 @@ class CeleryK8sRunLauncher(RunLauncher, ConfigurableClass):
         check.str_param(run_id, "run_id")
 
         dagster_run = self._instance.get_run_by_id(run_id)
-        run_config = dagster_run.run_config  # ty: ignore[unresolved-attribute]
+        run_config = dagster_run.run_config  # ty: ignore[missing-attribute, missing-union-attribute]
         executor_config = _get_validated_celery_k8s_executor_config(run_config)
         return executor_config.get("job_namespace", self.job_namespace)
 

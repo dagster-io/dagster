@@ -8,7 +8,7 @@ def iris_dataset():
 
 # start_example
 
-from dagster_clickhouse import ClickhouseResource  # ty: ignore[unresolved-import]
+from dagster_clickhouse import ClickhouseResource  # ty: ignore[import-not-found]
 
 from dagster import Definitions
 

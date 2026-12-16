@@ -249,7 +249,7 @@ def status_command(
 def worker_list_command(config_yaml=None):
     app = get_app(config_yaml)
 
-    print(app.control.inspect(timeout=1).active())  # noqa: T201  # ty: ignore[unresolved-attribute]
+    print(app.control.inspect(timeout=1).active())  # noqa: T201  # ty: ignore[missing-attribute]
 
 
 @click.command(
@@ -281,9 +281,9 @@ def worker_terminate_command(name="dagster", config_yaml=None, all_=False):
     app = get_app(config_yaml)
 
     if all_:
-        app.control.broadcast("shutdown")  # ty: ignore[unresolved-attribute]
+        app.control.broadcast("shutdown")  # ty: ignore[missing-attribute]
     else:
-        app.control.broadcast(  # ty: ignore[unresolved-attribute]
+        app.control.broadcast(  # ty: ignore[missing-attribute]
             "shutdown", destination=[host_format(default_nodename(get_worker_name(name)))]
         )
 

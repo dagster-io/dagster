@@ -1,6 +1,6 @@
 from dagster_duckdb.resource import DuckDBResource
 
-from .create_table import iris_dataset  # ty: ignore[unresolved-import]
+from .create_table import iris_dataset  # ty: ignore[import-not-found]
 
 # ruff: isort: split
 # start_example

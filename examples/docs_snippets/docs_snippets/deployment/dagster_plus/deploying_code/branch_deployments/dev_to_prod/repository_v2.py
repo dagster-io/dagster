@@ -5,7 +5,7 @@ from dagster_snowflake_pandas import SnowflakePandasIOManager
 
 import dagster as dg
 
-from .clone_and_drop_db import clone_prod, drop_prod_clone  # ty: ignore[unresolved-import]
+from .clone_and_drop_db import clone_prod, drop_prod_clone  # ty: ignore[import-not-found]
 
 snowflake_config = {
     "account": {"env": "SNOWFLAKE_ACCOUNT"},

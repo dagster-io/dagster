@@ -291,11 +291,11 @@ class DgCliConfig:
             verbose=merged.get("verbose", DgCliConfig.verbose),
             use_component_modules=merged.get(
                 "use_component_modules",
-                cls.__dataclass_fields__["use_component_modules"].default_factory(),  # ty: ignore[call-non-callable]
+                cls.__dataclass_fields__["use_component_modules"].default_factory(),  # ty: ignore[not-callable]
             ),
             suppress_warnings=merged.get(
                 "suppress_warnings",
-                cls.__dataclass_fields__["suppress_warnings"].default_factory(),  # ty: ignore[call-non-callable]
+                cls.__dataclass_fields__["suppress_warnings"].default_factory(),  # ty: ignore[not-callable]
             ),
             telemetry_enabled=merged.get("telemetry", {}).get(
                 "enabled", DgCliConfig.telemetry_enabled
@@ -373,7 +373,7 @@ class DgProjectConfig:
             ),
             registry_modules=raw.get(
                 "registry_modules",
-                cls.__dataclass_fields__["registry_modules"].default_factory(),  # ty: ignore[call-non-callable]
+                cls.__dataclass_fields__["registry_modules"].default_factory(),  # ty: ignore[not-callable]
             ),
             agent_queue=raw.get("agent_queue", DgProjectConfig.agent_queue),
             image=raw.get("image", DgProjectConfig.image),

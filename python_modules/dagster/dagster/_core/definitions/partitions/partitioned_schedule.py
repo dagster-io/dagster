@@ -299,14 +299,14 @@ def _get_schedule_evaluation_fn(
                 ]
             else:
                 check.invariant(isinstance(partitions_def, MultiPartitionsDefinition))
-                time_window_dimension = partitions_def.time_window_dimension  # ty: ignore[unresolved-attribute]
+                time_window_dimension = partitions_def.time_window_dimension  # ty: ignore[missing-attribute]
                 partition_key = time_window_dimension.partitions_def.get_last_partition_key()
                 if partition_key is None:
                     return SkipReason("The job's PartitionsDefinition has no partitions")
 
                 return [
                     job.run_request_for_partition(partition_key=key, run_key=key, tags=tags)
-                    for key in partitions_def.get_multipartition_keys_with_dimension_value(  # ty: ignore[unresolved-attribute]
+                    for key in partitions_def.get_multipartition_keys_with_dimension_value(  # ty: ignore[missing-attribute]
                         time_window_dimension.name, partition_key
                     )
                 ]

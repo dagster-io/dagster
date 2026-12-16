@@ -245,7 +245,7 @@ def _redirect_response() -> requests.Response:
     response.headers["Location"] = PRESIGNED_URL
     response.history = [_failed_response()]
     next_request = requests.Request("GET", PRESIGNED_URL).prepare()
-    response._next = next_request  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+    response._next = next_request  # noqa: SLF001  # ty: ignore[missing-attribute]
     response.raw = mock.MagicMock(url=PRESIGNED_URL)
     return response
 

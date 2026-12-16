@@ -699,7 +699,7 @@ class KeyRangeNoPartitionsDefPartitionsSubset(PartitionsSubset):
     def with_partition_keys(self, partition_keys: Iterable[str]) -> "PartitionsSubset":
         raise NotImplementedError()
 
-    def with_partition_key_range(  # ty: ignore[invalid-method-override]
+    def with_partition_key_range(  # ty: ignore[incompatible-method-override]
         self, partition_key_range: PartitionKeyRange
     ) -> "PartitionsSubset":
         raise NotImplementedError()

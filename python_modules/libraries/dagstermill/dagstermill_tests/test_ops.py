@@ -478,7 +478,7 @@ def test_reserved_tags_not_overridden():
 
 def test_default_description():
     test_op = define_dagstermill_op(BACKING_NB_NAME, BACKING_NB_PATH)
-    assert test_op.description.startswith("This op is backed by the notebook at ")  # ty: ignore[unresolved-attribute]
+    assert test_op.description.startswith("This op is backed by the notebook at ")  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_custom_description():

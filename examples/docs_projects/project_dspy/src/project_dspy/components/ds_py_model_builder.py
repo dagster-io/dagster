@@ -3,8 +3,8 @@ from pathlib import Path
 from typing import Any
 
 import dagster as dg
-import dspy  # ty: ignore[unresolved-import]
-from dspy.teleprompt import MIPROv2  # ty: ignore[unresolved-import]
+import dspy  # ty: ignore[import-not-found]
+from dspy.teleprompt import MIPROv2  # ty: ignore[import-not-found]
 from pydantic import Field
 
 from dspy_modules.connections_metrics import success_metric

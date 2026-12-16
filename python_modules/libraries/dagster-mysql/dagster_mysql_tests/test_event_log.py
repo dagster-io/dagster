@@ -146,4 +146,4 @@ class TestMySQLEventLogStorage(TestEventLogStorage):
             with instance_for_test(overrides=safe_load_yaml(explicit_cfg)) as explicit_instance:
                 from_explicit = explicit_instance._event_storage  # noqa: SLF001
 
-                assert from_url.mysql_url == from_explicit.mysql_url  # ty: ignore[unresolved-attribute]
+                assert from_url.mysql_url == from_explicit.mysql_url  # ty: ignore[missing-attribute]

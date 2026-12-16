@@ -143,7 +143,7 @@ def test_link_to_git_wrapper(test_jaffle_shop_manifest: dict[str, Any]) -> None:
 
         source_reference = references[1]
         assert isinstance(source_reference, UrlCodeReference)
-        line_no = inspect.getsourcelines(my_dbt_assets.op.compute_fn.decorated_fn)[1]  # ty: ignore[unresolved-attribute]
+        line_no = inspect.getsourcelines(my_dbt_assets.op.compute_fn.decorated_fn)[1]  # ty: ignore[missing-attribute, missing-union-attribute]
         assert source_reference.url.endswith(f"test_code_references.py#L{line_no}")
 
 
@@ -164,7 +164,7 @@ def test_attach_code_reference_with_string_project_dir(
     # Bypass record type checking to build the state deserialization leaves behind: a real
     # DbtProject whose project_dir is still a plain string because __new__ never coerced it.
     project = DbtProject(project_dir=os.fspath(test_jaffle_shop_path))
-    project_with_str_dir = DbtProject.__nt_new__(  # ty: ignore[unresolved-attribute]
+    project_with_str_dir = DbtProject.__nt_new__(  # ty: ignore[missing-attribute]
         DbtProject,
         **{**as_dict(project), "project_dir": str(test_jaffle_shop_path)},
     )

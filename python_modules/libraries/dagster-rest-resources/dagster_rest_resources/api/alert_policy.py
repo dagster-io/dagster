@@ -110,17 +110,17 @@ class DgApiAlertPolicyApi:
 
         match result.typename__:
             case "AlertPoliciesAsDocument":
-                document = result.document  # ty: ignore[unresolved-attribute]
+                document = result.document  # ty: ignore[missing-attribute]
                 alert_policies = (
                     document.get("alert_policies", []) if isinstance(document, dict) else []
                 )
                 return DgApiAlertPolicyDocument(items=alert_policies)
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(
-                    f"Error fetching alert policies: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error fetching alert policies: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "PythonError":
-                raise DagsterPlusServerError(f"Error fetching alert policies: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error fetching alert policies: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -183,7 +183,7 @@ class DgApiAlertPolicyApi:
         match result.typename__:
             case "RunNotifications":
                 return DgApiRunAlertNotifications(
-                    notifications=[_build_notification(n) for n in result.notifications],  # ty: ignore[unresolved-attribute]
+                    notifications=[_build_notification(n) for n in result.notifications],  # ty: ignore[missing-attribute]
                     alert_policies=[_build_policy(p) for p in result.alert_policies],
                 )
             case "RunNotificationsExpiredError":
@@ -211,7 +211,7 @@ class DgApiAlertPolicyApi:
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(f"Error saving alert policy: {result.message}")
             case "PythonError":
-                raise DagsterPlusServerError(f"Error saving alert policy: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error saving alert policy: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -228,7 +228,7 @@ class DgApiAlertPolicyApi:
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(f"Error deleting alert policy: {result.message}")
             case "PythonError":
-                raise DagsterPlusServerError(f"Error deleting alert policy: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error deleting alert policy: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -242,17 +242,17 @@ class DgApiAlertPolicyApi:
         match result.typename__:
             case "ReconcileAlertPoliciesSuccess":
                 return DgApiAlertPolicySyncResult(
-                    items=sorted(p.name for p in result.alert_policies if p is not None)  # ty: ignore[unresolved-attribute]
+                    items=sorted(p.name for p in result.alert_policies if p is not None)  # ty: ignore[missing-attribute]
                 )
             case "CodeBackedAlertPolicyError":
-                raise DagsterPlusClientError(result.message)  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(result.message)  # ty: ignore[missing-attribute]
             case "InvalidAlertPolicyError":
-                raise DagsterPlusClientError(f"Invalid alert policy: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusClientError(f"Invalid alert policy: {result.message}")  # ty: ignore[missing-attribute]
             case "UnauthorizedError":
                 raise DagsterPlusUnauthorizedError(
-                    f"Error fetching alert policies: {result.message}"  # ty: ignore[unresolved-attribute]
+                    f"Error fetching alert policies: {result.message}"  # ty: ignore[missing-attribute]
                 )
             case "PythonError":
-                raise DagsterPlusServerError(f"Error reconciling alert policies: {result.message}")  # ty: ignore[unresolved-attribute]
+                raise DagsterPlusServerError(f"Error reconciling alert policies: {result.message}")  # ty: ignore[missing-attribute]
             case _ as unreachable:
                 assert_never(unreachable)

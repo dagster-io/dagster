@@ -249,8 +249,8 @@ def test_request_based_schedule():
 
     # test direct invocation
     run_request = foo_schedule(context_without_time)
-    assert run_request.run_config == FOO_CONFIG  # ty: ignore[unresolved-attribute]
-    assert run_request.tags.get("foo") == "FOO"  # ty: ignore[unresolved-attribute]
+    assert run_request.run_config == FOO_CONFIG  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert run_request.tags.get("foo") == "FOO"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_request_based_schedule_no_context():
@@ -283,8 +283,8 @@ def test_request_based_schedule_no_context():
 
     # test direct invocation
     run_request = foo_schedule()
-    assert run_request.run_config == FOO_CONFIG  # ty: ignore[unresolved-attribute]
-    assert run_request.tags.get("foo") == "FOO"  # ty: ignore[unresolved-attribute]
+    assert run_request.run_config == FOO_CONFIG  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert run_request.tags.get("foo") == "FOO"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_config_based_schedule():
@@ -387,8 +387,8 @@ def test_request_based_schedule_generator():
     assert inspect.isgenerator(request_generator)
     requests = list(request_generator)
     assert len(requests) == 1
-    assert requests[0].run_config == FOO_CONFIG  # ty: ignore[unresolved-attribute]
-    assert requests[0].tags.get("foo") == "FOO"  # ty: ignore[unresolved-attribute]
+    assert requests[0].run_config == FOO_CONFIG  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert requests[0].tags.get("foo") == "FOO"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_request_based_schedule_generator_no_context():
@@ -423,8 +423,8 @@ def test_request_based_schedule_generator_no_context():
     assert inspect.isgenerator(request_generator)
     requests = list(request_generator)
     assert len(requests) == 1
-    assert requests[0].run_config == FOO_CONFIG  # ty: ignore[unresolved-attribute]
-    assert requests[0].tags.get("foo") == "FOO"  # ty: ignore[unresolved-attribute]
+    assert requests[0].run_config == FOO_CONFIG  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert requests[0].tags.get("foo") == "FOO"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_vixie_cronstring_schedule():

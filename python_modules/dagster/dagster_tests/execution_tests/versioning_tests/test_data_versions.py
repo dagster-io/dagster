@@ -982,7 +982,7 @@ def test_materialize_result_overwrite_provenance_tag():
         dg.materialize([asset1], instance=instance)
 
         record = instance.get_latest_data_version_record(asset1.key)
-        assert extract_data_provenance_from_entry(record.event_log_entry).input_storage_ids == {  # ty: ignore[unresolved-attribute]
+        assert extract_data_provenance_from_entry(record.event_log_entry).input_storage_ids == {  # ty: ignore[missing-attribute, missing-union-attribute]
             dg.AssetKey(["asset0"]): 500
         }
 
@@ -1000,7 +1000,7 @@ def test_output_overwrite_provenance_tag():
         dg.materialize([asset1], instance=instance)
 
         record = instance.get_latest_data_version_record(asset1.key)
-        assert extract_data_provenance_from_entry(record.event_log_entry).input_storage_ids == {  # ty: ignore[unresolved-attribute]
+        assert extract_data_provenance_from_entry(record.event_log_entry).input_storage_ids == {  # ty: ignore[missing-attribute, missing-union-attribute]
             dg.AssetKey(["asset0"]): 500
         }
 
@@ -1030,7 +1030,7 @@ def test_fan_in():
     traced_counter.set(counter)
     materialize_assets(all_assets, instance)[downstream_asset.key]
     assert (
-        traced_counter.get().counts()  # ty: ignore[unresolved-attribute]
+        traced_counter.get().counts()  # ty: ignore[missing-attribute, missing-union-attribute]
         == {
             "DagsterInstance.get_asset_records": 1,
             "DagsterInstance.get_run_record_by_id": 1,  # get_run_record_by_id called when handling events for the run

@@ -420,7 +420,7 @@ def test_base_class_conflicts() -> None:
         TypeError,
         match="Can't instantiate abstract class DidntImpl",
     ):
-        DidntImpl()  # ty: ignore[call-non-callable]
+        DidntImpl()  # ty: ignore[not-callable, abstract-class-instantiation]
 
     @record
     class A(AbsPropBase):

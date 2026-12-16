@@ -83,7 +83,7 @@ class TimeWindowPartitionsSnap(PartitionsSnap):
     day_offset: int | None = None
 
     @classmethod
-    def from_def(cls, partitions_def: "TimeWindowPartitionsDefinition") -> Self:  # ty: ignore[invalid-method-override]
+    def from_def(cls, partitions_def: "TimeWindowPartitionsDefinition") -> Self:  # ty: ignore[incompatible-method-override]
         from dagster._core.definitions.partitions.definition import TimeWindowPartitionsDefinition
 
         check.inst_param(partitions_def, "partitions_def", TimeWindowPartitionsDefinition)
@@ -158,7 +158,7 @@ class StaticPartitionsSnap(PartitionsSnap, IHaveNew):
         )
 
     @classmethod
-    def from_def(cls, partitions_def: "StaticPartitionsDefinition") -> Self:  # ty: ignore[invalid-method-override]
+    def from_def(cls, partitions_def: "StaticPartitionsDefinition") -> Self:  # ty: ignore[incompatible-method-override]
         from dagster._core.definitions.partitions.definition import StaticPartitionsDefinition
 
         check.inst_param(partitions_def, "partitions_def", StaticPartitionsDefinition)
@@ -193,7 +193,7 @@ class MultiPartitionsSnap(PartitionsSnap):
     partition_dimensions: Sequence[PartitionDimensionSnap]
 
     @classmethod
-    def from_def(cls, partitions_def: "MultiPartitionsDefinition") -> Self:  # ty: ignore[invalid-method-override]
+    def from_def(cls, partitions_def: "MultiPartitionsDefinition") -> Self:  # ty: ignore[incompatible-method-override]
         from dagster._core.definitions.partitions.definition import MultiPartitionsDefinition
 
         check.inst_param(partitions_def, "partitions_def", MultiPartitionsDefinition)
@@ -227,7 +227,7 @@ class DynamicPartitionsSnap(PartitionsSnap):
     name: str
 
     @classmethod
-    def from_def(cls, partitions_def: "DynamicPartitionsDefinition") -> Self:  # ty: ignore[invalid-method-override]
+    def from_def(cls, partitions_def: "DynamicPartitionsDefinition") -> Self:  # ty: ignore[incompatible-method-override]
         from dagster._core.definitions.partitions.definition import DynamicPartitionsDefinition
 
         check.inst_param(partitions_def, "partitions_def", DynamicPartitionsDefinition)

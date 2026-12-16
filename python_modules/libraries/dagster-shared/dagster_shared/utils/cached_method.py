@@ -101,7 +101,7 @@ def cached_method(method: Callable[Concatenate[S, P], T]) -> Callable[Concatenat
                 setattr(self, CACHED_METHOD_CACHE_FIELD, {})
 
             cache_dict = getattr(self, CACHED_METHOD_CACHE_FIELD)
-            method_name = method.__name__  # ty: ignore[unresolved-attribute]
+            method_name = method.__name__  # ty: ignore[missing-attribute]
             if method_name not in cache_dict:
                 cache_dict[method_name] = {}
 
@@ -127,7 +127,7 @@ def cached_method(method: Callable[Concatenate[S, P], T]) -> Callable[Concatenat
                 setattr(self, CACHED_METHOD_CACHE_FIELD, {})
 
             cache_dict = getattr(self, CACHED_METHOD_CACHE_FIELD)
-            method_name = method.__name__  # ty: ignore[unresolved-attribute]
+            method_name = method.__name__  # ty: ignore[missing-attribute]
             if method_name not in cache_dict:
                 cache_dict[method_name] = {}
 

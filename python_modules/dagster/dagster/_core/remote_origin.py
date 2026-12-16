@@ -339,7 +339,7 @@ class GrpcServerCodeLocationOrigin(IHaveNew, LegacyNamedTupleMixin, CodeLocation
             # Handle case when this is called against `dagster api grpc` servers that don't have this API method implemented
             if (
                 isinstance(e.__cause__, grpc.RpcError)
-                and cast("grpc.RpcError", e.__cause__).code()  # ty: ignore[redundant-cast,unresolved-attribute]
+                and cast("grpc.RpcError", e.__cause__).code()  # ty: ignore[redundant-cast, missing-attribute]
                 == grpc.StatusCode.UNIMPLEMENTED
             ):
                 pass

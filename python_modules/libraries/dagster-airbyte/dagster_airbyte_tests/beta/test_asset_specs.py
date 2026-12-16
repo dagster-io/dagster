@@ -174,7 +174,7 @@ def test_cached_load_spec_with_asset_factory(
 
 
 class MyCustomTranslator(DagsterAirbyteTranslator):
-    def get_asset_spec(self, data: AirbyteConnectionTableProps) -> AssetSpec:  # ty: ignore[invalid-method-override]
+    def get_asset_spec(self, data: AirbyteConnectionTableProps) -> AssetSpec:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         default_spec = super().get_asset_spec(data)
         return default_spec.replace_attributes(
             key=default_spec.key.with_prefix("test_connection"),
@@ -196,7 +196,7 @@ def test_translator_custom_metadata(
 
 
 class MyCustomTranslatorWithGroupName(DagsterAirbyteTranslator):
-    def get_asset_spec(self, data: AirbyteConnectionTableProps) -> AssetSpec:  # ty: ignore[invalid-method-override]
+    def get_asset_spec(self, data: AirbyteConnectionTableProps) -> AssetSpec:  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         default_spec = super().get_asset_spec(data)
         return default_spec.replace_attributes(group_name="my_group_name")
 

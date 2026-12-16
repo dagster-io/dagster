@@ -68,13 +68,13 @@ def spark(gcs_jar_path):
     # required config for the gcs connector. SparkContext._jsc is typed as
     # Optional[JavaObject] in pyspark stubs, but is guaranteed non-None after
     # SparkSession construction.
-    spark._jsc.hadoopConfiguration().set(  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+    spark._jsc.hadoopConfiguration().set(  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
         "fs.gs.impl", "com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem"
     )
-    spark._jsc.hadoopConfiguration().set(  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+    spark._jsc.hadoopConfiguration().set(  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
         "fs.gs.auth.service.account.enable", "true"
     )
-    spark._jsc.hadoopConfiguration().set(  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+    spark._jsc.hadoopConfiguration().set(  # noqa: SLF001  # ty: ignore[missing-attribute, missing-union-attribute]
         "google.cloud.auth.service.account.json.keyfile",
         os.getenv("GOOGLE_APPLICATION_CREDENTIALS"),
     )

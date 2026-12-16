@@ -389,7 +389,7 @@ def execute_restart_command(
 
             try:
                 instance.stop_schedule(
-                    schedule_state.instigator_origin_id,  # ty: ignore[unresolved-attribute]
+                    schedule_state.instigator_origin_id,  # ty: ignore[missing-attribute, missing-union-attribute]
                     remote_schedule.selector_id,
                     remote_schedule,
                 )

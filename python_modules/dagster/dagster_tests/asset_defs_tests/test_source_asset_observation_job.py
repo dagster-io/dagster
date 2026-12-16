@@ -71,11 +71,11 @@ def test_partitioned_observable_source_asset():
         )
 
         # If the asset selection contains any materializable assets, source assets observations will not run
-        job_def.execute_in_process(partition_key="A", instance=instance)  # ty: ignore[unresolved-attribute]
+        job_def.execute_in_process(partition_key="A", instance=instance)  # ty: ignore[missing-attribute, missing-union-attribute]
         assert called == {"bar"}
 
         # If the asset selection contains only observable source assets, source assets are observed
-        job_def.execute_in_process(partition_key="A", asset_selection=[foo.key], instance=instance)  # ty: ignore[unresolved-attribute]
+        job_def.execute_in_process(partition_key="A", asset_selection=[foo.key], instance=instance)  # ty: ignore[missing-attribute, missing-union-attribute]
         assert called == {"bar", "foo"}
         record = instance.get_latest_data_version_record(dg.AssetKey(["foo"]))
         assert record and extract_data_version_from_entry(record.event_log_entry) == dg.DataVersion(

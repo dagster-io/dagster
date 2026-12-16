@@ -89,7 +89,7 @@ def my_job():
 class BetterPandasIOManager(dg.ConfigurableIOManager):
     def _get_path(self, output_context):
         return os.path.join(
-            self.base_dir,  # ty: ignore[unresolved-attribute]
+            self.base_dir,  # ty: ignore[missing-attribute]
             "storage",
             f"{output_context.step_key}_{output_context.name}.csv",
         )
@@ -106,7 +106,7 @@ class BetterPandasIOManager(dg.ConfigurableIOManager):
 
 # write a subclass that uses _get_path for your custom loading logic
 class MyBetterNumpyLoader(BetterPandasIOManager):
-    def load_input(self, context: dg.InputContext) -> np.ndarray:  # ty: ignore[invalid-method-override]
+    def load_input(self, context: dg.InputContext) -> np.ndarray:  # ty: ignore[incompatible-method-override]
         file_path = self._get_path(context.upstream_output)
         array = np.genfromtxt(file_path, delimiter=",", dtype=None)
         return array

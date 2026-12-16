@@ -121,7 +121,7 @@ class ConfigurableDocumenter(DataDocumenter):
     directivetype = "data"
 
     @classmethod
-    def can_document_member(  # ty: ignore[invalid-method-override]
+    def can_document_member(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
         cls, member: Any, _membername: str, _isattr: bool, _parent: Any
     ) -> bool:
         return isinstance(member, ConfigurableDefinition) or (

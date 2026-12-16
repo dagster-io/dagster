@@ -6,7 +6,7 @@ modal run modal/hello_world.py
 
 import logging
 
-import modal  # ty: ignore[unresolved-import]
+import modal  # ty: ignore[import-not-found]
 
 app = modal.App("example-hello-world")
 

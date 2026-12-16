@@ -49,7 +49,7 @@ class ObserveRequestTimestampSerializer(FieldSerializer):
     ) -> JsonSerializableValue:
         return pack_value(SerializableNonScalarKeyMapping(mapping), whitelist_map, descent_path)
 
-    def unpack(  # ty: ignore[invalid-method-override]
+    def unpack(  # ty: ignore[incompatible-method-override]
         self,
         unpacked_value: JsonSerializableValue,
         whitelist_map: WhitelistMap,

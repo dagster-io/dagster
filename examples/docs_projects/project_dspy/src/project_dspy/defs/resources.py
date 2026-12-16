@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-import dspy  # ty: ignore[unresolved-import]
+import dspy  # ty: ignore[import-not-found]
 from dagster import ConfigurableResource, get_dagster_logger
 from pydantic import Field
 

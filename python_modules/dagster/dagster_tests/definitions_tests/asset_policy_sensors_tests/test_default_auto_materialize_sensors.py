@@ -211,7 +211,7 @@ def test_combine_default_sensors_with_non_default_sensors():
         == 'not key:"auto_materialize_asset" or key:"auto_observe_asset"'
     )
 
-    assert default_sensor.asset_selection.resolve(asset_graph) == {  # ty: ignore[unresolved-attribute]
+    assert default_sensor.asset_selection.resolve(asset_graph) == {  # ty: ignore[missing-attribute, missing-union-attribute]
         dg.AssetKey(["other_auto_materialize_asset"]),
         dg.AssetKey(["other_auto_observe_asset"]),
         dg.AssetKey(["boring_asset"]),
@@ -220,7 +220,7 @@ def test_combine_default_sensors_with_non_default_sensors():
 
     custom_sensor = remote_repo.get_sensor("my_custom_policy_sensor")
 
-    assert custom_sensor.asset_selection.resolve(asset_graph) == {  # ty: ignore[unresolved-attribute]
+    assert custom_sensor.asset_selection.resolve(asset_graph) == {  # ty: ignore[missing-attribute, missing-union-attribute]
         dg.AssetKey(["auto_materialize_asset"]),
         dg.AssetKey(["auto_observe_asset"]),
     }
@@ -274,7 +274,7 @@ def test_custom_sensors_cover_all():
     # Custom sensor covered all the valid assets
     custom_sensor = remote_repo.get_sensor("my_custom_policy_sensor")
 
-    assert custom_sensor.asset_selection.resolve(asset_graph) == {  # ty: ignore[unresolved-attribute]
+    assert custom_sensor.asset_selection.resolve(asset_graph) == {  # ty: ignore[missing-attribute, missing-union-attribute]
         dg.AssetKey(["auto_materialize_asset"]),
         dg.AssetKey(["auto_observe_asset"]),
         dg.AssetKey(["other_auto_materialize_asset"]),

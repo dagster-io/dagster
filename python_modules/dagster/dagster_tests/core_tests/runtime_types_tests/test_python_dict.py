@@ -121,8 +121,8 @@ def test_basic_closed_typing_dictionary_output():
 
     assert wrap_op_in_graph_and_execute(emit_dict).output_value() == {"key": "value"}
     assert emit_dict.output_defs[0].dagster_type.key == "TypedPythonDict.String.String"
-    assert emit_dict.output_defs[0].dagster_type.key_type.unique_name == "String"  # ty: ignore[unresolved-attribute]
-    assert emit_dict.output_defs[0].dagster_type.value_type.unique_name == "String"  # ty: ignore[unresolved-attribute]
+    assert emit_dict.output_defs[0].dagster_type.key_type.unique_name == "String"  # ty: ignore[missing-attribute]
+    assert emit_dict.output_defs[0].dagster_type.value_type.unique_name == "String"  # ty: ignore[missing-attribute]
 
 
 def test_basic_closed_typing_dictionary_input():

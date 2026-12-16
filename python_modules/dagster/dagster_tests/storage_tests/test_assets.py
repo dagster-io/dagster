@@ -40,11 +40,11 @@ def test_key_only_asset_queries_narrow_projection_and_preserve_wipes():
         with DagsterInstance.from_ref(InstanceRef.from_dir(test_dir)) as instance:
             storage = instance.event_log_storage
             storage.upgrade()
-            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]
 
             # without the index the wipe filter runs in Python, so the blob columns it reads must
             # still be selected even though the caller only wants keys
-            rows = list(storage._fetch_raw_asset_rows(key_only=True)[0])  # ty: ignore[unresolved-attribute] # noqa: SLF001
+            rows = list(storage._fetch_raw_asset_rows(key_only=True)[0])  # ty: ignore[missing-attribute] # noqa: SLF001
             assert rows
             assert "last_materialization" in rows[0].keys()
             assert "asset_details" in rows[0].keys()
@@ -60,10 +60,10 @@ def test_key_only_asset_queries_narrow_projection_and_preserve_wipes():
             storage.wipe_asset(dg.AssetKey("b"))
             my_job.execute_in_process(instance=instance)
             instance.all_asset_keys()
-            assert storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]
 
             # with the index the wipe filter is in SQL, so the key alone is selected
-            rows = list(storage._fetch_raw_asset_rows(key_only=True)[0])  # ty: ignore[unresolved-attribute] # noqa: SLF001
+            rows = list(storage._fetch_raw_asset_rows(key_only=True)[0])  # ty: ignore[missing-attribute] # noqa: SLF001
             assert rows
             assert set(rows[0].keys()) == {"asset_key"}
 
@@ -260,17 +260,17 @@ def test_asset_lazy_migration():
     with copy_directory(src_dir) as test_dir:
         with DagsterInstance.from_ref(InstanceRef.from_dir(test_dir)) as instance:
             storage = instance.event_log_storage
-            assert not storage.has_asset_key_index_cols()  # ty: ignore[unresolved-attribute]
-            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert not storage.has_asset_key_index_cols()  # ty: ignore[missing-attribute]
+            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]
 
             # run the schema migration without reindexing the asset keys
             storage.upgrade()
-            assert storage.has_asset_key_index_cols()  # ty: ignore[unresolved-attribute]
-            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert storage.has_asset_key_index_cols()  # ty: ignore[missing-attribute]
+            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]
 
             # fetch all asset keys
             instance.all_asset_keys()
-            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]
 
             # wipe a, b in order to populate wipe_timestamp
             storage.wipe_asset(dg.AssetKey("a"))
@@ -280,16 +280,16 @@ def test_asset_lazy_migration():
             my_job.execute_in_process(instance=instance)
 
             # still should not be migrated (on write)
-            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]
 
             # fetching partial results should not trigger migration
             instance.get_asset_keys(prefix=["b"])
             instance.get_asset_keys(cursor=str(dg.AssetKey("b")))
             instance.get_latest_materialization_events(asset_keys=[dg.AssetKey("b")])
 
-            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert not storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]
 
             # on read, we should see that all the data has already been migrated and we can now mark
             # the asset key index as migrated
             instance.all_asset_keys()
-            assert storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[unresolved-attribute]
+            assert storage.has_secondary_index(ASSET_KEY_INDEX_COLS)  # ty: ignore[missing-attribute]

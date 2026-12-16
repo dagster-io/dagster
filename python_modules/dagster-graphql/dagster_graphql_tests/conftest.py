@@ -21,7 +21,7 @@ def unset_dagster_home():
 
 class SharedSnapshotExtension(AmberSnapshotExtension):
     @classmethod
-    def get_snapshot_name(  # ty: ignore[invalid-method-override]
+    def get_snapshot_name(  # ty: ignore[incompatible-method-override]
         cls,
         *,
         index: "SnapshotIndex",

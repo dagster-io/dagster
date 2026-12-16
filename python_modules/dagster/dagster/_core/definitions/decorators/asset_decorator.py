@@ -388,7 +388,7 @@ def resolve_asset_key_and_name_for_decorator(
         )
     key_prefix_list = [key_prefix] if isinstance(key_prefix, str) else key_prefix
     key = AssetKey.from_coercible(key) if key else None
-    assigned_name = name or fn.__name__  # ty: ignore[unresolved-attribute]
+    assigned_name = name or fn.__name__  # ty: ignore[missing-attribute]
     return (
         (
             # the filter here appears unnecessary per typing, but this exists
@@ -1124,7 +1124,7 @@ def graph_multi_asset(
         }
 
         op_graph = graph(
-            name=name or fn.__name__,  # ty: ignore[unresolved-attribute]
+            name=name or fn.__name__,  # ty: ignore[missing-attribute]
             out=combined_outs_by_output_name,
             config=config,
             ins={input_name: GraphIn() for (input_name, _) in named_ins.values()},

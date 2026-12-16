@@ -1934,7 +1934,7 @@ class MyAutomationCondition(AutomationCondition):
     def name(self) -> str:
         return "some_custom_name"
 
-    def evaluate(self): ...  # ty: ignore[invalid-method-override]
+    def evaluate(self): ...  # ty: ignore[incompatible-method-override]
 
 
 @asset(automation_condition=MyAutomationCondition().since_last_handled())

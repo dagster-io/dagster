@@ -162,7 +162,7 @@ class PresignedUrl:
         # that would follow it.
         if "Location" in response.headers:
             response.headers["Location"] = _redact_query_strings(response.headers["Location"])
-        response._next = None  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+        response._next = None  # noqa: SLF001  # ty: ignore[missing-attribute]
         if not response.ok:
             response._content = _trim_error_body(response.content)  # noqa: SLF001
         # The urllib3 response has the URL, the original headers and the retry history.

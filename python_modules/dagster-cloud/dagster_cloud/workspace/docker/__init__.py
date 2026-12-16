@@ -352,7 +352,7 @@ class DockerUserCodeLauncher(
             DagsterDockerContainer(container=container), server_endpoint, metadata
         )
 
-    async def _wait_for_new_server_ready(  # ty: ignore[invalid-method-override], fix me!
+    async def _wait_for_new_server_ready(  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter], fix me!
         self,
         deployment_name: str,
         location_name: str,

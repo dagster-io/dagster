@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from dagster_sharepoint import FileInfoConfig, SharePointResource  # ty: ignore[unresolved-import]
+from dagster_sharepoint import FileInfoConfig, SharePointResource  # ty: ignore[import-not-found]
 
 import dagster as dg
 
@@ -58,7 +58,7 @@ def sharepoint_new_files(
     )
 
     if not newly_created_files:
-        return dg.SkipReason(f"No new files found since {last_check.isoformat()}")  # ty: ignore[invalid-return-type]
+        return dg.SkipReason(f"No new files found since {last_check.isoformat()}")  # ty: ignore[invalid-explicit-return]
 
     # Create run requests for each new file
     return dg.SensorResult(

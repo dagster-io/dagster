@@ -28,7 +28,7 @@ class TypedTupleDagsterTypeLoader(DagsterTypeLoader):
     def construct_from_config_value(self, context, config_value):
         return tuple(
             (
-                self._dagster_types[idx].loader.construct_from_config_value(  # ty: ignore[unresolved-attribute]
+                self._dagster_types[idx].loader.construct_from_config_value(  # ty: ignore[missing-attribute, missing-union-attribute]
                     context, item
                 )
                 for idx, item in enumerate(config_value)

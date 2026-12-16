@@ -257,14 +257,14 @@ def test_start_run_metrics_thread(dagster_instance, dagster_run, mock_container_
 
                 time.sleep(0.1)
 
-                assert thread.is_alive()  # ty: ignore[unresolved-attribute]
+                assert thread.is_alive()  # ty: ignore[missing-attribute, missing-union-attribute]
                 assert "Starting run metrics thread" in caplog.messages[0]
 
                 time.sleep(0.1)
-                shutdown.set()  # ty: ignore[unresolved-attribute]
+                shutdown.set()  # ty: ignore[missing-attribute, missing-union-attribute]
 
-                thread.join()  # ty: ignore[unresolved-attribute]
-                assert thread.is_alive() is False  # ty: ignore[unresolved-attribute]
+                thread.join()  # ty: ignore[missing-attribute, missing-union-attribute]
+                assert thread.is_alive() is False  # ty: ignore[missing-attribute, missing-union-attribute]
                 assert "Shutting down metrics capture thread" in caplog.messages[-1]
 
 

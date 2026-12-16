@@ -288,28 +288,28 @@ def test_op_docstring():
 
     assert foo_op.__doc__ == "FOO_DOCSTRING."
     assert foo_op.description == "FOO_DOCSTRING."
-    assert foo_op.__name__ == "foo_op"  # ty: ignore[unresolved-attribute]
+    assert foo_op.__name__ == "foo_op"  # ty: ignore[missing-attribute]
     assert bar_op.__doc__ == "BAR_DOCSTRING."
     assert bar_op.description == "BAR_DOCSTRING."
-    assert bar_op.__name__ == "bar_op"  # ty: ignore[unresolved-attribute]
+    assert bar_op.__name__ == "bar_op"  # ty: ignore[missing-attribute]
     assert baz_op.__doc__ == "BAZ_DOCSTRING."
     assert baz_op.description == "BAZ_DOCSTRING."
-    assert baz_op.__name__ == "baz_op"  # ty: ignore[unresolved-attribute]
+    assert baz_op.__name__ == "baz_op"  # ty: ignore[missing-attribute]
     assert quux_op.__doc__ == "QUUX_DOCSTRING."
     assert quux_op.description == "QUUX_DOCSTRING."
-    assert quux_op.__name__ == "quux_op"  # ty: ignore[unresolved-attribute]
+    assert quux_op.__name__ == "quux_op"  # ty: ignore[missing-attribute]
     assert comp_graph.__doc__ == "COMP_DOCSTRING."
     assert comp_graph.description == "COMP_DOCSTRING."
-    assert comp_graph.__name__ == "comp_graph"  # ty: ignore[unresolved-attribute]
+    assert comp_graph.__name__ == "comp_graph"  # ty: ignore[missing-attribute]
     assert the_job.__doc__ == "THE_DOCSTRING."
     assert the_job.description == "THE_DOCSTRING."
-    assert the_job.__name__ == "the_job"  # ty: ignore[unresolved-attribute]
+    assert the_job.__name__ == "the_job"  # ty: ignore[missing-attribute]
     assert the_op.__doc__ == "OP_DOCSTRING."
     assert the_op.description == "OP_DOCSTRING."
-    assert the_op.__name__ == "the_op"  # ty: ignore[unresolved-attribute]
+    assert the_op.__name__ == "the_op"  # ty: ignore[missing-attribute]
     assert the_graph.__doc__ == "GRAPH_DOCSTRING."
     assert the_graph.description == "GRAPH_DOCSTRING."
-    assert the_graph.__name__ == "the_graph"  # ty: ignore[unresolved-attribute]
+    assert the_graph.__name__ == "the_graph"  # ty: ignore[missing-attribute]
 
 
 def test_op_yields_single_bare_value():
@@ -854,13 +854,13 @@ def test_yield_event_ordering():
         assert log.user_message == "A log"
 
         first = relevant_event_logs[0]
-        assert first.dagster_event.event_specific_data.materialization.label == "first"  # ty: ignore[unresolved-attribute]
+        assert first.dagster_event.event_specific_data.materialization.label == "first"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         second = relevant_event_logs[1]
-        assert second.dagster_event.event_specific_data.materialization.label == "second"  # ty: ignore[unresolved-attribute]
+        assert second.dagster_event.event_specific_data.materialization.label == "second"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         third = relevant_event_logs[2]
-        assert third.dagster_event.event_specific_data.materialization.label == "third"  # ty: ignore[unresolved-attribute]
+        assert third.dagster_event.event_specific_data.materialization.label == "third"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         assert second.timestamp - first.timestamp >= 1
         assert log.timestamp - first.timestamp >= 1
@@ -1201,7 +1201,7 @@ def test_generic_dynamic_output():
 def test_generic_dynamic_output_type_mismatch():
     @dg.op
     def basic() -> list[dg.DynamicOutput[int]]:
-        return [  # ty: ignore[invalid-return-type]
+        return [  # ty: ignore[invalid-explicit-return]
             dg.DynamicOutput(mapping_key="1", value=1),
             dg.DynamicOutput(mapping_key="2", value="2"),
         ]
@@ -1254,7 +1254,7 @@ def test_generic_dynamic_output_mix_with_regular():
 def test_generic_dynamic_output_mix_with_regular_type_mismatch():
     @dg.op(out={"regular": dg.Out(), "dynamic": dg.DynamicOut()})
     def basic() -> tuple[dg.Output[int], list[dg.DynamicOutput[str]]]:
-        return (  # ty: ignore[invalid-return-type]
+        return (  # ty: ignore[invalid-explicit-return]
             dg.Output(5),
             [
                 dg.DynamicOutput(mapping_key="1", value="foo"),

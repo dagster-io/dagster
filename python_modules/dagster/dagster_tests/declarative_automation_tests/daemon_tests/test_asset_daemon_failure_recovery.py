@@ -101,7 +101,7 @@ def test_old_tick_not_resumed(daemon_not_paused_instance):
         assert len(ticks) == 1
         assert ticks[0].status == TickStatus.FAILURE
         assert ticks[0].automation_condition_evaluation_id == 1
-        assert ticks[0].timestamp == execution_time.timestamp()  # ty: ignore[unresolved-attribute]
+        assert ticks[0].timestamp == execution_time.timestamp()  # ty: ignore[missing-attribute, missing-union-attribute]
 
     # advancing past MAX_TIME_TO_RESUME_TICK_SECONDS gives up and advances to a new evaluation
     execution_time = execution_time + datetime.timedelta(  # ty: ignore[unsupported-operator]
@@ -487,8 +487,8 @@ def test_asset_daemon_crash_recovery(daemon_not_paused_instance, crash_location)
     assert len(ticks) == 1
     assert ticks[0]
     assert ticks[0].status == TickStatus.STARTED
-    assert ticks[0].timestamp == scenario.current_time.timestamp()  # ty: ignore[unresolved-attribute]
-    assert not ticks[0].tick_data.end_timestamp == scenario.current_time.timestamp()  # ty: ignore[unresolved-attribute]
+    assert ticks[0].timestamp == scenario.current_time.timestamp()  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert not ticks[0].tick_data.end_timestamp == scenario.current_time.timestamp()  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert not len(ticks[0].tick_data.run_ids)
     assert ticks[0].automation_condition_evaluation_id == 1
@@ -526,7 +526,7 @@ def test_asset_daemon_crash_recovery(daemon_not_paused_instance, crash_location)
     assert ticks[0]
     assert ticks[0].status == TickStatus.SUCCESS
     assert (
-        ticks[0].timestamp == scenario.current_time.timestamp()  # ty: ignore[unresolved-attribute]
+        ticks[0].timestamp == scenario.current_time.timestamp()  # ty: ignore[missing-attribute, missing-union-attribute]
         if cursor_written
         else freeze_datetime.timestamp()
     )
@@ -597,8 +597,8 @@ def test_asset_daemon_exception_recovery(daemon_not_paused_instance, crash_locat
     assert len(ticks) == 1
     assert ticks[0]
     assert ticks[0].status == TickStatus.FAILURE
-    assert ticks[0].timestamp == scenario.current_time.timestamp()  # ty: ignore[unresolved-attribute]
-    assert ticks[0].tick_data.end_timestamp == scenario.current_time.timestamp()  # ty: ignore[unresolved-attribute]
+    assert ticks[0].timestamp == scenario.current_time.timestamp()  # ty: ignore[missing-attribute, missing-union-attribute]
+    assert ticks[0].tick_data.end_timestamp == scenario.current_time.timestamp()  # ty: ignore[missing-attribute, missing-union-attribute]
 
     assert ticks[0].automation_condition_evaluation_id == 1
 

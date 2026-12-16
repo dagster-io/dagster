@@ -1,6 +1,6 @@
 # start_example
 import pandas as pd
-from dagster_clickhouse import ClickhouseResource  # ty: ignore[unresolved-import]
+from dagster_clickhouse import ClickhouseResource  # ty: ignore[import-not-found]
 
 from dagster import asset
 

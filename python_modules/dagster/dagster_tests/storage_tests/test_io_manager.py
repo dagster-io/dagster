@@ -84,7 +84,7 @@ def test_io_manager_with_required_resource_keys():
             assert context.resources.foo_resource == "foo"
             return self._prefix + "bar"
 
-        def handle_output(self, _context, obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, _context, obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     @dg.io_manager(required_resource_keys={"foo_resource"})
@@ -163,7 +163,7 @@ def test_fs_io_manager_reexecution():
             assert re_result.success
             loaded_input_events = re_result.filter_events(lambda evt: evt.is_loaded_input)
             assert len(loaded_input_events) == 1
-            assert loaded_input_events[0].event_specific_data.upstream_step_key == "op_a"  # ty: ignore[unresolved-attribute]
+            assert loaded_input_events[0].event_specific_data.upstream_step_key == "op_a"  # ty: ignore[missing-attribute, missing-union-attribute]
             assert [
                 evt.step_key for evt in re_result.filter_events(lambda evt: evt.is_step_success)
             ] == ["op_b"]
@@ -663,7 +663,7 @@ def test_error_boundary_with_gen():
     step_failure = next(
         event for event in result.all_events if event.event_type_value == "STEP_FAILURE"
     )
-    assert step_failure.event_specific_data.error.cls_name == "DagsterExecutionHandleOutputError"  # ty: ignore[unresolved-attribute]
+    assert step_failure.event_specific_data.error.cls_name == "DagsterExecutionHandleOutputError"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_handle_output_exception_raised():
@@ -690,7 +690,7 @@ def test_handle_output_exception_raised():
     step_failure = next(
         event for event in result.all_node_events if event.event_type_value == "STEP_FAILURE"
     )
-    assert step_failure.event_specific_data.error.cls_name == "DagsterExecutionHandleOutputError"  # ty: ignore[unresolved-attribute]
+    assert step_failure.event_specific_data.error.cls_name == "DagsterExecutionHandleOutputError"  # ty: ignore[missing-attribute, missing-union-attribute]
 
 
 def test_output_identifier_dynamic_memoization():
@@ -742,7 +742,7 @@ def test_partition_key():
             assert context.has_partition_key
             assert context.partition_key == "2020-01-01"
 
-        def handle_output(self, context, _obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, context, _obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             assert context.has_partition_key
             assert context.partition_key == "2020-01-01"
 
@@ -806,10 +806,10 @@ def test_context_logging_user_events():
         assert log.user_message == "foo bar"
 
         first = relevant_event_logs[0]
-        assert first.dagster_event.event_specific_data.materialization.label == "first"  # ty: ignore[unresolved-attribute]
+        assert first.dagster_event.event_specific_data.materialization.label == "first"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         second = relevant_event_logs[1]
-        assert second.dagster_event.event_specific_data.materialization.label == "second"  # ty: ignore[unresolved-attribute]
+        assert second.dagster_event.event_specific_data.materialization.label == "second"  # ty: ignore[missing-attribute, missing-union-attribute]
 
         assert second.timestamp - first.timestamp >= 1
         assert log.timestamp - first.timestamp >= 1
@@ -896,7 +896,7 @@ def test_context_logging_metadata_add_output_metadata_called_twice():
     handled_output_event = next(
         event for event in result.all_node_events if event.event_type_value == "HANDLED_OUTPUT"
     )
-    assert set(handled_output_event.event_specific_data.metadata.keys()) == {  # ty: ignore[unresolved-attribute]
+    assert set(handled_output_event.event_specific_data.metadata.keys()) == {  # ty: ignore[missing-attribute, missing-union-attribute]
         "foo",
         "bar",
     }
@@ -1017,7 +1017,7 @@ def test_instance_set_on_input_context():
             assert context.instance
             executed["yes"] = True
 
-        def handle_output(self, _context, _obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, _context, _obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     @dg.op
@@ -1053,7 +1053,7 @@ def test_instance_set_on_asset_loader():
             executed["yes"] = True
             return 1
 
-        def handle_output(self, _context, _obj):  # ty: ignore[invalid-method-override]
+        def handle_output(self, _context, _obj):  # ty: ignore[incompatible-method-override, lost-keyword-for-regular-parameter]
             pass
 
     @dg.asset

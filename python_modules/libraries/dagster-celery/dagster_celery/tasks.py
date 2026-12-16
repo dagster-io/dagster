@@ -49,7 +49,7 @@ def create_task(celery_app, **task_kwargs):
 
         execution_plan = create_execution_plan(
             recon_job,
-            dagster_run.run_config,  # ty: ignore[unresolved-attribute]
+            dagster_run.run_config,  # ty: ignore[missing-attribute, missing-union-attribute]
             step_keys_to_execute=execute_step_args.step_keys_to_execute,
             known_state=execute_step_args.known_state,
         )
@@ -65,7 +65,7 @@ def create_task(celery_app, **task_kwargs):
                 marker_end=DELEGATE_MARKER,
             ),
             CeleryExecutor,
-            step_key=execution_plan.step_handle_for_single_step_plans().to_key(),  # ty: ignore[unresolved-attribute]
+            step_key=execution_plan.step_handle_for_single_step_plans().to_key(),  # ty: ignore[missing-attribute, missing-union-attribute]
         )
 
         events = [engine_event]
@@ -75,7 +75,7 @@ def create_task(celery_app, **task_kwargs):
             dagster_run=dagster_run,  # ty: ignore[invalid-argument-type]
             instance=instance,
             retry_mode=retry_mode,
-            run_config=dagster_run.run_config,  # ty: ignore[unresolved-attribute]
+            run_config=dagster_run.run_config,  # ty: ignore[missing-attribute, missing-union-attribute]
         ):
             events.append(step_event)
 
