@@ -27,6 +27,8 @@ def get_instigator_state_by_selector(
     )
 
     check.inst_param(selector, "selector", InstigatorSelector)
+    if not graphene_info.context.is_location_visible(selector.location_name):
+        return GrapheneInstigationStateNotFoundError(selector.name)
 
     if instigator_id:
         state = graphene_info.context.instance.get_instigator_state(
@@ -35,7 +37,14 @@ def get_instigator_state_by_selector(
         )
         # if the state tells us the status on its own short cut and return it
         # if its declared in code we need the full snapshot to resolve
-        if state and state.status in (InstigatorStatus.STOPPED, InstigatorStatus.RUNNING):
+        if (
+            state
+            and state.status in (InstigatorStatus.STOPPED, InstigatorStatus.RUNNING)
+            # the id isn't tied to the selector, so check the state's own location too
+            and graphene_info.context.is_location_visible(
+                state.origin.repository_origin.code_location_origin.location_name
+            )
+        ):
             return GrapheneInstigationState(state)
 
     sensor = graphene_info.context.get_sensor(selector)

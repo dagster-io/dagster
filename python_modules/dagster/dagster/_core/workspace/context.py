@@ -208,6 +208,10 @@ class BaseWorkspaceRequestContext(LoadingContext):
         # if not in workspace, fall back to the global permissions across all code locations
         return self.has_permission(permission)
 
+    def is_location_visible(self, location_name: str) -> bool:
+        """Whether the viewer may see data stored for this code location."""
+        return True
+
     def can_view_captured_logs(self, log_key: Sequence[str]) -> bool:
         """Whether the viewer may read the captured logs stored under this key."""
         return True
