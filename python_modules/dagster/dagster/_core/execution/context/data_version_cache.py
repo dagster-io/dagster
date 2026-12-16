@@ -112,8 +112,6 @@ class DataVersionCache:
                     subset = self._context.asset_partitions_subset_for_input(
                         input_name, require_valid_partitions=False
                     )
-                    input_keys = list(subset.get_partition_keys())
-
                     # This check represents a temporary constraint that prevents huge query results for upstream
                     # partition data versions from timing out runs. If a partitioned dependency (a) uses an
                     # AllPartitionMapping; and (b) has greater than or equal to
@@ -124,7 +122,10 @@ class DataVersionCache:
                     # corresponding logic in the CachingStaleStatusResolver to account for this. This
                     # constraint should be removed when we have thoroughly examined the performance of
                     # the data version retrieval query and can guarantee decent performance.
-                    if len(input_keys) < SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD:
+                    # Check the size before listing the keys: for an AllPartitionMapping input,
+                    # listing every upstream partition key can be expensive.
+                    if len(subset) < SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD:
+                        input_keys = list(subset.get_partition_keys())
                         data_version = self._get_partitions_data_version_from_keys(key, input_keys)
                     else:
                         data_version = extract_data_version_from_entry(event.event_log_entry)
