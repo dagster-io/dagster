@@ -429,7 +429,7 @@ class AssetGraphView(LoadingContext):
 
     @use_partition_loading_context
     def compute_child_subset(
-        self, child_key: T_EntityKey, subset: EntitySubset[U_EntityKey]
+        self, child_key: T_EntityKey, subset: EntitySubset
     ) -> EntitySubset[T_EntityKey]:
         check.invariant(
             child_key in self.asset_graph.get(subset.key).child_entity_keys,  # ty: ignore[no-matching-overload]

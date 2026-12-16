@@ -636,9 +636,9 @@ def bar_logger(init_context):
             self.prefix = prefix
             super().__init__(name, *args, **kwargs)
 
-        def log(self, lvl, msg, *args, **kwargs):
+        def log(self, level, msg, *args, **kwargs):
             msg = self.prefix + msg
-            super().log(lvl, msg, *args, **kwargs)
+            super().log(level, msg, *args, **kwargs)
 
     logger_ = BarLogger("bar", init_context.logger_config["prefix"])
     logger_.setLevel(coerce_valid_log_level(init_context.logger_config["log_level"]))

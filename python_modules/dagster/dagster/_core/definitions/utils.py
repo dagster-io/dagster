@@ -476,7 +476,7 @@ def get_default_automation_condition_sensor_target(
     # the longer term API.
     covered_job_keys: set[AssetJobKey] = set()
     for sensor in automation_condition_sensors:
-        covered_job_keys |= asset_job_keys_from_sensor_metadata(sensor.metadata)
+        covered_job_keys.update(asset_job_keys_from_sensor_metadata(sensor.metadata))
     uncovered_job_keys = (additional_automatable_asset_job_keys or set()) - covered_job_keys
 
     default_sensor_keys = automation_condition_keys - covered_keys

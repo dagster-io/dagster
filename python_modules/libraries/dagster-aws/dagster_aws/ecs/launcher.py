@@ -165,7 +165,7 @@ class EcsRunLauncher(RunLauncher[T_DagsterInstance], ConfigurableClass):
 
         self.container_name = container_name
 
-        self.secrets = check.opt_list_param(secrets, "secrets")
+        self.secrets: list[Any] = check.opt_list_param(secrets, "secrets")
 
         self.env_vars = check.opt_list_param(env_vars, "env_vars")
 

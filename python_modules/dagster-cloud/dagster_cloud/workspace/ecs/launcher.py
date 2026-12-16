@@ -129,7 +129,7 @@ class EcsUserCodeLauncher(DagsterCloudUserCodeLauncher[EcsServerHandleType], Con
         self.task_role_arn = task_role_arn
         self.log_group = log_group
         self._inst_data = check.opt_inst_param(inst_data, "inst_data", ConfigurableClassData)
-        self.secrets = check.opt_list_param(secrets, "secrets")
+        self.secrets: list[Any] = check.opt_list_param(secrets, "secrets")
         self.env_vars = check.opt_list_param(env_vars, "env_vars")
 
         if all(isinstance(secret, str) for secret in self.secrets):

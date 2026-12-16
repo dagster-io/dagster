@@ -286,7 +286,7 @@ class DgCliConfig:
 
     @classmethod
     def from_raw(cls, *partials: "DgRawCliConfig") -> Self:
-        merged = cast("DgRawCliConfig", functools.reduce(lambda acc, x: {**acc, **x}, partials))
+        merged = functools.reduce(lambda acc, x: {**acc, **x}, partials)
         return cls(
             verbose=merged.get("verbose", DgCliConfig.verbose),
             use_component_modules=merged.get(

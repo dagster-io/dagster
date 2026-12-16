@@ -962,12 +962,14 @@ class AssetDaemon(DagsterDaemon):
                 # Each sensor owns the job keys recorded in its metadata (the default sensor
                 # claims all job keys not explicitly distributed), so jobs are evaluated by
                 # exactly one sensor.
-                auto_materialize_entity_keys |= asset_job_keys_from_sensor_metadata(sensor.metadata)
+                auto_materialize_entity_keys.update(
+                    asset_job_keys_from_sensor_metadata(sensor.metadata)
+                )
             else:
                 # The sensorless daemon mode (`auto_materialize: use_sensors: false`): the
                 # single global evaluation owns every conditioned job, added directly from
                 # the graph being evaluated
-                auto_materialize_entity_keys |= eligibility_graph.automatable_asset_job_keys
+                auto_materialize_entity_keys.update(eligibility_graph.automatable_asset_job_keys)
             num_target_entities = len(auto_materialize_entity_keys)
 
             auto_observe_asset_keys = {
