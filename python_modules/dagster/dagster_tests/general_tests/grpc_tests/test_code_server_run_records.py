@@ -8,7 +8,15 @@ from dagster._core.events import DagsterEventType
 from dagster._core.storage.dagster_run import DagsterRunStatus
 from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
 from dagster._core.utils import make_new_run_id
+from dagster._grpc.__generated__ import dagster_api_pb2
+from dagster._grpc.impl import StartRunInSubprocessSuccessful
 from dagster._grpc.server import DagsterApiServer
+from dagster._grpc.types import (
+    CanCancelExecutionRequest,
+    CanCancelExecutionResult,
+    CancelExecutionRequest,
+    CancelExecutionResult,
+)
 
 
 def _server_with_records(records: dict) -> DagsterApiServer:
@@ -102,3 +110,80 @@ def test_a_failed_start_clears_only_its_own_record():
 def test_a_failed_start_with_no_record_does_not_raise():
     server = _server_with_records({})
     server._clear_run_started_by("run-1", mock.Mock())  # noqa: SLF001
+
+
+def _server_with_one_worker(alive: bool) -> tuple[DagsterApiServer, mock.Mock]:
+    server = _server_with_records({"run-1": (_process(alive), mock.Mock(), None)})
+    # A dead worker can leave its termination event locked, so a call on it would never return.
+    event = mock.Mock()
+    event.is_set.side_effect = AssertionError("read the termination event")
+    server._termination_events["run-1"] = event  # noqa: SLF001
+    return server, event
+
+
+@pytest.mark.parametrize(
+    "alive, cancel_requested, can_cancel",
+    [
+        pytest.param(True, False, True, id="running"),
+        pytest.param(True, True, False, id="cancel-requested"),
+        pytest.param(False, False, False, id="exited"),
+    ],
+)
+def test_can_cancel_reads_the_servers_records_not_the_termination_event(
+    alive: bool, cancel_requested: bool, can_cancel: bool
+):
+    server, event = _server_with_one_worker(alive)
+    if cancel_requested:
+        server._termination_times["run-1"] = 0.0  # noqa: SLF001
+    assert _can_cancel(server, "run-1") is can_cancel
+    event.is_set.assert_not_called()
+
+
+def _can_cancel(server: DagsterApiServer, run_id: str) -> bool:
+    reply = server.CanCancelExecution(
+        dagster_api_pb2.CanCancelExecutionRequest(
+            serialized_can_cancel_execution_request=dg.serialize_value(
+                CanCancelExecutionRequest(run_id=run_id)
+            )
+        ),
+        mock.Mock(),
+    )
+    return dg.deserialize_value(
+        reply.serialized_can_cancel_execution_result, CanCancelExecutionResult
+    ).can_cancel
+
+
+@pytest.mark.parametrize("alive", [True, False], ids=["running", "exited"])
+def test_a_cancel_sets_the_termination_event_only_while_the_worker_is_alive(alive: bool):
+    server, event = _server_with_one_worker(alive)
+    reply = server.CancelExecution(
+        dagster_api_pb2.CancelExecutionRequest(
+            serialized_cancel_execution_request=dg.serialize_value(
+                CancelExecutionRequest(run_id="run-1")
+            )
+        ),
+        mock.Mock(),
+    )
+    result = dg.deserialize_value(reply.serialized_cancel_execution_result, CancelExecutionResult)
+    assert result.success
+    assert event.set.called is alive
+    assert "run-1" in server._termination_times  # noqa: SLF001
+
+
+def test_a_resumed_worker_can_be_cancelled_after_a_cancel_of_the_worker_it_replaced():
+    server = _server_with_records({"run-1": (_process(alive=False, exitcode=0), mock.Mock(), None)})
+    # A cancel reached the exited worker before the orphaned-run check cleared its record.
+    server._termination_times["run-1"] = 0.0  # noqa: SLF001
+    server._loaded_repositories = mock.MagicMock()  # noqa: SLF001
+    resumed_worker = _process(alive=True)
+    server._mp_ctx = mock.Mock()  # noqa: SLF001
+    server._mp_ctx.Process.return_value = resumed_worker  # noqa: SLF001
+    server._mp_ctx.Queue.return_value.get_nowait.return_value = StartRunInSubprocessSuccessful()  # noqa: SLF001
+    args = mock.Mock(run_id="run-1", resume_attempt_number=1)
+    with mock.patch("dagster._grpc.server.deserialize_value", return_value=args):
+        server.StartRun(
+            dagster_api_pb2.StartRunRequest(serialized_execute_run_args=""), mock.Mock()
+        )
+
+    assert server._executions["run-1"][0] is resumed_worker  # noqa: SLF001
+    assert _can_cancel(server, "run-1")

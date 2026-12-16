@@ -77,7 +77,7 @@ class MultiprocessExecutorChildProcessCommand(ChildProcessCommand):
         recon_job = self.recon_pipeline
         with DagsterInstance.from_ref(self.instance_ref) as instance:
             done_event = threading.Event()
-            start_termination_thread(self.term_event, done_event)
+            termination_thread = start_termination_thread(self.term_event, done_event)
             try:
                 log_manager = create_context_free_log_manager(instance, self.dagster_run)
 
@@ -109,6 +109,9 @@ class MultiprocessExecutorChildProcessCommand(ChildProcessCommand):
                 # set events to stop the termination thread on exit
                 done_event.set()  # waiting on term_event so set done first
                 self.term_event.set()
+                # Once woken, the thread briefly holds term_event's lock, which the run worker
+                # shares; exiting before it lets go would leave the lock held for good.
+                termination_thread.join(timeout=5)
 
 
 class MultiprocessExecutor(Executor):

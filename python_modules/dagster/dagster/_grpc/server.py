@@ -1393,9 +1393,13 @@ class DagsterApiServer(DagsterApiServicer):
                 CancelExecutionRequest,
             )
             with self._execution_lock:
-                if cancel_execution_request.run_id in self._executions:
-                    self._termination_events[cancel_execution_request.run_id].set()
-                    self._termination_times[cancel_execution_request.run_id] = time.time()
+                run_id = cancel_execution_request.run_id
+                if run_id in self._executions:
+                    # Setting a dead worker's event can block for good: the worker may have died
+                    # holding the event's lock, or while its termination thread waited on it.
+                    if self._executions[run_id][0].is_alive():
+                        self._termination_events[run_id].set()
+                    self._termination_times[run_id] = time.time()
                     success = True
 
         except:
@@ -1420,8 +1424,12 @@ class DagsterApiServer(DagsterApiServicer):
         )
         with self._execution_lock:
             run_id = can_cancel_execution_request.run_id
+            # Read from this server's own records, not the termination event, which a dead worker
+            # can leave locked.
             can_cancel = (
-                run_id in self._executions and not self._termination_events[run_id].is_set()
+                run_id in self._executions
+                and run_id not in self._termination_times
+                and self._executions[run_id][0].is_alive()
             )
 
         return dagster_api_pb2.CanCancelExecutionReply(
@@ -1510,6 +1518,8 @@ class DagsterApiServer(DagsterApiServicer):
                     resume_attempt_number,
                 )
                 self._termination_events[run_id] = termination_event
+                # A cancel of the worker this one replaces doesn't apply to it.
+                self._termination_times.pop(run_id, None)
 
         success = None
         message = None

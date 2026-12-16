@@ -288,7 +288,9 @@ def _run_in_subprocess(
     run_event_handler,
 ) -> None:
     done_event = threading.Event()
-    start_termination_thread(termination_event, done_event)
+    # Joined before this process exits: once woken, the thread briefly holds the termination
+    # event's lock, which the code server shares, and an exit then leaves it held for good.
+    termination_thread = start_termination_thread(termination_event, done_event)
 
     exit_stack = ExitStack()
     try:
@@ -319,6 +321,7 @@ def _run_in_subprocess(
         # set events to stop the termination thread on exit
         done_event.set()
         termination_event.set()
+        termination_thread.join(timeout=5)
         return
 
     subprocess_status_handler(StartRunInSubprocessSuccessful())
@@ -364,6 +367,7 @@ def _run_in_subprocess(
         # set events to stop the termination thread on exit
         done_event.set()
         termination_event.set()
+        termination_thread.join(timeout=5)
 
 
 def start_run_in_subprocess(

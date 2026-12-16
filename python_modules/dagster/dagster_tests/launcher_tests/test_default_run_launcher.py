@@ -32,13 +32,7 @@ from dagster._core.workspace.context import WorkspaceProcessContext, WorkspaceRe
 from dagster._core.workspace.load_target import PythonFileTarget
 from dagster._grpc.client import DagsterGrpcClient
 from dagster._grpc.server import CLEANUP_TICK, _exited_on_purpose
-from dagster._grpc.types import (
-    CanCancelExecutionRequest,
-    CanCancelExecutionResult,
-    CancelExecutionRequest,
-    ExecuteExternalJobArgs,
-    GetCurrentRunsResult,
-)
+from dagster._grpc.types import CancelExecutionRequest, ExecuteExternalJobArgs, GetCurrentRunsResult
 from dagster_shared import seven
 
 if TYPE_CHECKING:
@@ -301,10 +295,10 @@ def test_resume_suspended_run(
         # the run suspended rather than fail it.
         client = cast("GrpcServerCodeLocation", code_location).client
         deadline = time.time() + 30
-        while dg.deserialize_value(
-            client.can_cancel_execution(CanCancelExecutionRequest(run_id=run_id)),
-            CanCancelExecutionResult,
-        ).can_cancel:
+        while (
+            run_id
+            in dg.deserialize_value(client.get_current_runs(), GetCurrentRunsResult).current_runs
+        ):
             assert time.time() < deadline, "the code server never cleared the exited worker"
             time.sleep(0.1)
 
