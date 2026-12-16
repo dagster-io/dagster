@@ -1280,12 +1280,6 @@ async def execute_asset_backfill_iteration(
             f"**Failed assets and their downstream assets:**\n{_asset_graph_subset_to_str(updated_backfill_data.failed_and_downstream_subset, asset_graph) if updated_backfill_data.failed_and_downstream_subset.num_partitions_and_non_partitioned_assets > 0 else 'None'}\n"
             f"**Assets requested or in progress:**\n{_asset_graph_subset_to_str(updated_backfill_in_progress, asset_graph) if updated_backfill_in_progress.num_partitions_and_non_partitioned_assets > 0 else 'None'}\n"
         )
-        # pass the data as an argument so that it is only rendered when debug logging is enabled
-        logger.debug(
-            "Updated asset backfill data for %s: %s",
-            updated_backfill.backfill_id,
-            updated_backfill_data,
-        )
 
     elif (
         backfill.status == BulkActionStatus.CANCELING or backfill.status == BulkActionStatus.FAILING
@@ -1356,11 +1350,6 @@ async def execute_asset_backfill_iteration(
 
         logger.info(
             f"Asset backfill {backfill.backfill_id} completed cancellation iteration with status {updated_backfill.status}."
-        )
-
-        logger.debug(
-            "Updated asset backfill data after cancellation iteration: %s",
-            asset_backfill_data_after_iteration,
         )
     elif backfill.status == BulkActionStatus.CANCELED:
         # The backfill was forcibly canceled, skip iteration

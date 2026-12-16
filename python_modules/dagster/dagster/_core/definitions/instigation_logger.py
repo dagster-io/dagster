@@ -65,12 +65,20 @@ class CapturedLogHandler(logging.Handler):
     def emit(self, record: logging.LogRecord):
         self._has_logged = True
 
-        record_dict = record.__dict__
-        exc_info = record_dict.get("exc_info")
-        if exc_info:
-            record_dict["exc_info"] = "".join(traceback.format_exception(*exc_info))
-
         try:
+            try:
+                message = record.getMessage()
+            except Exception:
+                # keep the record even if the format string and args don't match
+                message = f"{record.msg} {record.args}"
+
+            # args may hold values json can't serialize (e.g. dicts keyed by AssetKey), so persist
+            # the rendered message instead
+            record_dict = {**record.__dict__, "msg": message}
+            record_dict.pop("args", None)
+            if record.exc_info:
+                record_dict["exc_info"] = "".join(traceback.format_exception(*record.exc_info))
+
             self._write_stream.write(json.dumps(record_dict, default=str, sort_keys=True) + "\n")
         except Exception:
             sys.stderr.write(
