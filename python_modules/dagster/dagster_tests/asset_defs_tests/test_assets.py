@@ -2490,6 +2490,60 @@ def test_unpartitioned_asset_metadata():
         }
 
 
+def test_asset_with_check_specs_add_output_metadata():
+    @dg.asset(
+        check_specs=[
+            dg.AssetCheckSpec("ok", asset="orders"),
+            dg.AssetCheckSpec("non_empty", asset="orders"),
+        ]
+    )
+    def orders(context: AssetExecutionContext):
+        context.add_output_metadata({"rows": 3})
+        yield dg.Output(1)
+        yield dg.AssetCheckResult(check_name="ok", passed=True)
+        yield dg.AssetCheckResult(check_name="non_empty", passed=True)
+
+    with dg.instance_for_test() as instance:
+        result = dg.materialize(assets=[orders], instance=instance)
+        assert result.success
+
+        asset_materializations = result.asset_materializations_for_node("orders")
+        assert len(asset_materializations) == 1
+        assert asset_materializations[0].metadata["rows"] == dg.IntMetadataValue(3)
+
+    ctx = dg.build_asset_context()
+    events = list(orders(ctx))
+    assert len(events) == 3
+    assert ctx.get_output_metadata("result") == {"rows": 3}
+
+    @dg.multi_asset(
+        specs=[dg.AssetSpec("a"), dg.AssetSpec("b")],
+        check_specs=[dg.AssetCheckSpec("ok", asset="a")],
+    )
+    def multi(context: AssetExecutionContext):
+        with pytest.raises(dg.DagsterInvariantViolationError):
+            context.add_output_metadata({"rows": 3})
+        yield dg.Output(None, output_name="a")
+        yield dg.Output(None, output_name="b")
+        yield dg.AssetCheckResult(check_name="ok", asset_key="a", passed=True)
+
+    assert dg.materialize(assets=[multi]).success
+    with pytest.raises(dg.DagsterInvariantViolationError):
+        ctx_multi = dg.build_asset_context()
+
+        @dg.multi_asset(
+            specs=[dg.AssetSpec("a"), dg.AssetSpec("b")],
+            check_specs=[dg.AssetCheckSpec("ok", asset="a")],
+        )
+        def multi_direct(context: AssetExecutionContext):
+            context.add_output_metadata({"rows": 3})
+            yield dg.Output(None, output_name="a")
+            yield dg.Output(None, output_name="b")
+            yield dg.AssetCheckResult(check_name="ok", asset_key="a", passed=True)
+
+        list(multi_direct(ctx_multi))
+
+
 def test_unpartitioned_multiasset_metadata():
     @dg.multi_asset(specs=[dg.AssetSpec("a"), dg.AssetSpec("b")])
     def compute(context: AssetExecutionContext):
