@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from unittest import mock
 
@@ -19,9 +20,11 @@ from dagster._grpc.types import ExecuteRunArgs, ResumeRunArgs
 from dagster._utils.hosted_user_process import remote_job_from_recon_job
 from dagster._utils.merger import merge_dicts
 from dagster_k8s import K8sRunLauncher
+from dagster_k8s.client import DagsterK8sUnrecoverableAPIError
 from dagster_k8s.job import DAGSTER_PG_PASSWORD_ENV_VAR, get_job_name_from_run_id
 from kubernetes import __version__ as kubernetes_version
 from kubernetes.client.models.v1_job import V1Job
+from kubernetes.client.models.v1_job_condition import V1JobCondition
 from kubernetes.client.models.v1_job_status import V1JobStatus
 from kubernetes.client.models.v1_object_meta import V1ObjectMeta
 from kubernetes.client.models.v1_object_reference import V1ObjectReference
@@ -124,6 +127,131 @@ def test_launcher_from_config(kubeconfig_file):
             "pod_spec_config": {"image_pull_secrets": True}
         }
         assert run_launcher.only_allow_user_defined_env_vars == ["FOO_ENV_VAR"]
+
+
+def test_launcher_tolerates_existing_job_for_same_run(kubeconfig_file):
+    """A 409 on create is a success only when the existing Job is this run's and still usable."""
+    mock_batch_api = mock.MagicMock()
+    k8s_run_launcher = K8sRunLauncher(
+        service_account_name="webserver-admin",
+        instance_config_map="dagster-instance",
+        postgres_password_secret="dagster-postgresql-secret",
+        dagster_home="/opt/dagster/dagster_home",
+        job_image="fake_job_image",
+        load_incluster_config=False,
+        kubeconfig_file=kubeconfig_file,
+        k8s_client_batch_api=mock_batch_api,
+    )
+
+    recon_job = reconstructable(fake_job)
+    repo_def = recon_job.repository.get_definition()
+    loadable_target_origin = LoadableTargetOrigin(python_file=__file__)
+
+    with instance_for_test() as instance:
+        with in_process_test_workspace(instance, loadable_target_origin) as workspace:
+            location = workspace.get_code_location(workspace.code_location_names[0])
+            repo_handle = RepositoryHandle.from_location(
+                repository_name=repo_def.name,
+                code_location=location,
+            )
+            fake_remote_job = remote_job_from_recon_job(
+                recon_job,
+                op_selection=None,
+                repository_handle=repo_handle,
+            )
+            run = create_run_for_test(
+                instance,
+                job_name="demo_job",
+                remote_job_origin=fake_remote_job.get_remote_origin(),
+                job_code_origin=recon_job.get_python_origin(),
+            )
+            k8s_run_launcher.register_instance(instance)
+            job_name = get_job_name_from_run_id(run.run_id)
+
+            def _messages(run_id=run.run_id):
+                return [
+                    entry.dagster_event.message
+                    for entry in instance.all_logs(run_id)
+                    if entry.dagster_event
+                ]
+
+            mock_batch_api.create_namespaced_job.side_effect = kubernetes.client.rest.ApiException(
+                status=409, reason="AlreadyExists"
+            )
+
+            # same run already owns the job: launch succeeds without claiming to create it
+            mock_batch_api.read_namespaced_job.return_value = V1Job(
+                metadata=V1ObjectMeta(name=job_name, labels={"dagster/run-id": run.run_id})
+            )
+            k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
+            assert mock_batch_api.read_namespaced_job.call_args.kwargs["name"] == job_name
+            messages = _messages()
+            assert any("already exists for this run" in m for m in messages)
+            assert not any("run worker job created" in m for m in messages)
+
+            # user job labels override the run-id label: compare against what was written
+            tagged_run = create_run_for_test(
+                instance,
+                job_name="demo_job",
+                remote_job_origin=fake_remote_job.get_remote_origin(),
+                job_code_origin=recon_job.get_python_origin(),
+                tags={
+                    "dagster-k8s/config": json.dumps(
+                        {"job_metadata": {"labels": {"dagster/run-id": "custom-label"}}}
+                    )
+                },
+            )
+            mock_batch_api.read_namespaced_job.return_value = V1Job(
+                metadata=V1ObjectMeta(
+                    name=get_job_name_from_run_id(tagged_run.run_id),
+                    labels={"dagster/run-id": "custom-label"},
+                )
+            )
+            k8s_run_launcher.launch_run(LaunchRunContext(tagged_run, workspace))
+            written = mock_batch_api.create_namespaced_job.call_args.kwargs["body"]
+            assert written.metadata.labels["dagster/run-id"] == "custom-label"
+            assert any("already exists for this run" in m for m in _messages(tagged_run.run_id))
+
+            # a job with the same name but another run id is still a conflict
+            mock_batch_api.read_namespaced_job.return_value = V1Job(
+                metadata=V1ObjectMeta(name=job_name, labels={"dagster/run-id": "other-run"})
+            )
+            with pytest.raises(DagsterK8sUnrecoverableAPIError):
+                k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
+
+            # this run's job, but already being deleted: nothing will run the worker
+            mock_batch_api.read_namespaced_job.return_value = V1Job(
+                metadata=V1ObjectMeta(
+                    name=job_name,
+                    labels={"dagster/run-id": run.run_id},
+                    deletion_timestamp=datetime.now(),
+                )
+            )
+            with pytest.raises(DagsterK8sUnrecoverableAPIError):
+                k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
+
+            # this run's job, but it already failed: surface the conflict as before
+            mock_batch_api.read_namespaced_job.return_value = V1Job(
+                metadata=V1ObjectMeta(name=job_name, labels={"dagster/run-id": run.run_id}),
+                status=V1JobStatus(conditions=[V1JobCondition(type="Failed", status="True")]),
+            )
+            with pytest.raises(DagsterK8sUnrecoverableAPIError):
+                k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
+
+            # job vanished between the 409 and the read: surface the original error
+            mock_batch_api.read_namespaced_job.side_effect = kubernetes.client.rest.ApiException(
+                status=404, reason="NotFound"
+            )
+            with pytest.raises(DagsterK8sUnrecoverableAPIError):
+                k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
+
+            # non-409 unrecoverable errors are untouched
+            mock_batch_api.read_namespaced_job.side_effect = None
+            mock_batch_api.create_namespaced_job.side_effect = kubernetes.client.rest.ApiException(
+                status=403, reason="Forbidden"
+            )
+            with pytest.raises(DagsterK8sUnrecoverableAPIError):
+                k8s_run_launcher.launch_run(LaunchRunContext(run, workspace))
 
 
 def test_launcher_with_container_context(kubeconfig_file):

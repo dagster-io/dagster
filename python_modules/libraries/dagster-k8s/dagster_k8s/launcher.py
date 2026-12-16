@@ -3,6 +3,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import kubernetes.client.rest
 from dagster import _check as check
 from dagster._cli.api import ExecuteRunArgs
 from dagster._core.events import EngineEventData
@@ -14,7 +15,7 @@ from dagster._grpc.types import ResumeRunArgs
 from dagster._serdes import ConfigurableClass, ConfigurableClassData
 from dagster._utils.error import serializable_error_info_from_exc_info
 
-from dagster_k8s.client import DagsterKubernetesClient
+from dagster_k8s.client import DagsterK8sUnrecoverableAPIError, DagsterKubernetesClient
 from dagster_k8s.container_context import K8sContainerContext
 from dagster_k8s.job import DagsterK8sJobConfig, construct_dagster_k8s_job, get_job_name_from_run_id
 from dagster_k8s.utils import get_deployment_id_label, load_kubernetes_config
@@ -230,6 +231,13 @@ class K8sRunLauncher(RunLauncher, ConfigurableClass):
             cls=self.__class__,
         )
 
+    def _report_run_worker_reused(self, run: DagsterRun) -> None:
+        self._instance.report_engine_event(
+            "Kubernetes run worker job already exists for this run, reusing it",
+            run,
+            cls=self.__class__,
+        )
+
     def _report_run_terminated(self, run: DagsterRun) -> None:
         self._instance.report_engine_event(
             message="Run was terminated successfully.",
@@ -307,8 +315,46 @@ class K8sRunLauncher(RunLauncher, ConfigurableClass):
 
         self._report_run_worker_creating(run, job_name, namespace)
 
-        self._api_client.create_namespaced_job_with_retries(body=job, namespace=namespace)
+        try:
+            self._api_client.create_namespaced_job_with_retries(body=job, namespace=namespace)
+        except DagsterK8sUnrecoverableAPIError as e:
+            if not self._existing_job_is_reusable(job, namespace, e):
+                raise
+            self._report_run_worker_reused(run)
+            return
         self._report_run_worker_created(run)
+
+    def _existing_job_is_reusable(
+        self, job: kubernetes.client.V1Job, namespace: str, error: DagsterK8sUnrecoverableAPIError
+    ) -> bool:
+        """A 409 usually means an earlier delivery of this same launch request already made the
+        Job. Reuse it only if it carries the run-id label we were about to write and can still run
+        the worker.
+        """
+        api_error = error.k8s_api_exception
+        if (
+            not isinstance(api_error, kubernetes.client.rest.ApiException)
+            or api_error.status != 409
+        ):
+            return False
+        expected_run_id = (job.metadata.labels or {}).get("dagster/run-id")
+        if expected_run_id is None:
+            return False
+        try:
+            existing = self._api_client.batch_api.read_namespaced_job(
+                name=job.metadata.name, namespace=namespace
+            )
+        except kubernetes.client.rest.ApiException:
+            return False
+        metadata = existing.metadata
+        if metadata is None or metadata.deletion_timestamp is not None:
+            return False
+        if (metadata.labels or {}).get("dagster/run-id") != expected_run_id:
+            return False
+        conditions = (
+            existing.status.conditions if existing.status and existing.status.conditions else []
+        )
+        return not any(c.type == "Failed" and c.status == "True" for c in conditions)
 
     def launch_run(self, context: LaunchRunContext) -> None:
         run = context.dagster_run
