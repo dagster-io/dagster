@@ -15,6 +15,7 @@ from dagster import (
 from dagster._annotations import public
 from dagster._core.definitions.metadata.metadata_set import TableMetadataSet
 from dagster._core.definitions.metadata.table import TableColumn, TableSchema
+from dagster._utils.env import environ
 from dlt.common.pipeline import LoadInfo
 from dlt.common.schema import Schema
 from dlt.extract.resource import DltResource
@@ -23,6 +24,7 @@ from dlt.pipeline.pipeline import Pipeline
 
 from dagster_dlt.constants import META_KEY_PIPELINE, META_KEY_SOURCE, META_KEY_TRANSLATOR
 from dagster_dlt.dlt_event_iterator import DltEventIterator, DltEventType
+from dagster_dlt.query_tag import snowflake_query_tag_env
 from dagster_dlt.translator import DagsterDltTranslator, DltResourceTranslatorData
 
 
@@ -309,7 +311,11 @@ class DagsterDltResource(ConfigurableResource):
         else:
             dlt_pipeline.drop_pending_packages()
 
-        load_info = dlt_pipeline.run(dlt_source, **kwargs)
+        # Tag dlt's Snowflake sessions with the Dagster run/asset. os.environ is process-wide,
+        # so threads running other dlt pipelines concurrently in this process would see it too.
+        destination = kwargs.get("destination") or dlt_pipeline.destination
+        with environ(snowflake_query_tag_env(context, destination)):
+            load_info = dlt_pipeline.run(dlt_source, **kwargs)
 
         load_info.raise_on_failed_jobs()
 
