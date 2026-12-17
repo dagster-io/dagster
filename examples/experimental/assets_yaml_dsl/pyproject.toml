@@ -18,7 +18,7 @@ dependencies = [
 dev = ["dagster-webserver", "pytest"]
 
 [project.urls]
-Homepage = "https://github.com/dagster-io/dagster/tree/master/examples/assets_yaml_dsl"
+Homepage = "https://github.com/dagster-io/dagster/tree/master/examples/experimental/assets_yaml_dsl"
 
 [tool.dagster]
 module_name = "assets_yaml_dsl.definitions"
