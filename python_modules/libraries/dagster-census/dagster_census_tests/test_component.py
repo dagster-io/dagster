@@ -224,3 +224,65 @@ def test_basic_component_filter(
         ),
     ):
         assert len(defs.resolve_asset_graph().get_all_asset_keys()) == num_assets
+
+
+CENSUS_API_V2_BASE_URL = "https://app.getcensus.com/api/v2"
+TEST_ACTIVATION_ID = "glimmering_donkey"
+
+
+def get_sample_v2_sync_data(sync_id: int, sync_name: str) -> dict[str, Any]:
+    """Returns sample sync data in the shape of version 2 of the Census API."""
+    sync_data = get_sample_sync_data(sync_id, sync_name)
+    sync_data["activation_id"] = TEST_ACTIVATION_ID
+    sync_data["source_attributes"] = {"object": {"type": "table", "table_name": "users"}}
+    sync_data["destination_attributes"] = {"object": "user"}
+    return sync_data
+
+
+def test_component_load_v2(base_api_mocks: responses.RequestsMock) -> None:
+    """Test loading syncs from version 2 of the Census API, where syncs reference activations."""
+    base_api_mocks.add(
+        method=responses.GET,
+        url=f"{CENSUS_API_V2_BASE_URL}/syncs",
+        json={
+            **get_sample_syncs_response(),
+            "data": [
+                get_sample_v2_sync_data(TEST_SYNC_ID_1, TEST_SYNC_NAME_1),
+                get_sample_v2_sync_data(TEST_SYNC_ID_2, TEST_SYNC_NAME_2),
+            ],
+        },
+    )
+    activation_mock = base_api_mocks.add(
+        method=responses.GET,
+        url=f"{CENSUS_API_V2_BASE_URL}/activations/{TEST_ACTIVATION_ID}",
+        json={
+            "status": "success",
+            "data": {
+                "id": TEST_ACTIVATION_ID,
+                "name": "Braze",
+                "source": {"id": TEST_SOURCE_ID, "name": "Snowflake", "type": "snowflake"},
+                "destination": {"id": TEST_DESTINATION_ID, "type": "braze"},
+            },
+        },
+    )
+
+    with (
+        environ({"CENSUS_API_KEY": TEST_API_KEY}),
+        setup_census_component(
+            defs_yaml_contents=deep_merge_dicts(
+                BASIC_CENSUS_COMPONENT_BODY,
+                {"attributes": {"workspace": {"api_version": "v2"}}},
+            ),
+        ) as (
+            component,
+            defs,
+        ),
+    ):
+        assert component.workspace.api_version == "v2"
+        assert defs.resolve_asset_graph().get_all_asset_keys() == {
+            AssetKey(TEST_SYNC_NAME_1),
+            AssetKey(TEST_SYNC_NAME_2),
+        }
+        # Both syncs share one activation, which is only fetched once.
+        assert activation_mock.call_count == 1
+        assert base_api_mocks.calls[0].request.headers["Authorization"] == f"Bearer {TEST_API_KEY}"
