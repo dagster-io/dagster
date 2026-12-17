@@ -12,6 +12,7 @@ from dagster import (
     SensorEvaluationContext,
     SensorResult,
     build_sensor_context,
+    multi_asset_check,
 )
 from dagster._core.definitions.definitions_load_context import (
     DefinitionsLoadContext,
@@ -28,6 +29,7 @@ from dagster_dbt.cloud_v2.resources import (
     DbtCloudWorkspace,
     get_dagster_adhoc_job_name,
     load_dbt_cloud_asset_specs,
+    load_dbt_cloud_check_specs,
 )
 from dagster_dbt.cloud_v2.sensor_builder import build_dbt_cloud_polling_sensor
 from dagster_dbt.cloud_v2.types import DbtCloudJobRunStatusType
@@ -1015,7 +1017,7 @@ def load_context_fixture() -> Generator[None, None, None]:
     _set_init_load_context()
 
 
-def load_dbt_cloud_definitions() -> Definitions:
+def load_dbt_cloud_definitions(include_checks: bool = True) -> Definitions:
     workspace = DbtCloudWorkspace(
         credentials=DbtCloudCredentials(
             account_id=TEST_ACCOUNT_ID,
@@ -1026,14 +1028,23 @@ def load_dbt_cloud_definitions() -> Definitions:
         environment_id=TEST_ENVIRONMENT_ID,
     )
 
+    asset_checks = []
+    if include_checks:
+
+        @multi_asset_check(specs=load_dbt_cloud_check_specs(workspace=workspace))
+        def _dbt_cloud_checks(): ...
+
+        asset_checks.append(_dbt_cloud_checks)
+
     return Definitions(
         assets=load_dbt_cloud_asset_specs(workspace=workspace),
+        asset_checks=asset_checks,
         sensors=[build_dbt_cloud_polling_sensor(workspace=workspace)],
     )
 
 
-def fully_loaded_repo_from_dbt_cloud_workspace() -> RepositoryDefinition:
-    defs = load_dbt_cloud_definitions()
+def fully_loaded_repo_from_dbt_cloud_workspace(include_checks: bool = True) -> RepositoryDefinition:
+    defs = load_dbt_cloud_definitions(include_checks=include_checks)
     repo_def = defs.get_repository_def()
     repo_def.load_all_definitions()
     return repo_def
