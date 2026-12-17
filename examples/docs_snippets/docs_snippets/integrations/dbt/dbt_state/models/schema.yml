@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: shop
+    database: "{{ target.database }}"
+    schema: "{{ target.schema }}"
+    tables:
+      - name: raw_orders
+
+models:
+  - name: orders
+    columns:
+      - name: order_id
+        data_tests:
+          - unique

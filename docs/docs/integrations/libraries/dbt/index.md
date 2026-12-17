@@ -30,6 +30,10 @@ The [`dagster-dbt` library](/integrations/libraries/dbt/dagster-dbt) provides a 
 
 Dagster supports the dbt Fusion engine (dbt v2). Support is in beta and has known limitations. For setup instructions and the limitations, see [Dagster & dbt Fusion](/integrations/libraries/dbt/dbt-fusion).
 
+[Upgrade a Dagster project to dbt v2](/integrations/libraries/dbt/dbt-v2-migration).
+
+Model reuse requires separate dbt State setup. For an example, see [Use dbt State with Dagster](/integrations/libraries/dbt/dbt-state).
+
 :::
 
 ## Step 1: Prepare a Dagster project

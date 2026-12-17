@@ -17,6 +17,8 @@ Fusion [reached general availability](https://docs.getdbt.com/blog/dbt-v2-is-ga)
 
 Dagster invokes dbt through the dbt executable, so moving a project to Fusion only requires ensuring the executable your code location resolves is the Fusion executable. There is no feature flag to turn on and nothing to configure in Dagster+.
 
+If you already run dbt Core in Dagster, see [Upgrade a Dagster project to dbt v2](/integrations/libraries/dbt/dbt-v2-migration).
+
 ## Requirements
 
 Use `dagster-dbt` 0.29.32 or later, which ships alongside `dagster` 1.13.32 and includes the fixes that moved Fusion support from preview to beta.

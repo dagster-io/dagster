@@ -1,0 +1,9 @@
+name: dagster_state_demo
+version: '1.0.0'
+config-version: 2
+profile: dagster_state_demo
+models:
+  dagster_state_demo:
+    +materialized: table
+    +state:
+      lag_tolerance: "1m"
