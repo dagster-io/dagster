@@ -3811,17 +3811,23 @@ class TestEventLogStorage:
             }
 
             storage.wipe_asset(a)
+            # explicit partitions exercise the per-partition probe query, which must
+            # not resurrect wiped events
             assert (
                 storage.get_latest_tags_by_partition(
                     a,
                     dagster_event_type,
                     tag_keys=["dagster/a", "dagster/b"],
+                    asset_partitions=["p1", "p2", "p3"],
                 )
                 == {}
             )
             _store_partition_event(a, "p1", tags={"dagster/a": "3", "dagster/b": "3"})
             assert storage.get_latest_tags_by_partition(
-                a, dagster_event_type, tag_keys=["dagster/a", "dagster/b"]
+                a,
+                dagster_event_type,
+                tag_keys=["dagster/a", "dagster/b"],
+                asset_partitions=["p1", "p2", "p3"],
             ) == {
                 "p1": {"dagster/a": "3", "dagster/b": "3"},
             }
@@ -3950,17 +3956,23 @@ class TestEventLogStorage:
             }
 
             storage.wipe_asset(a)
+            # explicit partitions exercise the per-partition probe query, which must
+            # not resurrect wiped events
             assert (
                 storage.get_latest_tags_by_partition(
                     a,
                     dagster_event_type,
                     tag_keys=[DATA_VERSION_TAG],
+                    asset_partitions=["p1", "p2", "p3"],
                 )
                 == {}
             )
             _store_partition_event(a, "p1", tags={DATA_VERSION_TAG: "3"})
             assert storage.get_latest_tags_by_partition(
-                a, dagster_event_type, tag_keys=[DATA_VERSION_TAG]
+                a,
+                dagster_event_type,
+                tag_keys=[DATA_VERSION_TAG],
+                asset_partitions=["p1", "p2", "p3"],
             ) == {
                 "p1": {DATA_VERSION_TAG: "3"},
             }
