@@ -124,7 +124,7 @@ def stop_sensor(
         assert_permission_for_sensor(
             graphene_info,
             Permissions.EDIT_SENSOR,
-            sensor.selector,
+            sensor.sensor_selector,
         )
     else:
         assert_permission(
