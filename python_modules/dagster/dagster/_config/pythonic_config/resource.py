@@ -955,10 +955,6 @@ def validate_resource_annotated_function(fn) -> None:
     instead be wrapped in the :py:func:`dagster.Resource` Annotation).
     """
     from dagster import DagsterInvalidDefinitionError
-    from dagster._config.pythonic_config.resource import (
-        ConfigurableResource,
-        ConfigurableResourceFactory,
-    )
     from dagster._config.pythonic_config.type_check_utils import safe_is_subclass
 
     malformed_params = [
@@ -1029,8 +1025,6 @@ class PartialResourceDependencyRequirement(ResourceRequirement):
     partial_resource: CoercibleToResource
 
     def is_satisfied(self, resource_defs: Mapping[str, "ResourceDefinition"]):
-        from dagster._config.pythonic_config.resource import coerce_to_resource
-
         return coerce_to_resource(self.partial_resource) in resource_defs.values()
 
     def ensure_satisfied(self, resource_defs: Mapping[str, "ResourceDefinition"]):

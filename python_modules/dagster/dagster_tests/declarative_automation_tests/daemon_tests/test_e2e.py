@@ -1050,8 +1050,8 @@ def test_user_code_sensor_on_cron_runs_after_interrupted_tick(error: BaseExcepti
         get_threadpool_executor() as executor,
     ):
         # the sensor evaluates before and after the 04:00 cron tick, so it counts the tick
-        for time in (at(3, 50), at(3, 55), at(4, 1)):
-            with freeze_time(time):
+        for tick_time in (at(3, 50), at(3, 55), at(4, 1)):
+            with freeze_time(tick_time):
                 _execute_ticks(context, executor)
 
         # ingest updates, so the next tick requests feed, then stops before submitting its run

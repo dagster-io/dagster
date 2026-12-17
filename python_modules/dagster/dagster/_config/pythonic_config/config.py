@@ -421,13 +421,12 @@ def infer_schema_from_config_class(
     fields_to_omit: set[str] | None = None,
     default: Any | None = None,
 ) -> DagsterField:
-    from dagster._config.pythonic_config.config import Config
+    """Parses a structured config class and returns a corresponding Dagster config Field."""
     from dagster._config.pythonic_config.resource import (
         ConfigurableResourceFactory,
         _is_annotated_as_resource_type,
     )
 
-    """Parses a structured config class and returns a corresponding Dagster config Field."""
     fields_to_omit = fields_to_omit or set()
 
     check.param_invariant(

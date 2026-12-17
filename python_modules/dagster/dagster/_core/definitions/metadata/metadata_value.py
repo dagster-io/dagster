@@ -893,9 +893,10 @@ class TableMetadataValue(
             schema = check.not_none(schema, "schema must be provided if records is empty")
         else:
             columns = set(records[0].data.keys())
-            for record in records[1:]:
+            for table_record in records[1:]:
                 check.invariant(
-                    set(record.data.keys()) == columns, "All records must have the same fields"
+                    set(table_record.data.keys()) == columns,
+                    "All records must have the same fields",
                 )
             schema = schema or TableSchema(
                 columns=[
