@@ -11,6 +11,9 @@ from dagster_rest_resources.schemas.exception import (
     DagsterPlusUnauthorizedError,
 )
 
+# same as defined in dagster_cloud_cli/core/graphql_client.py
+DEFAULT_TIMEOUT = 60.0
+
 
 class IGraphQLClient(AriadneClient, ABC):
     """Base class for exposed graphql clients.
@@ -37,7 +40,11 @@ class IGraphQLClient(AriadneClient, ABC):
             }.items()
             if v is not None
         }
-        http_client = http_client or httpx.Client(headers=headers, follow_redirects=True)
+        http_client = http_client or httpx.Client(
+            headers=headers,
+            follow_redirects=True,
+            timeout=httpx.Timeout(DEFAULT_TIMEOUT, connect=10),
+        )
         super().__init__(
             url=f"{url.rstrip('/')}/graphql",
             headers=headers,
