@@ -1,12 +1,22 @@
+import json
 import os
 from pathlib import Path
 
 import click
+from pydantic import BaseModel
 
 from schema.charts.dagster.values import DagsterHelmValues
 from schema.charts.dagster_user_deployments.values import DagsterUserDeploymentsHelmValues
+from schema.charts.utils.utils import inline_kubernetes_definitions
 
 _DAGSTER_OSS_SUBDIRECTORY = "dagster-oss"
+
+
+def _schema_json(model: type[BaseModel]) -> str:
+    """Render a Helm values model as JSON schema with Kubernetes definitions inlined."""
+    schema = model.model_json_schema()
+    inline_kubernetes_definitions(schema)
+    return json.dumps(schema, indent=4)
 
 
 def _discover_oss_root(path: Path) -> Path:
@@ -35,11 +45,11 @@ def schema():
 def show():
     """Displays the json schema on the console."""
     click.echo("--- Dagster Helm Values ---")
-    click.echo(DagsterHelmValues.schema_json(indent=4))
+    click.echo(_schema_json(DagsterHelmValues))
 
     click.echo("\n\n")
     click.echo("--- Dagster User Deployment Helm Values ---")
-    click.echo(DagsterUserDeploymentsHelmValues.schema_json(indent=4))
+    click.echo(_schema_json(DagsterUserDeploymentsHelmValues))
 
 
 @schema.command()
@@ -63,7 +73,7 @@ def apply():
 
     for helm_values, path in helm_values_path_tuples:
         with open(path, "w", encoding="utf8") as f:
-            f.write(helm_values.schema_json(indent=4))
+            f.write(_schema_json(helm_values))
             f.write("\n")
 
 
