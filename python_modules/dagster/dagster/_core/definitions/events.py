@@ -497,7 +497,10 @@ class AssetMaterialization(
 
     Args:
         asset_key (Union[str, List[str], AssetKey]): A key to identify the materialized asset across
-            job runs
+            job runs. A string splits into path components at each character other than an
+            ASCII letter, digit, or underscore. For example, ``"my.fancy.key"`` becomes
+            ``AssetKey(["my", "fancy", "key"])``. To preserve punctuation in a single path
+            component, pass an explicit ``AssetKey``, such as ``AssetKey("my.fancy.key")``.
         description (Optional[str]): A longer human-readable description of the materialized value.
         partition (Optional[str]): The name of the partition
             that was materialized.
