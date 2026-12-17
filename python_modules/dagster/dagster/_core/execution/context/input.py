@@ -333,7 +333,12 @@ class InputContext:
     @public
     @property
     def has_asset_partitions(self) -> bool:
-        """Returns True if the asset being loaded as input is partitioned."""
+        """Whether this input context has a partition subset for the asset being loaded.
+
+        In an I/O manager's ``load_input`` method, use this property to decide whether
+        to read ``asset_partition_keys``. The input subset comes from the consuming
+        step's partition mapping. It can differ from the subset on ``upstream_output``.
+        """
         return self._asset_partitions_subset is not None
 
     @public
