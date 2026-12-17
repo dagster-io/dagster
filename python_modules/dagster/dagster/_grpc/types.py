@@ -548,6 +548,11 @@ class GetCurrentRunsResult:
 
 # Polls are network calls; a few at a time is plenty for one tick against one code location.
 MAX_CONCURRENT_POLLS = 8
+# Cancels run on threads of their own, so one isn't dropped behind slow polls.
+MAX_CONCURRENT_CANCELS = 4
+# A cancel still waiting for a thread when its request's time limit passes gets this much longer to
+# start, then its full time limit, since the host sends each cancel once.
+CANCEL_START_WAIT_SECONDS = 20
 # Items per request, bounding how many polls one request queues on the pool; callers split larger
 # batches.
 MAX_POLL_ITEMS = 64
@@ -571,7 +576,9 @@ class ExternalRunToPoll:
 @whitelist_for_serdes
 @record
 class PollExternalRunsArgs:
-    """Ask a code server to poll the connections behind a batch of external runs."""
+    """Ask a code server to poll the connections behind a batch of external runs, or with
+    ``cancel``, to cancel the external runs.
+    """
 
     repository_origin: RemoteRepositoryOrigin
     # The connections' resources are built against this instance. None only on the way from the host
@@ -582,11 +589,20 @@ class PollExternalRunsArgs:
     # seconds allowed for the whole batch of poll calls; a poll still outstanding when it
     # passes is reported as timed out
     timeout: int = 30
+    # Call each connection's cancel instead of its poll. A code server that predates this field
+    # drops it and polls, and its result does not set ``cancelled``.
+    cancel: bool = False
+    # With ``cancel``, the run the external runs belong to. The host does not wait for the answer,
+    # so the agent writes the outcome to this run's log.
+    run_id: str | None = None
 
     @property
     def grpc_timeout(self) -> int:
-        # the batch deadline plus a margin for loading definitions
-        return self.timeout + 30
+        # the batch deadline plus a margin for loading definitions. A cancel also waits up to
+        # its time limit for a setup slot, and one that starts at the last moment still gets its
+        # full time limit.
+        waits = self.timeout + (2 * self.timeout + CANCEL_START_WAIT_SECONDS if self.cancel else 0)
+        return waits + 30
 
 
 @whitelist_for_serdes
@@ -613,7 +629,9 @@ class PollError:
 @whitelist_for_serdes
 @record
 class ExternalRunPollResult:
-    """One external run's state, or, with ``status`` None, why it could not be read."""
+    """One external run's state, or, with ``status`` None, why it could not be read. For a cancel,
+    ``status`` is None, and ``error`` is set only if the cancel failed.
+    """
 
     status: ExternalRunStatus | None
     error: PollError | None = None
@@ -625,3 +643,5 @@ class PollExternalRunsResult:
     # one per requested item, in order; empty when error is set
     results: Sequence[ExternalRunPollResult]
     error: SerializableErrorInfo | None = None
+    # whether the code server called cancel, as ``PollExternalRunsArgs.cancel`` asked
+    cancelled: bool = False

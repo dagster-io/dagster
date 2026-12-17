@@ -21,6 +21,8 @@ from dagster._core.definitions.external_run_status import ExternalRunState, Exte
 from dagster._core.definitions.launch_handle import ExternalRunLaunchHandle
 from dagster._core.events import DagsterEvent, DagsterEventType, ExternalRunLaunchedData
 from dagster._core.execution.retries import runs_continued_from_failure
+from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
+from dagster._core.storage.tags import EXTERNAL_WORK_LAUNCHED, EXTERNAL_WORK_TAG
 from dagster._record import copy
 
 if TYPE_CHECKING:
@@ -75,6 +77,9 @@ def launch_external_run(
         )
     # computed before launching, so an error here cannot leave started work with no record of it
     partition_ranges_by_asset_key = {key: _partition_ranges(context, key) for key in asset_keys}
+    if context.run.tags.get(EXTERNAL_WORK_TAG) != EXTERNAL_WORK_LAUNCHED:
+        # before launching, so recorded work is tagged even if the step stops right after the record
+        _tag_run_with_external_work(context)
     handle = engine.launch(
         context,
         idempotency_key=idempotency_key or _default_idempotency_key(context, step_key),
@@ -88,6 +93,8 @@ def launch_external_run(
         DagsterEvent.external_run_launched(context.job_name, step_key, launched),
         context.run_id,
     )
+    # again, in case the host checked the run before the record, as after a forced termination
+    _tag_run_with_external_work(context, after_record=True)
     return handle
 
 
@@ -246,9 +253,14 @@ def external_runs_launched_by_step(
 def _launches_in_run(
     instance: "DagsterInstance", run_id: str, step_key: str
 ) -> Sequence[ExternalRunLaunchedData]:
+    # imported here, since plan.state loads the instance module at import time
+    from dagster._core.execution.plan.state import _all_logs_by_page
+
     return [
         entry.get_dagster_event().external_run_launched_data
-        for entry in instance.all_logs(run_id, of_type=DagsterEventType.EXTERNAL_RUN_LAUNCHED)
+        for entry in _all_logs_by_page(
+            instance, run_id, of_type={DagsterEventType.EXTERNAL_RUN_LAUNCHED}
+        )
         if entry.step_key == step_key
     ]
 
@@ -283,6 +295,8 @@ def _reattach_from_parent_runs(
     parents = itertools.islice(
         runs_continued_from_failure(context.instance, context.dagster_run), 1, None
     )
+    # work a stopped run recorded, which the host cancels, so it's not taken over from an older run
+    cancelled: set[tuple[str, str]] = set()
     for parent in parents:
         launched = _latest_launch_in_run(
             context.instance,
@@ -291,12 +305,67 @@ def _reattach_from_parent_runs(
             resource_key=resource_key,
             asset_key=asset_key,
         )
-        if launched is not None:
-            status = _poll_or_running(context, connection, launched.handle)
-            if status.state == ExternalRunState.FAILED:
-                return None
-            return _record_reattach(context, step_key, launched, f"run {parent.run_id}")
+        if launched is None:
+            continue
+        key = (launched.handle.engine_name, launched.handle.external_run_id)
+        # The host leaves work whose result the stopped run fetched, so that work is reused.
+        if run_was_stopped(context.instance, parent) and not _result_fetched_after_last_launch(
+            context.instance, parent.run_id, step_key, launched.handle
+        ):
+            cancelled.add(key)
+            continue
+        if key in cancelled:
+            return None
+        status = _poll_or_running(context, connection, launched.handle)
+        if status.state == ExternalRunState.FAILED:
+            return None
+        return _record_reattach(context, step_key, launched, f"run {parent.run_id}")
     return None
+
+
+def _result_fetched_after_last_launch(
+    instance: "DagsterInstance", run_id: str, step_key: str, handle: ExternalRunLaunchHandle
+) -> bool:
+    """Whether the step's last record of this external run is a fetched result. The host reads the
+    log in the same order, so a launch recorded after a fetch leaves the work for it to cancel.
+    """
+    # imported here, since plan.state loads the instance module at import time
+    from dagster._core.execution.plan.state import _all_logs_by_page
+
+    fetched = False
+    for entry in _all_logs_by_page(
+        instance,
+        run_id,
+        of_type={
+            DagsterEventType.EXTERNAL_RUN_LAUNCHED,
+            DagsterEventType.EXTERNAL_RUN_RESULT_FETCHED,
+        },
+    ):
+        if entry.step_key != step_key:
+            continue
+        event = entry.get_dagster_event()
+        if event.is_external_run_launched:
+            if event.external_run_launched_data.handle.external_run_id == handle.external_run_id:
+                fetched = False
+        elif (
+            event.external_run_result_fetched_data.handle.external_run_id == handle.external_run_id
+        ):
+            fetched = True
+    return fetched
+
+
+def run_was_stopped(instance: "DagsterInstance", run: DagsterRun) -> bool:
+    """Whether an ended run was stopped: canceled, or failed after a stop request
+    (``RUN_CANCELING``), as when it passes its maximum runtime. The host cancels a stopped run's
+    external work that has no fetched result, so a re-execution doesn't take that work over.
+    """
+    if run.status == DagsterRunStatus.CANCELED:
+        return True
+    return run.status == DagsterRunStatus.FAILURE and bool(
+        instance.get_records_for_run(
+            run.run_id, of_type=DagsterEventType.RUN_CANCELING, limit=1
+        ).records
+    )
 
 
 def _partition_ranges(
@@ -345,6 +414,8 @@ def _record_reattach(
         partition_ranges_by_asset_key=launched.partition_ranges_by_asset_key,
         reattached=True,
     )
+    if context.run.tags.get(EXTERNAL_WORK_TAG) != EXTERNAL_WORK_LAUNCHED:
+        _tag_run_with_external_work(context)
     context.instance.report_dagster_event(
         DagsterEvent.external_run_launched(
             context.job_name,
@@ -355,7 +426,30 @@ def _record_reattach(
         ),
         context.run_id,
     )
+    _tag_run_with_external_work(context, after_record=True)
     return reattached
+
+
+def _tag_run_with_external_work(
+    context: "OpExecutionContext | AssetExecutionContext", *, after_record: bool = False
+) -> None:
+    """Tag the run as having external work, so that once the run ends the host can find the work to
+    cancel if the run was stopped.
+
+    A step writes it before recording the work and again after, so recorded work is never left
+    untagged, and a host check between the two can't tag the run ``cancel_checked`` before the
+    record.
+    """
+    try:
+        context.instance.add_run_tags(context.run_id, {EXTERNAL_WORK_TAG: EXTERNAL_WORK_LAUNCHED})
+    except Exception as e:
+        if not after_record:
+            raise
+        # The tag written before the record stands, and failing the step would leave its work
+        # running.
+        context.log.warning(
+            f"Could not tag the run after recording its external work: {type(e).__name__}: {e}"
+        )
 
 
 def _default_idempotency_key(
@@ -402,3 +496,22 @@ def _polling_resource_key(
             f" resource for {engine} instead."
         )
     return key
+
+
+def cancel_outcome_messages(outcomes: Sequence[tuple[str, str | None]]) -> Sequence[str]:
+    """The run-log messages for cancels, from each external run's description and why its cancel
+    failed, or None if the engine accepted it. External runs that failed for the same reason share
+    it.
+    """
+    accepted = [described for described, reason in outcomes if reason is None]
+    failed: dict[str, list[str]] = {}
+    for described, reason in outcomes:
+        if reason is not None:
+            failed.setdefault(reason, []).append(described)
+    messages = []
+    if accepted:
+        messages.append(f"Cancel accepted for external run(s) {', '.join(accepted)}.")
+    if failed:
+        reasons = "; ".join(f"{', '.join(runs)} ({reason})" for reason, runs in failed.items())
+        messages.append(f"Could not cancel external run(s) {reasons}.")
+    return messages

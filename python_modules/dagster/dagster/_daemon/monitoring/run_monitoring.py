@@ -244,56 +244,71 @@ def execute_run_monitoring_iteration(
             yield
 
 
-def check_run_timeout(
-    instance: DagsterInstance,
-    run_record: RunRecord,
-    logger: logging.Logger,
-    default_timeout_seconds: float,
-) -> None:
+def _max_runtime_seconds(
+    run_record: RunRecord, default_timeout_seconds: float, logger: logging.Logger
+) -> float | None:
+    """The run's maximum runtime from its tag, or the default; None or 0 for no limit."""
     # Also allow dagster/max_runtime_seconds to match the global setting
     max_time_str = run_record.dagster_run.tags.get(
         MAX_RUNTIME_SECONDS_TAG, run_record.dagster_run.tags.get("dagster/max_runtime_seconds")
     )
     if max_time_str:
         try:
-            max_time = float(max_time_str)
+            return float(max_time_str)
         except ValueError:
             logger.warning(f"Invalid max runtime value: {max_time_str}")
-            max_time = None
-    else:
-        max_time = default_timeout_seconds
+            return None
+    return default_timeout_seconds
 
-    if not max_time:
+
+def exceeded_max_runtime_seconds(
+    run_record: RunRecord, default_timeout_seconds: float, logger: logging.Logger
+) -> float | None:
+    """The run's maximum runtime if the run has been running longer than it, otherwise None."""
+    max_time = _max_runtime_seconds(run_record, default_timeout_seconds, logger)
+    if (
+        not max_time
+        or run_record.start_time is None
+        or get_current_timestamp() - run_record.start_time <= max_time
+    ):
+        return None
+    return max_time
+
+
+def check_run_timeout(
+    instance: DagsterInstance,
+    run_record: RunRecord,
+    logger: logging.Logger,
+    default_timeout_seconds: float,
+) -> None:
+    max_time = exceeded_max_runtime_seconds(run_record, default_timeout_seconds, logger)
+    if max_time is None:
         return
 
-    if (
-        run_record.start_time is not None
-        and get_current_timestamp() - run_record.start_time > max_time
-    ):
-        logger.info(
-            f"Run {run_record.dagster_run.run_id} has exceeded maximum runtime of"
-            f" {max_time} seconds: terminating run."
-        )
+    logger.info(
+        f"Run {run_record.dagster_run.run_id} has exceeded maximum runtime of"
+        f" {max_time} seconds: terminating run."
+    )
 
-        instance.report_run_canceling(
-            run_record.dagster_run,
-            message=f"Canceling due to exceeding maximum runtime of {int(max_time)} seconds.",
-        )
-        try:
-            if instance.run_launcher.terminate(run_id=run_record.dagster_run.run_id):
-                instance.report_run_failed(
-                    run_record.dagster_run, f"Exceeded maximum runtime of {int(max_time)} seconds."
-                )
-        except:
-            instance.report_engine_event(
-                "Exception while attempting to terminate run. Run will still be marked as failed.",
-                job_name=run_record.dagster_run.job_name,
-                run_id=run_record.dagster_run.run_id,
-                engine_event_data=EngineEventData(
-                    error=serializable_error_info_from_exc_info(sys.exc_info()),
-                ),
+    instance.report_run_canceling(
+        run_record.dagster_run,
+        message=f"Canceling due to exceeding maximum runtime of {int(max_time)} seconds.",
+    )
+    try:
+        if instance.run_launcher.terminate(run_id=run_record.dagster_run.run_id):
+            instance.report_run_failed(
+                run_record.dagster_run, f"Exceeded maximum runtime of {int(max_time)} seconds."
             )
-        _force_mark_as_failed(instance, run_record.dagster_run.run_id)
+    except:
+        instance.report_engine_event(
+            "Exception while attempting to terminate run. Run will still be marked as failed.",
+            job_name=run_record.dagster_run.job_name,
+            run_id=run_record.dagster_run.run_id,
+            engine_event_data=EngineEventData(
+                error=serializable_error_info_from_exc_info(sys.exc_info()),
+            ),
+        )
+    _force_mark_as_failed(instance, run_record.dagster_run.run_id)
 
 
 def _force_mark_as_failed(instance: DagsterInstance, run_id: str) -> None:

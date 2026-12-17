@@ -3,7 +3,7 @@ import os
 import sys
 import time
 from collections import defaultdict, deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 import dagster._check as check
 import grpc
 from dagster import DagsterInstance
+from dagster._core.execution.external_run import cancel_outcome_messages
 from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.launcher.base import LaunchRunContext, ResumeRunContext
 from dagster._core.launcher.default_run_launcher import DefaultRunLauncher
@@ -20,7 +21,7 @@ from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
 from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG, RESUMED_WORKER_ATTEMPT_NUMBER_TAG
 from dagster._core.utils import FuturesAwareThreadPoolExecutor
 from dagster._grpc.client import DagsterGrpcClient
-from dagster._grpc.types import CancelExecutionRequest, PollExternalRunsArgs
+from dagster._grpc.types import CancelExecutionRequest, PollExternalRunsArgs, PollExternalRunsResult
 from dagster._serdes import deserialize_value, serialize_value
 from dagster._time import get_current_datetime, get_current_timestamp
 from dagster._utils.cached_method import cached_method
@@ -102,8 +103,14 @@ AGENT_VERSION_LABEL = "version"
 AGENT_DEFAULT_MAX_THREADS_PER_CORE = 10
 # Polls of external runs get their own threads, so polls that hang on an engine cannot hold the
 # threads that launch and terminate runs.
-AGENT_MAX_POLL_THREADPOOL_WORKERS = int(
-    os.getenv("DAGSTER_CLOUD_AGENT_MAX_POLL_THREADPOOL_WORKERS", "2")
+AGENT_MAX_EXTERNAL_RUN_POLL_THREADPOOL_WORKERS = int(
+    os.getenv("DAGSTER_CLOUD_AGENT_MAX_EXTERNAL_RUN_POLL_THREADPOOL_WORKERS", "2")
+)
+# Cancels of external runs get their own threads too: a cancel can wait over a minute on a slow
+# engine, and a burst of them, as when a backfill is cancelled, must not hold up polls or launches.
+# A code server runs 4 cancels at once.
+AGENT_MAX_EXTERNAL_RUN_CANCEL_THREADPOOL_WORKERS = int(
+    os.getenv("DAGSTER_CLOUD_AGENT_MAX_EXTERNAL_RUN_CANCEL_THREADPOOL_WORKERS", "4")
 )
 AGENT_MAX_THREADPOOL_WORKERS = int(
     os.getenv(
@@ -122,6 +129,27 @@ def _is_grpc_unimplemented(error: Exception) -> bool:
     return isinstance(cause, grpc.RpcError) and (
         cause.code() == grpc.StatusCode.UNIMPLEMENTED  # type: ignore  # (bad stubs)
     )
+
+
+def _cancel_failure_reasons(
+    args: PollExternalRunsArgs, outcome: PollExternalRunsResult | Exception
+) -> Sequence[str | None]:
+    """Why each external run in a cancel request was not cancelled, or None if it was."""
+    if isinstance(outcome, Exception):
+        return [f"the request failed: {type(outcome).__name__}: {outcome}"] * len(args.items)
+    if outcome.error:
+        first_line = outcome.error.message.strip().split("\n")[0]
+        return [f"the code server failed: {first_line}"] * len(args.items)
+    if not outcome.cancelled:
+        # A code server that predates cancelling dropped the flag and polled instead.
+        return ["the code server predates cancelling external runs"] * len(args.items)
+    if len(outcome.results) != len(args.items):
+        reason = f"the code server answered for {len(outcome.results)} of them"
+        return [reason] * len(args.items)
+    return [
+        f"{result.error.kind.value}: {result.error.message}" if result.error else None
+        for result in outcome.results
+    ]
 
 
 class DagsterCloudAgent:
@@ -151,10 +179,16 @@ class DagsterCloudAgent:
                 thread_name_prefix="dagster_cloud_agent_worker",
             )
         )
-        self._poll_executor = self._exit_stack.enter_context(
+        self._external_run_poll_executor = self._exit_stack.enter_context(
             FuturesAwareThreadPoolExecutor(
-                max_workers=AGENT_MAX_POLL_THREADPOOL_WORKERS,
-                thread_name_prefix="dagster_cloud_agent_poll_worker",
+                max_workers=AGENT_MAX_EXTERNAL_RUN_POLL_THREADPOOL_WORKERS,
+                thread_name_prefix="dagster_cloud_agent_external_run_poll_worker",
+            )
+        )
+        self._external_run_cancel_executor = self._exit_stack.enter_context(
+            FuturesAwareThreadPoolExecutor(
+                max_workers=AGENT_MAX_EXTERNAL_RUN_CANCEL_THREADPOOL_WORKERS,
+                thread_name_prefix="dagster_cloud_agent_external_run_cancel_worker",
             )
         )
         self._request_ids_to_futures: dict[str, Future] = {}
@@ -1171,22 +1205,27 @@ class DagsterCloudAgent:
 
             return DagsterCloudApiSuccess()
         elif api_name == DagsterCloudApi.POLL_EXTERNAL_RUNS:
-            client = self._get_grpc_client(
-                user_code_launcher, deployment_name, cast("str", location_name)
-            )
-            args = replace(
-                request.request_args,
-                instance_ref=self._get_user_code_instance_ref(deployment_name),
-            )
             try:
-                serialized_result = client.poll_external_runs(args)
+                client = self._get_grpc_client(
+                    user_code_launcher, deployment_name, cast("str", location_name)
+                )
+                args = replace(
+                    request.request_args,
+                    instance_ref=self._get_user_code_instance_ref(deployment_name),
+                )
+                try:
+                    serialized_result = client.poll_external_runs(args)
+                except Exception as e:
+                    if _is_grpc_unimplemented(e):
+                        raise Exception(
+                            f"Code location {location_name} runs a version of dagster that cannot"
+                            " poll external runs. Redeploy it with a newer version."
+                        ) from e
+                    raise
             except Exception as e:
-                if _is_grpc_unimplemented(e):
-                    raise Exception(
-                        f"Code location {location_name} runs a version of dagster that cannot poll"
-                        " external runs. Redeploy it with a newer version."
-                    ) from e
+                self._write_cancel_outcome(deployment_name, request.request_args, e)
                 raise
+            self._write_cancel_outcome(deployment_name, request.request_args, serialized_result)
             return DagsterCloudApiGrpcResponse(serialized_response_or_error=serialized_result)
         elif api_name == DagsterCloudApi.RESUME_SUSPENDED_RUN:
             run = request.request_args.dagster_run
@@ -1357,10 +1396,79 @@ class DagsterCloudAgent:
                 ) from e
             raise
 
-    def _executor_for(self, request_api: str) -> ThreadPoolExecutor:
-        if request_api == DagsterCloudApi.POLL_EXTERNAL_RUNS.value:
-            return self._poll_executor
-        return self._executor
+    def _write_cancel_outcome(
+        self,
+        deployment_name: str,
+        args: PollExternalRunsArgs,
+        outcome: str | Exception,
+    ) -> None:
+        """Write what a cancel request did, given the code server's serialized result or the error
+        that stopped the request, to its run's log. The host does not wait for the answer, and the
+        agent is the one component that sees every outcome.
+
+        Never raises, so the request's own result or error is what the agent returns.
+        """
+        if not args.cancel or args.run_id is None or not args.items:
+            return
+
+        def not_written(unwritten: Sequence[str]) -> str:
+            return (
+                "Could not write the outcome of cancelling external runs to the log of run"
+                f" {args.run_id}." + "".join(f" {message}" for message in unwritten)
+            )
+
+        try:
+            reasons = _cancel_failure_reasons(
+                args,
+                outcome
+                if isinstance(outcome, Exception)
+                else deserialize_value(outcome, PollExternalRunsResult),
+            )
+            messages = cancel_outcome_messages(
+                [
+                    (f"{item.handle.external_run_id} for step {item.handle.step_key}", reason)
+                    for item, reason in zip(args.items, reasons)
+                ]
+            )
+        except Exception:
+            # the traceback gives the cause
+            self._logger.exception(not_written([]))
+            return
+
+        opened = False
+        try:
+            with DagsterInstance.from_ref(
+                self._get_user_code_instance_ref(deployment_name)
+            ) as scoped_instance:
+                opened = True
+                written = 0
+                # Caught here, so a failure to close the instance does not replace this error.
+                try:
+                    for message in messages:
+                        scoped_instance.report_engine_event(
+                            message, run_id=args.run_id, job_name=args.items[0].job_name
+                        )
+                        written += 1
+                except Exception:
+                    self._logger.exception(not_written(messages[written:]))
+        except Exception:
+            if opened:
+                self._logger.exception(
+                    "Could not close the instance used to write the outcome of cancelling external"
+                    f" runs to the log of run {args.run_id}."
+                )
+            else:
+                self._logger.exception(not_written(messages))
+
+    def _executor_for(self, json_request: dict) -> ThreadPoolExecutor:
+        if json_request["requestApi"] != DagsterCloudApi.POLL_EXTERNAL_RUNS.value:
+            return self._executor
+        request = deserialize_value(json_request["requestBody"], DagsterCloudApiRequest)
+        return (
+            self._external_run_cancel_executor
+            if request.request_args.cancel
+            else self._external_run_poll_executor
+        )
 
     def _process_api_request(
         self,
@@ -1396,6 +1504,8 @@ class DagsterCloudAgent:
                 if (
                     request.request_api == DagsterCloudApi.POLL_EXTERNAL_RUNS
                     and waited > request.request_args.grpc_timeout
+                    # The host sends a cancel once, so a late one still runs.
+                    and not request.request_args.cancel
                 ):
                     # The host stops waiting for a poll after about this long, so polling now
                     # would only add to a backlog behind polls that hang.
@@ -1534,7 +1644,7 @@ class DagsterCloudAgent:
         for json_request in self._ready_requests:
             request_id = json_request["requestId"]
             submitted_to_executor_timestamp = get_current_timestamp()
-            future = self._executor_for(json_request["requestApi"]).submit(
+            future = self._executor_for(json_request).submit(
                 self._process_api_request,
                 json_request,
                 user_code_launcher,

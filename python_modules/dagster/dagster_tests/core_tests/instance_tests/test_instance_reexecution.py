@@ -8,6 +8,8 @@ from dagster._core.execution.plan.resume_retry import ReexecutionStrategy
 from dagster._core.storage.dagster_run import DagsterRunStatus
 from dagster._core.storage.tags import (
     ASSET_RESUME_RETRY_TAG,
+    EXTERNAL_WORK_LAUNCHED,
+    EXTERNAL_WORK_TAG,
     RESUME_ATTEMPT_NUMBER_TAG,
     RESUME_RETRY_TAG,
     SYSTEM_TAG_PREFIX,
@@ -365,16 +367,26 @@ def test_create_reexecuted_run_from_failure_tags(
     assert f"{SYSTEM_TAG_PREFIX}run_metrics" not in run.tags
 
 
-def test_create_reexecuted_run_drops_the_resume_attempt_number(
+@pytest.mark.parametrize(
+    ("tag", "value"),
+    [
+        (RESUME_ATTEMPT_NUMBER_TAG, "2"),
+        # a re-execution's steps tag the run themselves if they take over external work
+        (EXTERNAL_WORK_TAG, EXTERNAL_WORK_LAUNCHED),
+    ],
+)
+def test_create_reexecuted_run_drops_the_parents_suspension_tags(
     instance: dg.DagsterInstance,
     workspace,
     code_location,
     remote_job,
     failed_run,
+    tag: str,
+    value: str,
 ):
-    instance.add_run_tags(failed_run.run_id, {RESUME_ATTEMPT_NUMBER_TAG: "2"})
+    instance.add_run_tags(failed_run.run_id, {tag: value})
     parent = instance.get_run_by_id(failed_run.run_id)
-    assert parent and parent.tags[RESUME_ATTEMPT_NUMBER_TAG] == "2"
+    assert parent and parent.tags[tag] == value
 
     run = instance.create_reexecuted_run(
         parent_run=parent,
@@ -385,7 +397,7 @@ def test_create_reexecuted_run_drops_the_resume_attempt_number(
         use_parent_run_tags=True,
     )
 
-    assert RESUME_ATTEMPT_NUMBER_TAG not in run.tags
+    assert tag not in run.tags
 
 
 def test_create_reexecuted_run_all_steps(

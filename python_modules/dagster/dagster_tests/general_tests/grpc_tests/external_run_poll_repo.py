@@ -14,6 +14,8 @@ from dagster_tests.execution_tests.misc_execution_tests.fake_external_run import
 
 STATE_DIR_ENV_VAR = "EXTERNAL_RUN_POLL_STATE_DIR"
 SETUP_STARTED_FILE = "setup_started"
+# one line per setup started, for counting them
+SETUPS_FILE = "setups"
 RELEASE_SETUP_FILE = "release_setup"
 
 
@@ -23,6 +25,8 @@ class SetupWaitsEngineResource(FakeEngineResource):
     def setup_for_execution(self, context: dg.InitResourceContext) -> None:
         state_dir = Path(self.state_dir)
         (state_dir / SETUP_STARTED_FILE).touch()
+        with open(state_dir / SETUPS_FILE, "a", encoding="utf-8") as setups:
+            setups.write("started\n")
         deadline = time.monotonic() + 30
         while not (state_dir / RELEASE_SETUP_FILE).exists() and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -67,6 +71,7 @@ defs = dg.Definitions(
         "other_slow": FakeEngineResource(state_dir=dg.EnvVar(STATE_DIR_ENV_VAR), behavior="slow"),
         "flaky": FakeEngineResource(state_dir=dg.EnvVar(STATE_DIR_ENV_VAR), behavior="flaky"),
         "broken": FakeEngineResource(state_dir=dg.EnvVar(STATE_DIR_ENV_VAR), behavior="broken"),
+        "answers": FakeEngineResource(state_dir=dg.EnvVar(STATE_DIR_ENV_VAR), behavior="answers"),
         "setup_waits": SetupWaitsEngineResource(state_dir=dg.EnvVar(STATE_DIR_ENV_VAR)),
         # its state_dir comes from each run's config
         "launch_configured": FakeEngineResource.configure_at_launch(),

@@ -12,7 +12,7 @@ from dagster._core.definitions.external_run_connection import (
 from dagster._core.definitions.external_run_status import ExternalRunState, ExternalRunStatus
 from dagster._core.definitions.job_base import InMemoryJob
 from dagster._core.definitions.launch_handle import ExternalRunLaunchHandle
-from dagster._core.events import DagsterEventType, ExternalRunLaunchedData
+from dagster._core.events import DagsterEvent, DagsterEventType, ExternalRunLaunchedData
 from dagster._core.execution import external_run
 from dagster._core.execution.api import execute_run_iterator
 from dagster._core.execution.external_run import (
@@ -24,9 +24,13 @@ from dagster._core.execution.external_run import (
 from dagster._core.execution.plan.state import KnownExecutionState
 from dagster._core.execution.resume_mode import ResumeMode
 from dagster._core.storage.dagster_run import DagsterRunStatus
+from dagster._core.storage.event_log.base import EventLogConnection
 from dagster._core.storage.tags import (
     ASSET_PARTITION_RANGE_END_TAG,
     ASSET_PARTITION_RANGE_START_TAG,
+    EXTERNAL_WORK_CANCEL_CHECKED,
+    EXTERNAL_WORK_LAUNCHED,
+    EXTERNAL_WORK_TAG,
     RESUME_RETRY_TAG,
 )
 from dagster._utils.error import SerializableErrorInfo
@@ -158,6 +162,8 @@ def test_external_run_suspends_then_resumes_with_result(state_dir: str):
         result = job_def.execute_in_process(instance=instance)
         run = _run(instance, result.run_id)
         assert run.status == DagsterRunStatus.SUSPENDED
+        # so the host can find the work to cancel if the run is stopped
+        assert run.tags[EXTERNAL_WORK_TAG] == EXTERNAL_WORK_LAUNCHED
 
         # The framework recorded the launch once, with the handle and the asset it covers.
         [launched] = _launches(instance, run.run_id)
@@ -344,8 +350,11 @@ def test_a_retry_after_the_external_run_failed_launches_it_again(state_dir: str)
         set_state(state_dir, first_id, "FAILED", message="boom")
 
         # The resumed attempt reads the failure, the step is retried, and the retry launches
-        # new work under a key the engine has not seen, then suspends on it.
-        _resume(job_def, instance, run_id)
+        # new work under a key the engine has not seen, then suspends on it. The resumed worker
+        # read the run already tagged, so it tags it only after recording the new launch.
+        with mock.patch.object(instance, "add_run_tags", wraps=instance.add_run_tags) as add_tags:
+            _resume(job_def, instance, run_id)
+        assert len([c for c in add_tags.call_args_list if EXTERNAL_WORK_TAG in c.args[1]]) == 1
         assert _run(instance, run_id).status == DagsterRunStatus.SUSPENDED
         first, second = [e.external_run_launched_data.handle for e in _launches(instance, run_id)]
         assert (first.retry_number, second.retry_number) == (0, 1)
@@ -520,9 +529,13 @@ def test_a_re_execution_from_failure_reattaches_to_work_still_running(state_dir:
     with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
         parent = job_def.execute_in_process(instance=instance)
         [external_id] = list_external_runs(state_dir)
+        # The host has tagged the parent `cancel_checked`; the child, which takes over its work,
+        # tags itself.
+        instance.add_run_tags(parent.run_id, {EXTERNAL_WORK_TAG: EXTERNAL_WORK_CANCEL_CHECKED})
 
         child_id = _reexecute(job_def, instance, parent.run_id, from_failure=True)
         assert _run(instance, child_id).status == DagsterRunStatus.SUSPENDED
+        assert _run(instance, child_id).tags[EXTERNAL_WORK_TAG] == EXTERNAL_WORK_LAUNCHED
         # The child records the parent's launch, so the host polls it for the child.
         [launched] = _launches(instance, child_id)
         assert launched.external_run_launched_data.handle.external_run_id == external_id
@@ -535,6 +548,97 @@ def test_a_re_execution_from_failure_reattaches_to_work_still_running(state_dir:
         _resume(job_def, instance, child_id)
         assert _run(instance, child_id).status == DagsterRunStatus.SUCCESS
         assert _fetched_ids(instance, child_id) == [external_id]
+
+
+def _end(instance: dg.DagsterInstance, run_id: str, how: str) -> None:
+    run = _run(instance, run_id)
+    if how == "canceled":
+        instance.report_run_canceled(run)
+    elif how == "failed-after-a-stop-request":
+        # as when the run passes its maximum runtime
+        instance.report_run_canceling(run)
+        instance.report_run_failed(_run(instance, run_id))
+    else:
+        instance.report_run_failed(run)
+
+
+@pytest.mark.parametrize(
+    ("how", "after_launch", "taken_over"),
+    [
+        # A stopped run's work is cancelled, so a re-execution launches new work.
+        ("canceled", "nothing", False),
+        ("failed-after-a-stop-request", "nothing", False),
+        ("failed", "nothing", True),
+        # The host doesn't cancel work whose result was fetched, as before the step failed.
+        ("canceled", "result-fetched", True),
+        ("failed-after-a-stop-request", "result-fetched", True),
+        # A launch after the fetch, as by a retry that reattached, leaves the work to cancel.
+        ("canceled", "result-fetched-then-launched-again", False),
+        ("failed-after-a-stop-request", "result-fetched-then-launched-again", False),
+    ],
+)
+def test_a_re_execution_takes_over_work_only_from_a_parent_that_was_not_stopped(
+    state_dir: str, how: str, after_launch: str, taken_over: bool
+):
+    job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
+        parent_id = job_def.execute_in_process(instance=instance).run_id
+        [external_id] = list_external_runs(state_dir)
+        if after_launch != "nothing":
+            [parent_launch] = _launches(instance, parent_id)
+            set_state(state_dir, external_id, "COMPLETED")
+            instance.report_dagster_event(
+                DagsterEvent.external_run_result_fetched(
+                    job_def.name,
+                    check.not_none(parent_launch.step_key),
+                    parent_launch.external_run_launched_data.handle,
+                ),
+                parent_id,
+            )
+            if after_launch == "result-fetched-then-launched-again":
+                instance.report_dagster_event(parent_launch, parent_id)
+        _end(instance, parent_id, how)
+
+        child_id = _reexecute(job_def, instance, parent_id, from_failure=True)
+
+        [launched] = _launches(instance, child_id)
+        data = launched.external_run_launched_data
+        assert data.reattached is taken_over
+        assert (data.handle.external_run_id == external_id) is taken_over
+        assert len(list_external_runs(state_dir)) == (1 if taken_over else 2)
+
+
+@pytest.mark.parametrize(
+    ("stopped_run_took_it_over", "taken_over"),
+    [
+        # The stopped run's work, which it took over from an older run, is being cancelled.
+        (True, False),
+        # Work the stopped run never reached is still the older run's to hand on.
+        (False, True),
+    ],
+)
+def test_work_a_stopped_run_took_over_is_not_taken_over_again_from_an_older_run(
+    state_dir: str, stopped_run_took_it_over: bool, taken_over: bool
+):
+    job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
+        grandparent_id = job_def.execute_in_process(instance=instance).run_id
+        _end(instance, grandparent_id, "failed")
+        if stopped_run_took_it_over:
+            parent_id = _reexecute(job_def, instance, grandparent_id, from_failure=True)
+        else:
+            parent_id = instance.create_run_for_job(
+                job_def,
+                parent_run_id=grandparent_id,
+                root_run_id=grandparent_id,
+                tags={RESUME_RETRY_TAG: "true"},
+            ).run_id
+        _end(instance, parent_id, "canceled")
+
+        child_id = _reexecute(job_def, instance, parent_id, from_failure=True)
+
+        [launched] = _launches(instance, child_id)
+        assert launched.external_run_launched_data.reattached is taken_over
 
 
 def test_reattached_work_that_failed_is_closed_before_new_work_replaces_it(state_dir: str):
@@ -956,6 +1060,149 @@ HANDLE = ExternalRunLaunchHandle(
     external_run_url="http://fake.example/runs/abc-123",
     extras={"deployment": "refresh-orders/demo"},
 )
+
+
+@pytest.mark.parametrize("host_checks_during_launch", [False, True], ids=["alone", "host-checks"])
+def test_a_run_is_tagged_before_its_launch_is_recorded_and_again_after(
+    state_dir: str, host_checks_during_launch: bool
+):
+    job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
+        tag_when_recorded = []
+        real_launch, real_report = FakeConnection.launch, instance.report_dagster_event
+
+        def launch(connection, context, **kwargs):
+            if host_checks_during_launch:
+                # as the host does once the run has ended, as after a forced termination
+                instance.add_run_tags(
+                    context.run_id, {EXTERNAL_WORK_TAG: EXTERNAL_WORK_CANCEL_CHECKED}
+                )
+            return real_launch(connection, context, **kwargs)
+
+        def report(event, run_id, *args, **kwargs):
+            if event.event_type == DagsterEventType.EXTERNAL_RUN_LAUNCHED:
+                tag_when_recorded.append(_run(instance, run_id).tags.get(EXTERNAL_WORK_TAG))
+            return real_report(event, run_id, *args, **kwargs)
+
+        with (
+            mock.patch.object(FakeConnection, "launch", launch),
+            mock.patch.object(instance, "report_dagster_event", side_effect=report),
+        ):
+            run_id = job_def.execute_in_process(instance=instance).run_id
+
+        # Tagged before the record, so a step stopped right after it leaves the work tagged.
+        assert tag_when_recorded == [
+            EXTERNAL_WORK_CANCEL_CHECKED if host_checks_during_launch else EXTERNAL_WORK_LAUNCHED
+        ]
+        # Tagged again after it, so a host check before the record doesn't miss the work.
+        assert _run(instance, run_id).tags[EXTERNAL_WORK_TAG] == EXTERNAL_WORK_LAUNCHED
+
+
+@pytest.mark.parametrize("path", ["launch", "reattach"])
+def test_a_step_that_cannot_tag_its_run_first_records_no_work(state_dir: str, path: str):
+    job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
+        # with reattach, a parent run whose work the re-execution takes over
+        parent_id = (
+            job_def.execute_in_process(instance=instance).run_id if path == "reattach" else None
+        )
+        real_add_run_tags = instance.add_run_tags
+        writes = 0
+
+        def add_run_tags(run_id, new_tags):
+            nonlocal writes
+            if EXTERNAL_WORK_TAG in new_tags and run_id != parent_id:
+                writes += 1
+                if writes == 1:
+                    raise Exception("storage unavailable")
+            return real_add_run_tags(run_id, new_tags)
+
+        with mock.patch.object(instance, "add_run_tags", side_effect=add_run_tags):
+            run_id = (
+                job_def.execute_in_process(instance=instance, raise_on_error=False).run_id
+                if parent_id is None
+                else _reexecute(job_def, instance, parent_id, from_failure=True)
+            )
+
+        # Untagged work could never be cancelled, so the step fails before recording any.
+        run = _run(instance, run_id)
+        assert run.status == DagsterRunStatus.FAILURE
+        assert EXTERNAL_WORK_TAG not in run.tags
+        assert not _launches(instance, run_id)
+        assert [r["starts"] for r in list_external_runs(state_dir).values()] == (
+            [] if parent_id is None else [1]
+        )
+        assert (
+            "storage unavailable"
+            in _step_failure_error(instance, run_id, "orders_summary").to_string()
+        )
+
+
+def test_a_step_goes_on_if_it_cannot_tag_its_run_again_after_recording_its_work(state_dir: str):
+    job_def = _defs(state_dir).resolve_implicit_global_asset_job_def()
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
+        real_add_run_tags = instance.add_run_tags
+        writes = 0
+
+        def add_run_tags(run_id, new_tags):
+            nonlocal writes
+            if EXTERNAL_WORK_TAG in new_tags:
+                writes += 1
+                if writes == 2:
+                    raise Exception("storage unavailable")
+            return real_add_run_tags(run_id, new_tags)
+
+        with mock.patch.object(instance, "add_run_tags", side_effect=add_run_tags):
+            result = job_def.execute_in_process(instance=instance)
+
+        # The work is running and recorded, and the tag written before the record stands.
+        assert _run(instance, result.run_id).status == DagsterRunStatus.SUSPENDED
+        assert _run(instance, result.run_id).tags[EXTERNAL_WORK_TAG] == EXTERNAL_WORK_LAUNCHED
+        [warning] = [
+            entry.user_message
+            for entry in instance.all_logs(result.run_id)
+            if "Could not tag the run after recording" in entry.user_message
+        ]
+        assert "Exception: storage unavailable" in warning
+
+
+def _capped_page(page: EventLogConnection) -> EventLogConnection:
+    # as a capped server read reports: a full page says there may be more
+    return EventLogConnection(records=page.records, cursor=page.cursor, has_more=bool(page.records))
+
+
+def test_a_resumed_step_reads_every_page_of_the_runs_log_to_find_its_launch(state_dir: str):
+    job_def = _defs(
+        state_dir, extra_assets=[external_asset("fake", dg.AssetSpec("customers_summary"))]
+    ).resolve_implicit_global_asset_job_def()
+    with dg.instance_for_test(overrides=SUSPENDED_RUNS_ENABLED) as instance:
+        run_id = job_def.execute_in_process(instance=instance).run_id
+        assert _run(instance, run_id).status == DagsterRunStatus.SUSPENDED
+        for external_id in list_external_runs(state_dir):
+            set_state(state_dir, external_id, "COMPLETED")
+
+        storage = instance.event_log_storage
+        real_read = storage.get_records_for_run
+        later_pages = 0
+
+        def one_record_pages(run_id, cursor=None, of_type=None, limit=None, ascending=True):
+            nonlocal later_pages
+            # only the read of launches alone, the one a resumed step makes
+            if of_type not in (
+                DagsterEventType.EXTERNAL_RUN_LAUNCHED,
+                {DagsterEventType.EXTERNAL_RUN_LAUNCHED},
+            ):
+                return real_read(run_id, cursor, of_type, limit, ascending)
+            if cursor is not None:
+                later_pages += 1
+            return _capped_page(real_read(run_id, cursor, of_type, 1, ascending))
+
+        # Each step finds its launch, on whichever page it is, so neither launches again.
+        with mock.patch.object(storage, "get_records_for_run", side_effect=one_record_pages):
+            _resume(job_def, instance, run_id)
+        assert _run(instance, run_id).status == DagsterRunStatus.SUCCESS
+        assert len(list_external_runs(state_dir)) == 2
+        assert later_pages > 0
 
 
 def test_external_run_launched_event_round_trips():

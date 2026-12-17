@@ -1348,6 +1348,7 @@ class DagsterApiServer(DagsterApiServicer):
                 check.not_none(args.instance_ref, "PollExternalRuns requires an instance_ref"),
                 args.items,
                 args.timeout,
+                cancel=args.cancel,
             )
         except Exception:
             _maybe_log_exception(self._logger, "PollExternalRuns")

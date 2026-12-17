@@ -5,6 +5,7 @@ consumes the connection, for tests of the framework helpers and the poll RPC.
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import dagster as dg
 from dagster._core.definitions.external_run_connection import ExternalRunConnection
@@ -73,12 +74,27 @@ class SlowFakeConnection(FakeConnection):
         time.sleep(self.poll_seconds)
         return super().poll(handle)
 
+    def cancel(self, handle: ExternalRunLaunchHandle) -> None:
+        time.sleep(self.poll_seconds)
+        super().cancel(handle)
+
 
 class BrokenFakeConnection(FakeConnection):
     engine_name = "broken"
 
     def poll(self, handle: ExternalRunLaunchHandle) -> ExternalRunStatus:
         raise RuntimeError("engine unreachable")
+
+    def cancel(self, handle: ExternalRunLaunchHandle) -> None:
+        raise RuntimeError("engine unreachable")
+
+
+class AnsweringFakeConnection(FakeConnection):
+    """Returns the engine's response from cancel, as a client that passes it through does."""
+
+    def cancel(self, handle: ExternalRunLaunchHandle) -> Any:
+        super().cancel(handle)
+        return {"external_run_id": handle.external_run_id, "state": "CANCELLING"}
 
 
 class FlakyFakeConnection(FakeConnection):
@@ -114,8 +130,8 @@ class FakeEngineResource(dg.ConfigurableResource):
     """
 
     state_dir: str
-    # "fake", "slow" (each poll takes poll_seconds), "broken" (every poll raises), or "flaky"
-    # (polls raise while set_poll_raises is on)
+    # "fake", "slow" (each poll and cancel takes poll_seconds), "broken" (every poll raises), "flaky"
+    # (polls raise while set_poll_raises is on), or "answers" (cancel returns the engine's response)
     behavior: str = "fake"
     poll_seconds: float = 5.0
 
@@ -126,6 +142,8 @@ class FakeEngineResource(dg.ConfigurableResource):
             return BrokenFakeConnection(self.state_dir)
         if self.behavior == "flaky":
             return FlakyFakeConnection(self.state_dir)
+        if self.behavior == "answers":
+            return AnsweringFakeConnection(self.state_dir)
         return FakeConnection(self.state_dir)
 
 

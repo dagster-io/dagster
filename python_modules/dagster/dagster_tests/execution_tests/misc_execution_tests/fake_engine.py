@@ -8,6 +8,7 @@ external run is identified by run id and step key, so no handle is needed.
 
 import json
 import os
+import uuid
 from pathlib import Path
 
 import dagster as dg
@@ -21,7 +22,10 @@ def _read(path: Path) -> dict:
 
 
 def _write(path: Path, data: dict) -> None:
-    path.write_text(json.dumps(data), encoding="utf-8")
+    # Whole and renamed, so a poll running at the same time never reads half a file.
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    tmp.replace(path)
 
 
 def _path(state_dir: str, external_id: str) -> Path:

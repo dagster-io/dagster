@@ -73,6 +73,12 @@ QUEUED_FOR_RESUME_TAG = f"{HIDDEN_TAG_PREFIX}queued_for_resume"
 # Written when a resume fails and the run goes back to SUSPENDED: the timestamp before which the
 # host does not queue it to resume again
 RESUME_RETRY_AFTER_TAG = f"{HIDDEN_TAG_PREFIX}resume_retry_after"
+# Written by a step when it starts or takes over external work, before recording it and again
+# after. Once the run has ended, the host cancels the work if the run was stopped, then changes the
+# value, so it reads each such run once.
+EXTERNAL_WORK_TAG = f"{HIDDEN_TAG_PREFIX}external_work"
+EXTERNAL_WORK_LAUNCHED = "launched"
+EXTERNAL_WORK_CANCEL_CHECKED = "cancel_checked"
 
 # This tag is used to indicate that the automatic retry daemon will launch a retry for this run
 # If this tag is not on a run, it means the run did not fail or automatic retries is disabled.
@@ -141,6 +147,7 @@ TAGS_TO_MAYBE_OMIT_ON_RETRY = {
     RESUMED_WORKER_ATTEMPT_NUMBER_TAG,
     QUEUED_FOR_RESUME_TAG,
     RESUME_RETRY_AFTER_TAG,
+    EXTERNAL_WORK_TAG,  # a re-execution's steps tag it themselves if they take over work
     WILL_RETRY_TAG,
     AUTO_RETRY_RUN_ID_TAG,
     *BACKFILL_TAGS,

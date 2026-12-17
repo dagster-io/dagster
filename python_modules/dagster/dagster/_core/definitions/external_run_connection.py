@@ -83,7 +83,12 @@ class ExternalRunConnection(ABC):
 
     @abstractmethod
     def cancel(self, handle: ExternalRunLaunchHandle) -> None:
-        """Ask the engine to stop the work."""
+        """Ask the engine to stop the work.
+
+        It may be called on work that has already finished, which it should leave as it is. Put a
+        time limit on any network call: cancels share a few threads on the code server, so one
+        that never returns holds a thread that other cancels need.
+        """
 
     def launch_handle(
         self,

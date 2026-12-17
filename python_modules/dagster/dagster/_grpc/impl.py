@@ -7,8 +7,8 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Generator, Iterator, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from collections.abc import Generator, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, AbstractSet, Any, Union  # noqa: UP035
 
@@ -68,6 +68,8 @@ from dagster._core.snowflake_partner import set_snowflake_partner_env_var
 from dagster._core.storage.dagster_run import DagsterRun, DagsterRunStatus
 from dagster._core.storage.tags import RESUME_ATTEMPT_NUMBER_TAG
 from dagster._grpc.types import (
+    CANCEL_START_WAIT_SECONDS,
+    MAX_CONCURRENT_CANCELS,
     MAX_CONCURRENT_POLLS,
     MAX_POLL_ITEMS,
     ExecuteExternalJobArgs,
@@ -705,13 +707,28 @@ def _poll_pool() -> ThreadPoolExecutor:
     )
 
 
+@functools.cache
+def _cancel_pool() -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(
+        max_workers=MAX_CONCURRENT_CANCELS, thread_name_prefix="external-run-cancel"
+    )
+
+
 _poll_pool_lock = threading.Lock()
-# ``_poll_key`` of polls submitted and not yet finished, with when each was submitted; a handle
-# whose last poll is still running is reported as busy rather than polled again.
-_polls_in_flight: dict[tuple[str, str, str, str, str], float] = {}
-# Connections whose resources a request is building, keyed like ``_connection_lookup_key``. A
-# setup that hangs holds its request's thread, so later requests do not start another one.
-_builds_in_flight: set[tuple[str, str, str]] = set()
+# ``_poll_key`` of polls and cancels submitted and not yet finished, with their request's time limit
+# and whether each is a cancel; a handle whose last one is still running is reported as busy rather
+# than sent again.
+_polls_in_flight: dict[tuple[str, ...], tuple[float, bool]] = {}
+# When each of those started running, so one still waiting for a thread doesn't count as stuck.
+_polls_started: dict[tuple[str, ...], float] = {}
+# How many requests are building each connection's resources, keyed like
+# ``_connection_lookup_key``. A setup that hangs holds its request's thread, so a poll does not start
+# another while one is going, and cancels start at most _MAX_CANCEL_SETUPS.
+_builds_in_flight: dict[tuple[str, str, str], int] = {}
+_build_finished = threading.Condition(_poll_pool_lock)
+# Cancels building one connection at once. The host sends a cancel once, so a cancel waits for a
+# slot rather than fail on another request's setup, but setups that hang hold only this many.
+_MAX_CANCEL_SETUPS = 4
 
 
 def poll_external_runs(
@@ -719,8 +736,10 @@ def poll_external_runs(
     instance_ref: InstanceRef,
     items: Sequence[ExternalRunToPoll],
     timeout: int,
+    cancel: bool = False,
 ) -> PollExternalRunsResult:
-    """Call ``poll`` on the connection behind each external run, in parallel.
+    """Call ``poll``, or with ``cancel`` call ``cancel``, on the connection behind each external
+    run, in parallel.
 
     ``timeout`` covers the polls, not building the resources. A resource whose setup hangs holds
     one request's thread; later requests for the same resources report an error instead.
@@ -731,44 +750,88 @@ def poll_external_runs(
                 f"A poll request may carry at most {MAX_POLL_ITEMS} items, got {len(items)};"
                 " split the batch."
             )
-        if _stuck_poll_count(timeout) >= MAX_CONCURRENT_POLLS:
-            # Every poll thread is held, so nothing in this request could run: fail it as a whole
+        action = "cancel" if cancel else "poll"
+        threads = MAX_CONCURRENT_CANCELS if cancel else MAX_CONCURRENT_POLLS
+        if _stuck_poll_count(cancel=cancel) >= threads:
+            # Every thread is held, so nothing in this request could run: fail it as a whole
             # rather than report each item as queued.
             raise DagsterInvariantViolationError(
-                f"All {MAX_CONCURRENT_POLLS} poll threads on this code server are held by polls that"
-                f" have not returned within {timeout}s, so no external run can be polled. An"
-                " external-run connection's poll is likely making a network call with no time limit."
+                f"All {threads} {action} threads on this code server are held by {action}s past"
+                f" their time limit, so no external run can be sent a {action}. An external-run"
+                f" connection's {action} is likely making a network call with no time limit."
             )
         with ExitStack() as stack:
             instance = stack.enter_context(DagsterInstance.from_ref(instance_ref))
-            connections = _build_connections(repo_def, items, instance, stack)
+            connections = _build_connections(
+                repo_def, items, instance, stack, cancel=cancel, setup_wait=timeout
+            )
             # a future, None for a handle whose last poll is still running, or why there is no
             # connection to poll with
-            polls: list[Future[ExternalRunStatus] | PollError | None] = []
+            polls: list[Future[ExternalRunStatus | None] | PollError | None] = []
             # items with the same connection and handle, such as two runs reattached to the same
             # work, share one poll
-            submitted: dict[tuple[str, str, str, str, str], Future[ExternalRunStatus] | None] = {}
+            submitted: dict[tuple[str, ...], Future[ExternalRunStatus | None] | None] = {}
             for item in items:
                 connection = connections[_connection_lookup_key(item)]
                 if isinstance(connection, PollError):
                     polls.append(connection)
                     continue
-                key = _poll_key(item)
+                # a cancel is not held up by a poll of the same handle that is still running
+                key = (*_poll_key(item), "cancel") if cancel else _poll_key(item)
                 if key not in submitted:
-                    submitted[key] = _submit_poll(connection, item.handle, key)
+                    submitted[key] = _submit_poll(
+                        connection, item.handle, key, cancel=cancel, timeout=timeout
+                    )
                 polls.append(submitted[key])
-            # One deadline for the batch, so hung polls cannot add up to N * timeout. Queued polls
-            # are cancelled so they do not run later against torn-down resources.
-            _, not_done = wait([p for p in polls if isinstance(p, Future)], timeout=timeout)
-            for future in not_done:
-                future.cancel()
-            results = [_poll_outcome(poll, timeout) for poll in polls]
+            if cancel:
+                _wait_for_cancels(
+                    {key: call for key, call in submitted.items() if call is not None}, timeout
+                )
+            else:
+                # One deadline for the batch, so hung polls cannot add up to N * timeout. Queued
+                # polls are cancelled so they do not run later against torn-down resources.
+                _, not_done = wait([p for p in polls if isinstance(p, Future)], timeout=timeout)
+                for future in not_done:
+                    future.cancel()
+            results = [_poll_outcome(poll, timeout, action) for poll in polls]
 
-        return PollExternalRunsResult(results=results)
+        return PollExternalRunsResult(results=results, cancelled=cancel)
     except Exception:
         return PollExternalRunsResult(
             results=[], error=serializable_error_info_from_exc_info(sys.exc_info())
         )
+
+
+def _wait_for_cancels(
+    calls: Mapping[tuple[str, ...], "Future[ExternalRunStatus | None]"], timeout: float
+) -> None:
+    """Wait for each cancel to return, or to run for ``timeout`` seconds. The host sends a cancel
+    once, so one still waiting for a thread gets CANCEL_START_WAIT_SECONDS more to start, then its
+    full ``timeout``; one that hasn't started by then is dropped.
+    """
+    start_by = time.monotonic() + timeout + CANCEL_START_WAIT_SECONDS
+    pending = dict(calls)
+    while pending:
+        now = time.monotonic()
+        with _poll_pool_lock:
+            started = {key: _polls_started.get(key) for key in pending}
+        deadlines = {}
+        for key, call in list(pending.items()):
+            started_at = started[key]
+            deadline = start_by if started_at is None else started_at + timeout
+            # A call that starts after the read can't be dropped; its start deadline then
+            # applies until the next pass reads its start time.
+            if now >= deadline and (started_at is not None or call.cancel()):
+                del pending[key]
+            else:
+                deadlines[key] = deadline
+        if pending:
+            wait(
+                pending.values(),
+                timeout=max(0.0, min(deadlines.values()) - now),
+                return_when=FIRST_COMPLETED,
+            )
+            pending = {key: call for key, call in pending.items() if not call.done()}
 
 
 def _build_connections(
@@ -776,69 +839,121 @@ def _build_connections(
     items: Sequence[ExternalRunToPoll],
     instance: DagsterInstance,
     stack: ExitStack,
+    *,
+    cancel: bool,
+    setup_wait: float,
 ) -> dict[tuple[str, str, str], ExternalRunConnection | PollError]:
     """One connection per job, resource key, and resource config among ``items``.
 
     A connection that cannot be built is replaced by the reason, so the rest of the batch is still
-    polled.
+    polled. A cancel waits up to ``setup_wait`` seconds in all for setup slots.
     """
     connections: dict[tuple[str, str, str], ExternalRunConnection | PollError] = {}
+    setup_deadline = time.monotonic() + setup_wait
     for item in items:
         key = _connection_lookup_key(item)
         if key in connections:
             continue
-        with _poll_pool_lock:
-            if key in _builds_in_flight:
-                connections[key] = PollError(
-                    kind=PollErrorKind.POLLER_BUSY,
-                    message=(
-                        f"an earlier poll is still setting up resource {item.resource_key!r} for"
-                        f" job {item.job_name}; its setup may not be returning"
-                    ),
+        with _build_finished:
+            if cancel:
+                started = _build_finished.wait_for(
+                    lambda key=key: _builds_in_flight.get(key, 0) < _MAX_CANCEL_SETUPS,
+                    timeout=max(0.0, setup_deadline - time.monotonic()),
                 )
+                busy = (
+                    None
+                    if started
+                    else f"{_MAX_CANCEL_SETUPS} earlier requests are still setting up resource"
+                    f" {item.resource_key!r} for job {item.job_name}; their setup may not be"
+                    " returning"
+                )
+            else:
+                busy = (
+                    f"an earlier request is still setting up resource {item.resource_key!r} for"
+                    f" job {item.job_name}; its setup may not be returning"
+                    if _builds_in_flight.get(key, 0)
+                    else None
+                )
+            if busy is not None:
+                connections[key] = PollError(kind=PollErrorKind.POLLER_BUSY, message=busy)
                 continue
-            _builds_in_flight.add(key)
+            _builds_in_flight[key] = _builds_in_flight.get(key, 0) + 1
         try:
             connections[key] = _build_connection(repo_def, item, instance, stack)
         except Exception as err:
-            connections[key] = PollError(
-                kind=PollErrorKind.RESOURCE_UNAVAILABLE,
-                message=f"could not get a connection to poll with ({type(err).__name__}: {err})",
-            )
+            connections[key] = _unavailable(err, "cancel" if cancel else "poll")
         finally:
-            with _poll_pool_lock:
-                _builds_in_flight.discard(key)
+            with _build_finished:
+                _builds_in_flight[key] -= 1
+                if not _builds_in_flight[key]:
+                    del _builds_in_flight[key]
+                _build_finished.notify_all()
     return connections
+
+
+def _unavailable(err: Exception, action: str) -> PollError:
+    return PollError(
+        kind=PollErrorKind.RESOURCE_UNAVAILABLE,
+        message=f"could not get a connection to {action} with ({type(err).__name__}: {err})",
+    )
 
 
 def _submit_poll(
     connection: ExternalRunConnection,
     handle: ExternalRunLaunchHandle,
-    key: tuple[str, str, str, str, str],
-) -> "Future[ExternalRunStatus] | None":
-    """Queue one poll on the shared pool, or None if the handle's last poll has not finished."""
+    key: tuple[str, ...],
+    *,
+    cancel: bool,
+    timeout: float,
+) -> "Future[ExternalRunStatus | None] | None":
+    """Queue one poll, or cancel, on the shared pool, or None if the handle's last one has not
+    finished.
+    """
     with _poll_pool_lock:
         if key in _polls_in_flight:
             return None
-        _polls_in_flight[key] = time.monotonic()
+        # its own limit, since a cancel's request allows less time than a poll's
+        _polls_in_flight[key] = (timeout, cancel)
         # under the lock, so concurrent first requests create one pool
-        pool = _poll_pool()
+        pool = _cancel_pool() if cancel else _poll_pool()
 
-    def _release(_: "Future[ExternalRunStatus]") -> None:
+    def _release(_: "Future[ExternalRunStatus | None]") -> None:
         with _poll_pool_lock:
             _polls_in_flight.pop(key, None)
+            _polls_started.pop(key, None)
 
-    future = pool.submit(connection.poll, handle)
+    def _run() -> "ExternalRunStatus | None":
+        with _poll_pool_lock:
+            _polls_started[key] = time.monotonic()
+        return _poll_or_cancel(connection, handle, cancel)
+
+    future = pool.submit(_run)
     # done callbacks also fire on cancel, so a queued poll that never runs still frees its key
     future.add_done_callback(_release)
     return future
 
 
-def _stuck_poll_count(timeout: int) -> int:
-    """How many polls have been running for longer than ``timeout`` seconds."""
+def _poll_or_cancel(
+    connection: ExternalRunConnection, handle: ExternalRunLaunchHandle, cancel: bool
+) -> "ExternalRunStatus | None":
+    if cancel:
+        # A connection's cancel may return the engine's response, which the result has no field for.
+        connection.cancel(handle)
+        return None
+    return connection.poll(handle)
+
+
+def _stuck_poll_count(*, cancel: bool) -> int:
+    """How many polls, or with ``cancel`` cancels, have run longer than the time limit of the
+    request that sent them.
+    """
     now = time.monotonic()
     with _poll_pool_lock:
-        return sum(1 for submitted in _polls_in_flight.values() if now - submitted > timeout)
+        return sum(
+            1
+            for key, (limit, is_cancel) in _polls_in_flight.items()
+            if is_cancel == cancel and key in _polls_started and now > _polls_started[key] + limit
+        )
 
 
 def _connection_lookup_key(item: ExternalRunToPoll) -> tuple[str, str, str]:
@@ -864,7 +979,7 @@ def _build_connection(
     job_resources = repo_def.get_job(item.job_name).resource_defs
     if item.resource_key not in job_resources:
         raise DagsterInvariantViolationError(
-            f"Job {item.job_name} has no resource {item.resource_key!r} to poll external run"
+            f"Job {item.job_name} has no resource {item.resource_key!r} to reach external run"
             f" {item.handle.external_run_id} with."
         )
     required_keys = get_transitive_required_resource_keys({item.resource_key}, job_resources)
@@ -879,30 +994,34 @@ def _build_connection(
 
 
 def _poll_outcome(
-    poll: "Future[ExternalRunStatus] | PollError | None", timeout: int
+    poll: "Future[ExternalRunStatus | None] | PollError | None", timeout: int, action: str
 ) -> ExternalRunPollResult:
-    """The item's status, or why it could not be polled."""
+    """The item's status (None after a cancel), or why the ``action`` ("poll" or "cancel")
+    failed.
+    """
     if isinstance(poll, PollError):
         error = poll
     elif poll is None:
         error = PollError(
             kind=PollErrorKind.POLLER_BUSY,
-            message="an earlier poll of this handle is still running",
+            message=f"an earlier {action} of this handle is still running",
         )
     elif poll.cancelled():
+        # a cancel gets longer to start, since the host sends it once
+        waited = timeout + (CANCEL_START_WAIT_SECONDS if action == "cancel" else 0)
         error = PollError(
             kind=PollErrorKind.POLLER_BUSY,
-            message=f"poll was still queued when the {timeout}s batch deadline passed",
+            message=f"{action} was still queued when the {waited}s deadline passed",
         )
     elif not poll.done():
         error = PollError(
-            kind=PollErrorKind.TIMED_OUT, message=f"poll did not return within {timeout}s"
+            kind=PollErrorKind.TIMED_OUT, message=f"{action} did not return within {timeout}s"
         )
     else:
         try:
             return ExternalRunPollResult(status=poll.result())
         except Exception as e:
             error = PollError(
-                kind=PollErrorKind.POLL_FAILED, message=f"poll raised {type(e).__name__}: {e}"
+                kind=PollErrorKind.POLL_FAILED, message=f"{action} raised {type(e).__name__}: {e}"
             )
     return ExternalRunPollResult(status=None, error=error)
