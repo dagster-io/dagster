@@ -128,6 +128,36 @@ Using this endpoint, you could report to Dagster that an [external asset](/guide
   </tbody>
 </table>
 
+#### Test that your script sends the request
+
+A syntax check can pass even when a script never sends a request. These tests intercept `requests.post` and verify the full URL, JSON payload, content type, and token headers without contacting a server. They also check that an HTTP 400 response raises an error.
+
+Save the script above as `report_materialization.py`. In the same directory, create `test_report_materialization.py` with these imports.
+
+```python
+import json
+from unittest import mock
+
+import pytest
+import requests
+
+from report_materialization import report_materialization
+```
+
+Append the following tests to that file. Each successful call in this example sends one POST. If your script sends multiple requests, inspect `post.call_args_list` for the materialization request instead of asserting a single call.
+
+<CodeExample
+  path="docs_snippets/docs_snippets_tests/guides_tests/build_tests/external_assets_rest_tests/test_report_materialization.py"
+  startAfter="start_request_tests"
+  endBefore="end_request_tests"
+  language="python"
+  title="test_report_materialization.py"
+/>
+
+In an environment with `requests` and `pytest` installed, run `python -m pytest -q test_report_materialization.py` from the directory containing both files. Confirm that the tests pass.
+
+To check against a real deployment, run the script against a local `dagster dev` webserver and look for the materialization on the asset's page.
+
 #### Parameters
 
 Parameters can be passed in multiple ways and will be considered in the following order:
