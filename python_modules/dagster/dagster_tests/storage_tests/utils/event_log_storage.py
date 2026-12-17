@@ -3755,6 +3755,39 @@ class TestEventLogStorage:
                 "p3": {"dagster/a": "1", "dagster/b": "1"},
             }
 
+            # repeated partition keys return one entry per partition
+            assert storage.get_latest_tags_by_partition(
+                a,
+                dagster_event_type,
+                tag_keys=["dagster/a", "dagster/b"],
+                asset_partitions=["p1", "p1", "p2"],
+            ) == {
+                "p1": {"dagster/a": "2", "dagster/b": "2"},
+                "p2": {"dagster/a": "1", "dagster/b": "1"},
+            }
+
+            # partition keys combined with a cursor
+            assert storage.get_latest_tags_by_partition(
+                a,
+                dagster_event_type,
+                tag_keys=["dagster/a", "dagster/b"],
+                asset_partitions=["p1", "p2", "p3"],
+                before_cursor=t1,
+            ) == {
+                "p1": {"dagster/a": "1", "dagster/b": "1"},
+                "p2": {"dagster/a": "1", "dagster/b": "1"},
+            }
+            assert storage.get_latest_tags_by_partition(
+                a,
+                dagster_event_type,
+                tag_keys=["dagster/a", "dagster/b"],
+                asset_partitions=["p1", "p2", "p3"],
+                after_cursor=t1,
+            ) == {
+                "p1": {"dagster/a": "2", "dagster/b": "2"},
+                "p3": {"dagster/a": "1", "dagster/b": "1"},
+            }
+
             # before p1 rematerialized and p3 existed
             assert storage.get_latest_tags_by_partition(
                 a,
