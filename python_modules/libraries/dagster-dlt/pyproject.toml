@@ -35,6 +35,7 @@ test = [
     "dagster-graphql",
     "dagster-shared",
     "duckdb",
+    "dlt[snowflake]",
 ]
 
 [tool.uv]
