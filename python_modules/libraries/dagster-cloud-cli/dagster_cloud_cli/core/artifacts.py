@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import requests
+from urllib3.util.retry import Retry
 
 from dagster_cloud_cli.config_utils import (
     URL_ENV_VAR_NAME,
@@ -9,15 +10,38 @@ from dagster_cloud_cli.config_utils import (
     get_organization,
     get_user_token,
 )
+from dagster_cloud_cli.core.graphql_client import (
+    DEFAULT_BACKOFF_FACTOR,
+    DEFAULT_RETRIES,
+    DEFAULT_TIMEOUT,
+    PRESIGNED_URL_PUT_RETRY_STATUS_CODES,
+    create_graphql_requests_session,
+)
 from dagster_cloud_cli.core.headers.auth import DagsterCloudInstanceScope
 from dagster_cloud_cli.core.headers.impl import get_dagster_cloud_api_headers
 from dagster_cloud_cli.core.presigned_url import PresignedUrl
 from dagster_cloud_cli.gql import url_from_config
 
 
-def _dagster_cloud_http_client():
-    # indirection for mocking, could share a session
-    return requests
+def _retrying_session():
+    # POST retries are safe: the API POSTs only mint URLs and the upload overwrites its key.
+    return create_graphql_requests_session(
+        adapter_kwargs={
+            "max_retries": Retry(
+                total=DEFAULT_RETRIES,
+                backoff_factor=DEFAULT_BACKOFF_FACTOR,
+                status_forcelist=PRESIGNED_URL_PUT_RETRY_STATUS_CODES,
+                allowed_methods=["GET", "POST"],
+                # surface exhausted retries as HTTPError from raise_for_status
+                raise_on_status=False,
+            )
+        }
+    )
+
+
+def _dagster_cloud_http_client(session: requests.Session):
+    # indirection for mocking the Dagster+ API calls
+    return session
 
 
 def download_artifact(
@@ -29,21 +53,25 @@ def download_artifact(
     path: Path | str,
     deployment: str | None = None,
 ):
-    response = _dagster_cloud_http_client().post(
-        url=f"{url}/gen_artifact_get",
-        headers=get_dagster_cloud_api_headers(
-            api_token,
-            scope,
-            deployment_name=deployment,
-        ),
-        json={"key": key},
-    )
-    response.raise_for_status()
+    with _retrying_session() as session:
+        response = _dagster_cloud_http_client(session).post(
+            url=f"{url}/gen_artifact_get",
+            headers=get_dagster_cloud_api_headers(
+                api_token,
+                scope,
+                deployment_name=deployment,
+            ),
+            json={"key": key},
+            timeout=DEFAULT_TIMEOUT,
+        )
+        response.raise_for_status()
 
-    payload = response.json()
+        payload = response.json()
 
-    response = PresignedUrl(payload["url"]).request("GET")
-    response.raise_for_status()
+        response = PresignedUrl(payload["url"]).request(
+            "GET", session=session, timeout=DEFAULT_TIMEOUT
+        )
+        response.raise_for_status()
     Path(path).write_bytes(response.content)
 
 
@@ -58,26 +86,28 @@ def upload_artifact(
 ):
     upload_file = Path(path).resolve(strict=True)
 
-    response = _dagster_cloud_http_client().post(
-        url=f"{url}/gen_artifact_post",
-        headers=get_dagster_cloud_api_headers(
-            api_token,
-            scope,
-            deployment_name=deployment,
-        ),
-        json={"key": key},
-    )
-    response.raise_for_status()
-    payload = response.json()
+    with _retrying_session() as session:
+        response = _dagster_cloud_http_client(session).post(
+            url=f"{url}/gen_artifact_post",
+            headers=get_dagster_cloud_api_headers(
+                api_token,
+                scope,
+                deployment_name=deployment,
+            ),
+            json={"key": key},
+            timeout=DEFAULT_TIMEOUT,
+        )
+        response.raise_for_status()
+        payload = response.json()
 
-    response = requests.post(
-        payload["url"],
-        data=payload["fields"],
-        files={
-            "file": upload_file.open(),
-        },
-    )
-    response.raise_for_status()
+        with upload_file.open("rb") as f:
+            response = session.post(
+                payload["url"],
+                data=payload["fields"],
+                files={"file": f},
+                timeout=DEFAULT_TIMEOUT,
+            )
+        response.raise_for_status()
 
 
 def _resolve_org(passed_org: str | None) -> str:
