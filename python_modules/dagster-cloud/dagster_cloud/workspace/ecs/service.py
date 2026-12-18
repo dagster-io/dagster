@@ -80,7 +80,7 @@ class Service:
 
         service = self._description
         if service is None:
-            service = self.client.ecs.describe_services(
+            service = self.client.describe_services(
                 cluster=self.client.cluster_name,
                 services=[self.arn],
             ).get("services", [{}])[0]
@@ -119,7 +119,7 @@ class Service:
         if self._description is not None:
             return self._description["createdAt"].timestamp()
 
-        response = self.client.ecs.describe_services(
+        response = self.client.describe_services(
             cluster=self.client.cluster_name, services=[self.name]
         )
 

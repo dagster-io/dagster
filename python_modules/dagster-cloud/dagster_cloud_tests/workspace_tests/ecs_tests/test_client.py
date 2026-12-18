@@ -1355,3 +1355,94 @@ def test_service_discovery_no_refresh_without_role_arn():
     sd_client = client.service_discovery
     # Accessing multiple times returns the same client, no refresh logic involved
     assert client.service_discovery is sd_client
+
+
+def test_wait_for_new_service_retries_throttled_polls():
+    client = Client(
+        cluster_name="test",
+        service_discovery_namespace_id="fake-namespace",
+        log_group="fake-log-group",
+        grace_period=0,
+    )
+    client._check_for_stopped_tasks = mock.MagicMock(return_value=[])  # ty: ignore[invalid-assignment]
+    client._check_all_essential_containers_are_running = mock.MagicMock(  # ty: ignore[invalid-assignment]
+        return_value=True
+    )
+    service = Service(client=client, arn="arn:aws:ecs:us-east-1:1234567890:service/my_service")
+
+    real_sleep = asyncio.sleep
+
+    async def no_sleep(_):
+        await real_sleep(0)
+
+    with (
+        mock.patch("dagster_cloud.workspace.ecs.client.asyncio.sleep", side_effect=no_sleep),
+        Stubber(client.ecs) as stubber,
+    ):
+        # Throttled in wait_for_new_service's own poll...
+        for _ in range(3):
+            stubber.add_client_error("describe_services", service_error_code="ThrottlingException")
+        stubber.add_response(
+            "describe_services", {"services": [{"desiredCount": 1, "runningCount": 0}]}
+        )
+        # ...and in every call check_service_has_running_tasks makes.
+        stubber.add_client_error("describe_services", service_error_code="ThrottlingException")
+        stubber.add_response(
+            "describe_services", {"services": [{"desiredCount": 1, "runningCount": 1}]}
+        )
+        stubber.add_client_error("list_tasks", service_error_code="ThrottlingException")
+        stubber.add_response(
+            "describe_services", {"services": [{"desiredCount": 1, "runningCount": 1}]}
+        )
+        stubber.add_response("list_tasks", {"taskArns": ["my_task"]})
+        # A throttled describe_tasks keeps the tasks found earlier in the same poll.
+        stubber.add_client_error("describe_tasks", service_error_code="ThrottlingException")
+        stubber.add_response("describe_tasks", {"tasks": [{"lastStatus": "RUNNING"}]})
+
+        assert asyncio.run(client.wait_for_new_service(service, "my_container")) == "my_task"
+        stubber.assert_no_pending_responses()
+
+        # Non-throttling errors still fail the wait immediately.
+        stubber.add_client_error("describe_services", service_error_code="AccessDeniedException")
+        with pytest.raises(botocore.exceptions.ClientError, match="AccessDeniedException"):
+            asyncio.run(client.wait_for_new_service(service, "my_container"))
+
+    # Throttling past the timeout fails instead of polling forever.
+    with (
+        mock.patch("dagster_cloud.workspace.ecs.client.asyncio.sleep", side_effect=no_sleep),
+        mock.patch("dagster_cloud.workspace.ecs.client.time") as mock_time,
+        Stubber(client.ecs) as stubber,
+    ):
+        mock_time.time.side_effect = chain([0, 1], cycle([client.timeout + 1]))
+        stubber.add_client_error("describe_services", service_error_code="ThrottlingException")
+        stubber.add_client_error("describe_services", service_error_code="ThrottlingException")
+        with pytest.raises(Exception, match="Timed out waiting for service my_service"):
+            asyncio.run(client.wait_for_new_service(service, "my_container"))
+
+
+def test_describe_services_retries_throttling(client, stubber):
+    response = {"services": [{"serviceName": "my_service", "status": "ACTIVE"}]}
+    with mock.patch("dagster_cloud.workspace.ecs.client.time.sleep") as mock_sleep:
+        stubber.add_client_error("describe_services", service_error_code="ThrottlingException")
+        stubber.add_client_error("describe_services", service_error_code="ThrottlingException")
+        stubber.add_response("describe_services", response)
+        assert client.describe_services(cluster="test", services=["my_service"]) == response
+        assert mock_sleep.call_count == 2
+
+        # Gives up after the max attempts.
+        mock_sleep.reset_mock()
+        for _ in range(8):
+            stubber.add_client_error("describe_services", service_error_code="ThrottlingException")
+        with pytest.raises(botocore.exceptions.ClientError, match="ThrottlingException"):
+            client.describe_services(cluster="test", services=["my_service"])
+        assert mock_sleep.call_count == 7
+
+        # Doesn't retry other errors.
+        mock_sleep.reset_mock()
+        stubber.add_client_error(
+            "describe_services", service_error_code="InvalidParameterException"
+        )
+        with pytest.raises(botocore.exceptions.ClientError, match="InvalidParameterException"):
+            client.describe_services(cluster="test", services=["my_service"])
+        assert mock_sleep.call_count == 0
+        stubber.assert_no_pending_responses()
