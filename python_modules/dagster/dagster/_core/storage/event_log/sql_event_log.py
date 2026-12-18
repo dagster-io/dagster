@@ -1997,6 +1997,10 @@ class SqlEventLogStorage(EventLogStorage):
 
         return set([cast("str", row[0]) for row in results])
 
+    # Above this many (event type, partition) pairs, a single GROUP BY query is
+    # cheaper than one index probe per pair.
+    _LATEST_EVENT_IDS_PER_PARTITION_PROBE_LIMIT = 100
+
     def _latest_event_ids_by_partition_subquery(
         self,
         asset_key: AssetKey,
@@ -2008,6 +2012,67 @@ class SqlEventLogStorage(EventLogStorage):
         """Subquery for locating the latest event ids by partition for a given asset key and set
         of event types.
         """
+        if asset_partitions:
+            # De-duplicate while preserving order: the GROUP BY form below
+            # returns one row per partition even if a partition is repeated.
+            partitions = list(dict.fromkeys(asset_partitions))
+            if (
+                len(partitions) * len(event_types)
+                <= self._LATEST_EVENT_IDS_PER_PARTITION_PROBE_LIMIT
+            ):
+                # For a short, explicit partition list, probe for the latest
+                # event of each (event type, partition) pair with
+                # ORDER BY id DESC LIMIT 1. That walks
+                # idx_events_by_asset_partition backwards and stops at the
+                # first row, so the cost is independent of how much history a
+                # partition has accumulated. The GROUP BY max(id) form below
+                # instead reads every historical row for the partition (on
+                # Postgres, ~1s per call for a partition with ~39k
+                # materializations; see #34628).
+                assets_details = self._get_assets_details([asset_key])
+                probes = []
+                for event_type in event_types:
+                    for partition in partitions:
+                        probe = db_select(
+                            [
+                                SqlEventLogStorageTable.c.dagster_event_type,
+                                SqlEventLogStorageTable.c.partition,
+                                SqlEventLogStorageTable.c.id,
+                            ]
+                        ).where(
+                            db.and_(
+                                SqlEventLogStorageTable.c.asset_key == asset_key.to_string(),
+                                SqlEventLogStorageTable.c.partition == partition,
+                                SqlEventLogStorageTable.c.dagster_event_type == event_type.value,
+                            )
+                        )
+                        if before_cursor is not None:
+                            probe = probe.where(SqlEventLogStorageTable.c.id < before_cursor)
+                        if after_cursor is not None:
+                            probe = probe.where(SqlEventLogStorageTable.c.id > after_cursor)
+                        probe = self._add_assets_wipe_filter_to_query(
+                            probe, assets_details, [asset_key]
+                        )
+                        probe = probe.order_by(SqlEventLogStorageTable.c.id.desc()).limit(1)
+                        # Wrap each probe in a subquery: some dialects (SQLite)
+                        # reject parenthesized SELECTs in a compound query, and
+                        # the LIMIT keeps the probe from being flattened into a
+                        # scan on the others.
+                        probe_subquery = db_subquery(probe, "latest_event_id_probe")
+                        probes.append(
+                            db_select(
+                                [
+                                    probe_subquery.c.dagster_event_type,
+                                    probe_subquery.c.partition,
+                                    probe_subquery.c.id,
+                                ]
+                            )
+                        )
+                return db_subquery(
+                    db.union_all(*probes),
+                    "latest_event_ids_by_partition_subquery",
+                )
+
         query = db_select(
             [
                 SqlEventLogStorageTable.c.dagster_event_type,
