@@ -34,6 +34,7 @@ from dagster._core.definitions.automation_tick_evaluation_context import (
 from dagster._core.definitions.events import AssetKey, AssetKeyPartitionKey
 from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster._core.definitions.partitions.definition import (
+    DynamicPartitionsDefinition,
     PartitionsDefinition,
     TimeWindowPartitionsDefinition,
 )
@@ -42,7 +43,11 @@ from dagster._core.definitions.partitions.mapping import (
     TimeWindowPartitionMapping,
 )
 from dagster._core.definitions.partitions.partition_key_range import PartitionKeyRange
-from dagster._core.definitions.partitions.subset import PartitionsSubset, TimeWindowPartitionsSubset
+from dagster._core.definitions.partitions.subset import (
+    KeyRangesPartitionsSubset,
+    PartitionsSubset,
+    TimeWindowPartitionsSubset,
+)
 from dagster._core.definitions.run_request import RunRequest
 from dagster._core.definitions.selector import PartitionsByAssetSelector
 from dagster._core.definitions.timestamp import TimestampWithTimezone
@@ -63,6 +68,7 @@ from dagster._core.storage.tags import (
     PARTITION_NAME_TAG,
     WILL_RETRY_TAG,
 )
+from dagster._core.types.pagination import PaginatedResults
 from dagster._core.utils import make_new_run_id, toposort
 from dagster._core.workspace.context import BaseWorkspaceRequestContext, IWorkspaceProcessContext
 from dagster._serdes import whitelist_for_serdes
@@ -607,6 +613,24 @@ class AssetBackfillData(NamedTuple):
         dynamic_partitions_store: DynamicPartitionsStore,
         backfill_start_timestamp: float,
     ) -> "AssetBackfillData":
+        # Automation requests can carry KeyRangesPartitionsSubsets, but the backfill daemon compares
+        # the target against subsets of the definition's native type, and that equality is type-strict.
+        subsets_by_key = asset_graph_subset.partitions_subsets_by_asset_key
+        if any(isinstance(subset, KeyRangesPartitionsSubset) for subset in subsets_by_key.values()):
+            caching_store = _KeyListCachingDynamicPartitionsStore(dynamic_partitions_store)
+            with partition_loading_context(
+                effective_dt=datetime_from_timestamp(backfill_start_timestamp),
+                dynamic_partitions_store=caching_store,
+            ):
+                asset_graph_subset = AssetGraphSubset(
+                    partitions_subsets_by_asset_key={
+                        key: _expand_key_ranges_subset(subset, caching_store)
+                        if isinstance(subset, KeyRangesPartitionsSubset)
+                        else subset
+                        for key, subset in subsets_by_key.items()
+                    },
+                    non_partitioned_asset_keys=asset_graph_subset.non_partitioned_asset_keys,
+                )
         return cls.empty(asset_graph_subset, backfill_start_timestamp, dynamic_partitions_store)
 
     def serialize(
@@ -635,6 +659,77 @@ class AssetBackfillData(NamedTuple):
                 ),
             }
         return json.dumps(storage_dict)
+
+
+class _KeyListCachingDynamicPartitionsStore(DynamicPartitionsStore):
+    """Reads each dynamic definition's keys once and answers lookups from that list.
+
+    Expanding many key ranges otherwise re-reads the full key list and looks up each endpoint
+    separately, once per range.
+    """
+
+    def __init__(self, store: DynamicPartitionsStore):
+        self._store = store
+        self._keys_by_name: dict[str, Sequence[str]] = {}
+        self._index_by_key_by_name: dict[str, Mapping[str, int]] = {}
+
+    def get_dynamic_partitions(self, partitions_def_name: str) -> Sequence[str]:
+        if partitions_def_name not in self._keys_by_name:
+            keys = tuple(self._store.get_dynamic_partitions(partitions_def_name))
+            self._keys_by_name[partitions_def_name] = keys
+            self._index_by_key_by_name[partitions_def_name] = {key: i for i, key in enumerate(keys)}
+        return self._keys_by_name[partitions_def_name]
+
+    def get_partition_key_index(self, partitions_def_name: str) -> Mapping[str, int]:
+        self.get_dynamic_partitions(partitions_def_name)
+        return self._index_by_key_by_name[partitions_def_name]
+
+    def has_dynamic_partition(self, partitions_def_name: str, partition_key: str) -> bool:
+        return partition_key in self.get_partition_key_index(partitions_def_name)
+
+    def get_existing_dynamic_partitions(
+        self, partitions_def_name: str, partition_keys: Sequence[str]
+    ) -> Set[str]:
+        index_by_key = self.get_partition_key_index(partitions_def_name)
+        return {key for key in partition_keys if key in index_by_key}
+
+    def get_paginated_dynamic_partitions(
+        self,
+        partitions_def_name: str,
+        limit: int,
+        ascending: bool,
+        cursor: str | None = None,
+    ) -> PaginatedResults[str]:
+        return self._store.get_paginated_dynamic_partitions(
+            partitions_def_name=partitions_def_name, limit=limit, ascending=ascending, cursor=cursor
+        )
+
+    def get_dynamic_partitions_definition_id(self, partitions_def_name: str) -> str:
+        return self._store.get_dynamic_partitions_definition_id(partitions_def_name)
+
+
+def _expand_key_ranges_subset(
+    subset: KeyRangesPartitionsSubset, store: _KeyListCachingDynamicPartitionsStore
+) -> PartitionsSubset:
+    """Expand to the definition's native subset type, or leave as-is if a range endpoint was deleted."""
+    partitions_def = subset.partitions_definition
+    if not all(
+        partitions_def.has_partition_key(key_range.start)
+        and partitions_def.has_partition_key(key_range.end)
+        for key_range in subset.key_ranges
+    ):
+        return subset
+    if not isinstance(partitions_def, DynamicPartitionsDefinition) or partitions_def.name is None:
+        return partitions_def.subset_with_partition_keys(subset.get_partition_keys())
+
+    # Named dynamic keys are insertion-ordered, so a range is a contiguous slice.
+    keys = store.get_dynamic_partitions(partitions_def.name)
+    index_by_key = store.get_partition_key_index(partitions_def.name)
+    return partitions_def.subset_with_partition_keys(
+        key
+        for key_range in subset.key_ranges
+        for key in keys[index_by_key[key_range.start] : index_by_key[key_range.end] + 1]
+    )
 
 
 def create_asset_backfill_data_from_asset_partitions(
