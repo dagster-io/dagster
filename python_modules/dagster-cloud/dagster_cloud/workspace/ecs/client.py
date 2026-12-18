@@ -3,6 +3,7 @@ import datetime
 import json
 import logging
 import os
+import random
 import time
 import uuid
 from collections.abc import Collection, Mapping, Sequence
@@ -57,7 +58,39 @@ ECS_EXEC_LINUX_PARAMETERS = {
 
 # The pool is sized to the launcher's wait executor so concurrent polls reuse connections
 # instead of opening and discarding one per call.
-config = Config(retries={"max_attempts": 50, "mode": "standard"}, max_pool_connections=32)
+# Adaptive mode also slows the client's own request rate when ECS throttles it.
+config = Config(retries={"max_attempts": 50, "mode": "adaptive"}, max_pool_connections=32)
+
+# botocore stops retrying once a client's shared retry quota runs out, so a burst of throttles
+# still surfaces as errors; the ECS calls below retry those themselves.
+_THROTTLING_ERROR_CODES = frozenset(
+    {"ThrottlingException", "Throttling", "RequestLimitExceeded", "TooManyRequestsException"}
+)
+THROTTLE_BACKOFF_BASE_SECONDS = 1
+THROTTLE_BACKOFF_MAX_SECONDS = 30
+DESCRIBE_SERVICES_THROTTLE_MAX_ATTEMPTS = 8
+
+WAIT_FOR_SERVICE_POLL_SECONDS = 10
+RUNNING_TASKS_POLL_SECONDS = 20
+
+
+def is_throttling_error(error: BaseException) -> bool:
+    return (
+        isinstance(error, ClientError)
+        and error.response.get("Error", {}).get("Code") in _THROTTLING_ERROR_CODES
+    )
+
+
+def throttle_backoff_seconds(attempt: int) -> float:
+    """Exponential backoff with full jitter, so concurrent pollers don't retry in lockstep."""
+    return random.uniform(
+        0, min(THROTTLE_BACKOFF_MAX_SECONDS, THROTTLE_BACKOFF_BASE_SECONDS * 2**attempt)
+    )
+
+
+def throttled_poll_interval_seconds(poll_seconds: float) -> float:
+    """At least the normal poll interval, plus jitter to spread out concurrent pollers."""
+    return poll_seconds + random.uniform(0, poll_seconds)
 
 
 def get_debug_ecs_prompt(cluster: str, task_arn: str) -> str:
@@ -566,7 +599,7 @@ class Client:
                     # that live in another cluster, so confirm each one is active here. Checking
                     # the handful of tagged ARNs directly is far cheaper than listing the whole
                     # cluster, which this method is called for once per location per reconcile.
-                    services = self._describe_active_services_in_cluster(tagged_arns)
+                    services = self._describe_active_services_in_cluster(tagged_arns, logger)
             else:
                 filtered_services = [
                     service
@@ -580,11 +613,33 @@ class Client:
             for page in service_paginator.paginate(
                 cluster=self.cluster_name, PaginationConfig={"PageSize": ECS_LIST_PAGE_SIZE}
             ):
-                services.extend(self._describe_active_services(page.get("serviceArns")))
+                services.extend(self._describe_active_services(page.get("serviceArns"), logger))
 
         return services
 
-    def _describe_active_services(self, service_arns: Sequence[str]) -> list[Service]:
+    def describe_services(self, logger=None, **kwargs) -> Mapping[str, Any]:
+        """``ecs.describe_services``, retrying throttling errors with jittered backoff."""
+        logger = logger or logging.getLogger("dagster_cloud.EcsClient")
+        attempt = 0
+        while True:
+            try:
+                return self.ecs.describe_services(**kwargs)
+            except ClientError as error:
+                attempt += 1
+                if (
+                    not is_throttling_error(error)
+                    or attempt >= DESCRIBE_SERVICES_THROTTLE_MAX_ATTEMPTS
+                ):
+                    raise
+                logger.warning(
+                    f"ECS throttled DescribeServices for {kwargs.get('services')}"
+                    f" (attempt {attempt}), retrying"
+                )
+                time.sleep(throttle_backoff_seconds(attempt))
+
+    def _describe_active_services(
+        self, service_arns: Sequence[str], logger: logging.Logger | None = None
+    ) -> list[Service]:
         """Describe services (with tags) in batches of ten, keeping ACTIVE ones in input order.
 
         Handles built from the descriptions answer tags, registry ARN and create time without
@@ -592,7 +647,8 @@ class Client:
         """
         descriptions: dict[str, Mapping[str, Any]] = {}
         for start in range(0, len(service_arns), ECS_DESCRIBE_SERVICES_MAX_BATCH):
-            response = self.ecs.describe_services(
+            response = self.describe_services(
+                logger=logger,
                 cluster=self.cluster_name,
                 services=service_arns[start : start + ECS_DESCRIBE_SERVICES_MAX_BATCH],
                 include=["TAGS"],
@@ -612,13 +668,16 @@ class Client:
             if (name := arn.split("/")[-1]) in descriptions
         ]
 
-    def _describe_active_services_in_cluster(self, service_arns: Sequence[str]) -> list[Service]:
+    def _describe_active_services_in_cluster(
+        self, service_arns: Sequence[str], logger: logging.Logger | None = None
+    ) -> list[Service]:
         return self._describe_active_services(
             [
                 arn
                 for arn in service_arns
                 if self._service_arn_cluster(arn) in (None, self.cluster_name)
-            ]
+            ],
+            logger,
         )
 
     @staticmethod
@@ -747,11 +806,23 @@ class Client:
         while True:
             # Boto calls block, and many services are awaited concurrently on one event loop,
             # so every synchronous call in the wait path runs on a thread.
-            response = await asyncio.to_thread(
-                self.ecs.describe_services,
-                cluster=self.cluster_name,
-                services=[service_name],
-            )
+            try:
+                response = await asyncio.to_thread(
+                    self.ecs.describe_services,
+                    cluster=self.cluster_name,
+                    services=[service_name],
+                )
+            except ClientError as error:
+                if not is_throttling_error(error):
+                    raise
+                if time.time() - start_time >= self.timeout:
+                    raise Exception(
+                        f"Timed out waiting for service {service_name}: ECS kept throttling"
+                        " DescribeServices."
+                    ) from error
+                logger.warning(f"ECS throttled DescribeServices for {service_name}, retrying")
+                await asyncio.sleep(throttled_poll_interval_seconds(WAIT_FOR_SERVICE_POLL_SECONDS))
+                continue
             if response.get("services"):
                 running_tasks = await self.check_service_has_running_tasks(
                     service_name,
@@ -783,7 +854,7 @@ class Client:
                     f"ECS DescribeServices API returned failures: {json.dumps(failures)}"
                 )
 
-            await asyncio.sleep(10)
+            await asyncio.sleep(WAIT_FOR_SERVICE_POLL_SECONDS)
 
     def _raise_failed_task(self, task, container_name, logger):
         task_arn = task["taskArn"]
@@ -821,94 +892,44 @@ class Client:
         tasks_to_track = None
 
         while start_time + self.timeout > time.time():
-            # Check for running tasks to track
-            if not tasks_to_track:
-                services = await asyncio.to_thread(
-                    self.ecs.describe_services,
-                    cluster=self.cluster_name,
-                    services=[service_name],
-                )
-                if not services or not services.get("services"):
-                    raise Exception(
-                        f"Service description not found for {self.cluster_name}/{service_name}"
+            running_tasks = None
+            # Assign tasks_to_track before the next call, so a throttle there doesn't lose it.
+            try:
+                if not tasks_to_track:
+                    tasks_to_track = await self._find_tasks_to_track(
+                        service_name, container_name, start_time, logger
                     )
+                if tasks_to_track:
+                    tasks_to_track, running_tasks = await self._check_tracked_tasks(
+                        tasks_to_track, container_name, logger
+                    )
+            except ClientError as error:
+                if not is_throttling_error(error):
+                    raise
+                # A throttled poll means "not ready yet"; keep polling until the timeout.
+                logger.warning(f"ECS throttled a poll for service {service_name}, retrying")
+                await asyncio.sleep(throttled_poll_interval_seconds(RUNNING_TASKS_POLL_SECONDS))
+                continue
 
-                service = services["services"][0]
-                desired_count = service.get("desiredCount")
-                running_count = service.get("runningCount")
-
-                # If the service has reached the desired count, we can start tracking the tasks
-                if desired_count and (desired_count > 0) and (desired_count == running_count):
-                    running_tasks = (
-                        await asyncio.to_thread(
-                            self.ecs.list_tasks,
-                            cluster=self.cluster_name,
-                            serviceName=service_name,
-                            desiredStatus="RUNNING",
-                        )
-                    ).get("taskArns")
-
-                    if running_tasks:
-                        tasks_to_track = running_tasks
-
-            if not tasks_to_track and time.time() > start_time + STOPPED_TASK_GRACE_PERIOD:
-                # If there are still no running_tasks tasks after a certain grace period, check for stopped tasks
-                stopped_tasks = await asyncio.to_thread(self._check_for_stopped_tasks, service_name)
-                if stopped_tasks:
-                    latest_stopped_task = stopped_tasks[0]
-                    stopped_reason = latest_stopped_task.get("stoppedReason", "")
-
-                    if is_transient_task_stopped_reason(stopped_reason):
-                        logger.warning(
-                            f"Task stopped with a transient stoppedReason: {stopped_reason} - waiting for the service to launch a new task"
-                        )
-                    else:
-                        self._raise_failed_task(stopped_tasks[0], container_name, logger)
-
-            if tasks_to_track:
-                tasks = (
+            if running_tasks:
+                if service_registry_arn and self.uses_cross_account_service_discovery:
                     await asyncio.to_thread(
-                        self.ecs.describe_tasks, cluster=self.cluster_name, tasks=tasks_to_track
+                        self._register_service_discovery_instances,
+                        tasks=running_tasks,
+                        service_registry_arn=service_registry_arn,
+                        logger=logger,
                     )
-                ).get("tasks")
+                return check.not_none(tasks_to_track)
 
-                # Wait for all tasks essential containers to be running
-                all_tasks_running = len(tasks) > 0
-                for task in tasks:
-                    if task.get("lastStatus") == "RUNNING":
-                        if not await asyncio.to_thread(
-                            self._check_all_essential_containers_are_running, task
-                        ):
-                            all_tasks_running = False
-                    elif task.get("lastStatus") == "STOPPED":
-                        stopped_reason = task.get("stoppedReason", "")
-                        if is_transient_task_stopped_reason(stopped_reason):
-                            logger.warning(
-                                f"Running task stopped with a transient stoppedReason: {stopped_reason} - waiting for the service to launch a new task"
-                            )
-                            tasks_to_track = []
-                            all_tasks_running = False
-                        else:
-                            self._raise_failed_task(task, container_name, logger)
-
-                if all_tasks_running:
-                    if service_registry_arn and self.uses_cross_account_service_discovery:
-                        await asyncio.to_thread(
-                            self._register_service_discovery_instances,
-                            tasks=tasks,
-                            service_registry_arn=service_registry_arn,
-                            logger=logger,
-                        )
-                    return tasks_to_track
-
-            await asyncio.sleep(20)
+            await asyncio.sleep(RUNNING_TASKS_POLL_SECONDS)
 
         # Fetch the service event logs to try to get some clue about why the service never spun
         # up any tasks
         service_events_str = ""
         try:
             response = await asyncio.to_thread(
-                self.ecs.describe_services,
+                self.describe_services,
+                logger=logger,
                 cluster=self.cluster_name,
                 services=[service_name],
             )
@@ -923,6 +944,84 @@ class Client:
             f"Timed out waiting for a running task for service: {service_name}."
             f" {service_events_str}"
         )
+
+    async def _find_tasks_to_track(
+        self, service_name, container_name, start_time, logger
+    ) -> list[str] | None:
+        """The service's running task ARNs once it reaches its desired count, else None."""
+        services = await asyncio.to_thread(
+            self.ecs.describe_services,
+            cluster=self.cluster_name,
+            services=[service_name],
+        )
+        if not services or not services.get("services"):
+            raise Exception(f"Service description not found for {self.cluster_name}/{service_name}")
+
+        service = services["services"][0]
+        desired_count = service.get("desiredCount")
+        running_count = service.get("runningCount")
+
+        tasks_to_track = None
+        # If the service has reached the desired count, we can start tracking the tasks
+        if desired_count and (desired_count > 0) and (desired_count == running_count):
+            running_tasks = (
+                await asyncio.to_thread(
+                    self.ecs.list_tasks,
+                    cluster=self.cluster_name,
+                    serviceName=service_name,
+                    desiredStatus="RUNNING",
+                )
+            ).get("taskArns")
+
+            if running_tasks:
+                tasks_to_track = running_tasks
+
+        if not tasks_to_track and time.time() > start_time + STOPPED_TASK_GRACE_PERIOD:
+            # If there are still no running_tasks tasks after a certain grace period, check for stopped tasks
+            stopped_tasks = await asyncio.to_thread(self._check_for_stopped_tasks, service_name)
+            if stopped_tasks:
+                latest_stopped_task = stopped_tasks[0]
+                stopped_reason = latest_stopped_task.get("stoppedReason", "")
+
+                if is_transient_task_stopped_reason(stopped_reason):
+                    logger.warning(
+                        f"Task stopped with a transient stoppedReason: {stopped_reason} - waiting for the service to launch a new task"
+                    )
+                else:
+                    self._raise_failed_task(stopped_tasks[0], container_name, logger)
+
+        return tasks_to_track
+
+    async def _check_tracked_tasks(
+        self, tasks_to_track, container_name, logger
+    ) -> tuple[list[str], list[Mapping[str, Any]] | None]:
+        """Returns the task ARNs to keep tracking, plus their descriptions once all are running."""
+        tasks = (
+            await asyncio.to_thread(
+                self.ecs.describe_tasks, cluster=self.cluster_name, tasks=tasks_to_track
+            )
+        ).get("tasks")
+
+        # Wait for all tasks essential containers to be running
+        all_tasks_running = len(tasks) > 0
+        for task in tasks:
+            if task.get("lastStatus") == "RUNNING":
+                if not await asyncio.to_thread(
+                    self._check_all_essential_containers_are_running, task
+                ):
+                    all_tasks_running = False
+            elif task.get("lastStatus") == "STOPPED":
+                stopped_reason = task.get("stoppedReason", "")
+                if is_transient_task_stopped_reason(stopped_reason):
+                    logger.warning(
+                        f"Running task stopped with a transient stoppedReason: {stopped_reason} - waiting for the service to launch a new task"
+                    )
+                    tasks_to_track = []
+                    all_tasks_running = False
+                else:
+                    self._raise_failed_task(task, container_name, logger)
+
+        return tasks_to_track, (tasks if all_tasks_running else None)
 
     # ---- Cross-account service discovery -------------------------------------------------------
 
