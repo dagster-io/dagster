@@ -291,9 +291,12 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
         with self.index_transaction() as conn:
             event_ids = self._insert_events_with_notify(conn, events)
             planned_assets: dict[str, tuple[EventLogEntry, int]] = {}
-            for i, (event, event_id) in enumerate(zip(events, event_ids, strict=True)):
+            for event, event_id in zip(events, event_ids, strict=True):
                 asset_key = event.get_dagster_event().asset_key
-                if i not in planned_check_rows and asset_key:
+                if (
+                    event.dagster_event_type == DagsterEventType.ASSET_MATERIALIZATION_PLANNED
+                    and asset_key
+                ):
                     # one upsert per key; the last event wins, as when stored one at a time
                     planned_assets[asset_key.to_string()] = (event, event_id)
             if planned_assets:
@@ -467,7 +470,8 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
     def has_secondary_index(self, name: str) -> bool:
         if name in self._secondary_index_cache:
             return self._secondary_index_cache[name]
-        return super().has_secondary_index(name)  # fills the cache on its connection
+        with self.index_connection() as conn:
+            return self._has_secondary_index_on_connection(conn, name)
 
     def _has_secondary_index_on_connection(self, conn: Connection, name: str) -> bool:
         if name not in self._secondary_index_cache:
