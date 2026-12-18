@@ -187,6 +187,22 @@ def test_normalize_artifact_key_path(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert ".." not in leading
     assert leading == os.fspath((tmp_path / "dbt" / "prod-state" / "manifest.json").resolve())
 
+    # Symlinks crossed by '..' must resolve against the symlink target, not the link parent
+    other_child = tmp_path / "other" / "child"
+    other_child.mkdir(parents=True)
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    (repo_dir / "link").symlink_to(other_child)
+    via_symlink = artifacts.normalize_artifact_key_path(
+        repo_dir / "link" / ".." / "dbt" / "analytics" / "prod-state" / "manifest.json",
+        key_prefix="org-scoped/",
+    )
+    expected_other = (
+        tmp_path / "other" / "dbt" / "analytics" / "prod-state" / "manifest.json"
+    ).resolve()
+    assert via_symlink == f"org-scoped/{os.fspath(expected_other)}"
+    assert os.fspath(repo_dir / "dbt") not in via_symlink
+
 
 # ##### HELPERS
 

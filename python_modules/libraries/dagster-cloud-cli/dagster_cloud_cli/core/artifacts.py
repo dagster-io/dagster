@@ -154,10 +154,33 @@ def normalize_artifact_key_path(path: Path, key_prefix: str = "") -> str:
     Presigned HTTP URLs collapse '..' segments during requests, which breaks
     downloads when an artifact was uploaded under a key with literal '..'.
     """
-    normalized = Path(os.path.normpath(path))
-    if ".." in normalized.parts:
-        normalized = path.resolve()
-    return f"{key_prefix}{os.fspath(normalized)}"
+    return f"{key_prefix}{os.fspath(_collapse_dotdot_preserving_symlinks(path))}"
+
+
+def _collapse_dotdot_preserving_symlinks(path: Path) -> Path:
+    if ".." not in path.parts:
+        return path
+
+    parts: list[str] = []
+    anchor = path.anchor
+    for part in path.parts:
+        if part == ".":
+            continue
+        if part != "..":
+            parts.append(part)
+            continue
+        if not parts or parts[-1] == ".." or parts[-1] == anchor:
+            return path.resolve()
+        candidate = Path(*parts)
+        if candidate.is_symlink():
+            resolved = candidate.resolve()
+            anchor = resolved.anchor
+            parts = list(resolved.parts)
+            if not parts or parts[-1] == anchor:
+                return path.resolve()
+        parts.pop()
+
+    return Path(*parts) if parts else Path(".")
 
 
 def upload_organization_artifact(
