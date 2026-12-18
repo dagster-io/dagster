@@ -87,6 +87,12 @@ def raw_line(names: str, key_type: str, *fields: bytes) -> str:
             id="non_ascii_hashed_line",
         ),
         pytest.param(
+            [line("|1|not-a-hashed-name", OTHER_KEY), line("gw.example.com", KEY)],
+            "gw.example.com",
+            [KEY],
+            id="hashed_name_without_salt_and_hash",
+        ),
+        pytest.param(
             [raw_line("gw.example.com", "ssh-ed25519", b"short"), line("gw.example.com", KEY)],
             "gw.example.com",
             [KEY],
@@ -97,6 +103,12 @@ def raw_line(names: str, key_type: str, *fields: bytes) -> str:
             "gw.example.com",
             [KEY],
             id="corrupt_rsa_key",
+        ),
+        pytest.param(
+            ["gw.example.com ssh-ed25519 !!!not-base64!!!", line("gw.example.com", KEY)],
+            "gw.example.com",
+            [KEY],
+            id="key_not_base64",
         ),
         pytest.param(
             [line("gw.example.com", KEY), line("gw.example.com", OTHER_KEY)],
