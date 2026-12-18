@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import random
 import string
@@ -41,10 +42,23 @@ class PipesS3ContextInjector(PipesContextInjector):
         self.client.put_object(
             Body=json.dumps(context).encode("utf-8"), Bucket=self.bucket, Key=key
         )
+        workload_failed = False
         try:
             yield {"bucket": self.bucket, "key": key}
+        except BaseException:
+            workload_failed = True
+            raise
         finally:
-            self.client.delete_object(Bucket=self.bucket, Key=key)
+            try:
+                self.client.delete_object(Bucket=self.bucket, Key=key)
+            except Exception:
+                if not workload_failed:
+                    raise
+                logging.getLogger(__name__).exception(
+                    "Failed to delete temporary S3 context object s3://%s/%s after workload failure",
+                    self.bucket,
+                    key,
+                )
 
     def no_messages_debug_text(self) -> str:
         return (
