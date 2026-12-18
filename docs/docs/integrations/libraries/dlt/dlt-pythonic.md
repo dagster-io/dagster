@@ -120,7 +120,7 @@ In this example, we'll use the [GitHub source](https://dlthub.com/docs/dlt-ecosy
    * Read https://dlthub.com/docs/walkthroughs/create-a-pipeline for more information
    ```
 
-This downloaded the code required to collect data from the GitHub API. It also created a `requirements.txt` and a `.dlt/` configuration directory. These files can be removed, as we will configure our pipelines through Dagster, however, you may still find it informative to reference.
+This downloaded the code required to collect data from the GitHub API. It also created a `requirements.txt` and a `.dlt/` configuration directory. These files can be removed, as we will configure our pipelines through Dagster and supply secrets with environment variables (see the next step). In particular, don't commit or deploy `.dlt/secrets.toml`.
 
 ```bash
 $ tree -a
@@ -142,7 +142,9 @@ $ tree -a
 
 ## Step 3: Define dlt environment variables
 
-This integration manages connections and secrets using environment variables as `dlt`. The `dlt` library can infer required environment variables used by its sources and resources. Refer to [dlt's Secrets and Configs](https://dlthub.com/docs/general-usage/credentials/configuration) documentation for more information.
+dlt can read secrets from several places, including `.dlt/secrets.toml`, vault providers, and environment variables. **We recommend using environment variables** for any dlt pipeline run by Dagster: Dagster+ manages them per deployment and per scope (full, branch, and local), so there is no secrets file to ship with your code.
+
+dlt maps each config value to an environment variable by joining its section path with double underscores, in uppercase (for example, `SOURCES__GITHUB__ACCESS_TOKEN` for the `access_token` argument of the `github` source). Any source argument defaulting to `dlt.secrets.value` or `dlt.config.value` can be set this way. Refer to [dlt's Secrets and Configs](https://dlthub.com/docs/general-usage/credentials/configuration) documentation for the full lookup rules.
 
 In the example we've been using:
 
@@ -151,7 +153,7 @@ In the example we've been using:
 
 This results in the following required environment variables:
 
-```bash
+```bash title=".env"
 SOURCES__GITHUB__ACCESS_TOKEN=""
 DESTINATION__SNOWFLAKE__CREDENTIALS__DATABASE=""
 DESTINATION__SNOWFLAKE__CREDENTIALS__PASSWORD=""
@@ -161,7 +163,13 @@ DESTINATION__SNOWFLAKE__CREDENTIALS__WAREHOUSE=""
 DESTINATION__SNOWFLAKE__CREDENTIALS__ROLE=""
 ```
 
-Ensure that these variables are defined in your environment, either in your `.env` file when running locally or in the [Dagster deployment's environment variables](/guides/operate/configuration/using-environment-variables-and-secrets).
+When running locally, put these in a `.env` file and keep it out of version control. If you use a `dg` project, `dg` commands load it automatically. For a Dagster+ deployment, add them as [Dagster+ environment variables](/deployment/dagster-plus/management/environment-variables) in the UI, or, from a `dg` project, push them from your local `.env` with `dg plus create env`:
+
+```bash
+dg plus create env SOURCES__GITHUB__ACCESS_TOKEN --from-local-env
+```
+
+For other deployments, see [Using environment variables and secrets](/guides/operate/configuration/using-environment-variables-and-secrets).
 
 ## Step 4: Define a DagsterDltResource
 

@@ -80,6 +80,30 @@ You can use `dg list defs` to list the assets produced by the load:
   <CliInvocationExample path="docs_snippets/docs_snippets/guides/components/integrations/dlt-component/9-list-defs.txt" />
 </WideContent>
 
+### Provide credentials with environment variables
+
+dlt can read secrets from `.dlt/secrets.toml`, vault providers, or environment variables. **We recommend environment variables:** Dagster+ manages them per deployment and per scope, so there is no secrets file to ship with your code. If your project contains a `.dlt/secrets.toml` file (for example, from running `dlt init`), don't commit or deploy it.
+
+dlt maps each config value to an environment variable by joining its section path with double underscores, in uppercase. For the GitHub source and Snowflake destination used here:
+
+```bash title=".env"
+SOURCES__GITHUB__ACCESS_TOKEN=""
+DESTINATION__SNOWFLAKE__CREDENTIALS__DATABASE=""
+DESTINATION__SNOWFLAKE__CREDENTIALS__PASSWORD=""
+DESTINATION__SNOWFLAKE__CREDENTIALS__USERNAME=""
+DESTINATION__SNOWFLAKE__CREDENTIALS__HOST=""
+DESTINATION__SNOWFLAKE__CREDENTIALS__WAREHOUSE=""
+DESTINATION__SNOWFLAKE__CREDENTIALS__ROLE=""
+```
+
+Locally, `dg` commands load these from your project's `.env` file, and `dg list envs` shows which are set. To use them in Dagster+, add them as [Dagster+ environment variables](/deployment/dagster-plus/management/environment-variables), for example from your local `.env`:
+
+```bash
+dg plus create env SOURCES__GITHUB__ACCESS_TOKEN --from-local-env
+```
+
+See [dlt's Secrets and Configs](https://dlthub.com/docs/general-usage/credentials/configuration) documentation for the full naming rules.
+
 ## Step 4: Customize Dagster assets
 
 Properties of the assets emitted by each load can be customized in the `defs.yaml` file using the `translation` key:
