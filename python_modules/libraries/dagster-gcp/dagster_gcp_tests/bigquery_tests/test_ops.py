@@ -82,6 +82,26 @@ def test_simple_queries():
     }
 
 
+@pytest.mark.skipif(
+    not hasattr(bigquery.QueryJobConfig, "reservation"),
+    reason="Requires google-cloud-bigquery >= 3.33",
+)
+def test_query_reservation():
+    client = mock.Mock(spec=bigquery.Client)
+    client.query.return_value.to_dataframe.return_value = pd.DataFrame()
+
+    @job(resource_defs={"bigquery": client})
+    def query_job():
+        bq_op_for_queries(["SELECT 1"]).alias("query")()
+
+    reservation = "projects/my-project/locations/us/reservations/analytics"
+    config = {"query_job_config": {"reservation": reservation}}
+    query_job.execute_in_process(run_config={"ops": {"query": {"config": config}}})
+
+    job_config = client.query.call_args.kwargs["job_config"]
+    assert job_config.to_api_repr()["reservation"] == reservation
+
+
 def test_bad_config():
     configs_and_expected_errors = [
         (
