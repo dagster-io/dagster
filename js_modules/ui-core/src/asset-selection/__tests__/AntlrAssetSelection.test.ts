@@ -8,6 +8,7 @@ import {
   buildPartitionDefinition,
   buildRepository,
   buildRepositoryLocation,
+  buildTeamAssetOwner,
   buildUserAssetOwner,
 } from '../../graphql/builders';
 import {PartitionDefinitionType} from '../../graphql/types';
@@ -32,6 +33,11 @@ const TEST_GRAPH: AssetGraphQueryItem[] = [
     node: buildAssetNode({
       tags: [buildDefinitionTag({key: 'foo', value: ''})],
       kinds: ['python', 'snowflake'],
+      owners: [
+        buildTeamAssetOwner({team: 'data_eng'}),
+        buildTeamAssetOwner({team: 'eng@nyc'}),
+        buildTeamAssetOwner({team: '+ops@corp.io'}),
+      ],
     }),
     inputs: [{dependsOn: [{solid: {name: 'A'}}]}],
     outputs: [{dependedBy: [{solid: {name: 'C'}}]}],
@@ -170,6 +176,10 @@ describe('parseAssetSelectionQuery', () => {
 
     it('should parse owner query', () => {
       assertQueryResult('owner:"owner@owner.com"', ['A']);
+      assertQueryResult('owner:data_eng', ['B']);
+      assertQueryResult('owner:"team:data_eng"', ['B']);
+      assertQueryResult('owner:"eng@nyc"', ['B']);
+      assertQueryResult('owner:"+ops@corp.io"', ['B']);
     });
 
     it('should parse group query', () => {
@@ -234,7 +244,7 @@ describe('parseAssetSelectionQuery', () => {
     });
 
     it('should be able to filter to assets without any owners', () => {
-      assertQueryResult('owner:<null>', ['B', 'B2', 'C']);
+      assertQueryResult('owner:<null>', ['B2', 'C']);
     });
 
     it('should be able to filter to assets without any group', () => {

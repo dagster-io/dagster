@@ -161,6 +161,13 @@ def struct_to_string(name: str, **kwargs: object) -> str:
     return f"{name}({props_str})"
 
 
+def canonicalize_owner(owner: str) -> str:
+    """Add the ``team:`` prefix to a bare team name, which is how the UI displays team owners."""
+    if not owner or is_valid_email(owner) or owner.startswith("team:"):
+        return owner
+    return f"team:{owner}"
+
+
 def is_valid_owner(owner: str) -> bool:
     return is_valid_email(owner) or (owner.startswith("team:") and len(owner) > 5)
 
