@@ -81,6 +81,7 @@ def test_create_asset_run_preserves_check_selection(check_selection):
         stored_run = instance.get_run_by_id(run.run_id)
         assert stored_run is not None
         assert stored_run.asset_check_selection == expected_selection
+        assert run.execution_plan_snapshot_id is not None
         execution_plan = instance.get_execution_plan_snapshot(run.execution_plan_snapshot_id)
         assert execution_plan is not None
         expected_steps = {"checked_asset"}
