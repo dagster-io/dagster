@@ -37,7 +37,7 @@ ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8 \
     KIND_VERSION=v0.14.0 \
     KUBECTL_VERSION=v1.31.2 \
-    HELM_VERSION=v3.20.2 \
+    HELM_VERSION=v3.22.2 \
     FOSSA_VERSION=3.17.2 \
     AWSCLI_VERSION=2.34.38
 
@@ -49,9 +49,11 @@ RUN curl --fail -LO "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/
     && chmod +x ./kind \
     && mv ./kind /usr/local/bin/kind \
     && curl --fail -LO "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
+    && echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  helm-${HELM_VERSION}-linux-amd64.tar.gz" | sha256sum -c - \
     && tar -zxvf "helm-${HELM_VERSION}-linux-amd64.tar.gz" \
     && mv linux-amd64/helm /usr/local/bin/helm \
-    && rm -rf linux-amd64 "helm-${HELM_VERSION}-linux-amd64.tar.gz"
+    && rm -rf linux-amd64 "helm-${HELM_VERSION}-linux-amd64.tar.gz" \
+    && helm version --short | grep -qF "${HELM_VERSION}+"
 
 # Install libxmlsec to use xmlsec and libffi for cffi
 RUN apt-get update -yqq \
