@@ -985,6 +985,30 @@ class TestRunStorage:
             )
         ] == [one]
 
+        # The same bounds expressed in a non-UTC timezone must select the
+        # same runs: aware datetimes are converted to UTC, not stripped.
+        plus_three = timezone(timedelta(hours=3))
+        assert [
+            record.dagster_run.run_id
+            for record in storage.get_run_records(
+                filters=dg.RunsFilter(
+                    created_after=(
+                        run_two_create_timestamp + timedelta(seconds=1)
+                    ).astimezone(plus_three)
+                ),
+            )
+        ] == [three]
+        assert [
+            record.dagster_run.run_id
+            for record in storage.get_run_records(
+                filters=dg.RunsFilter(
+                    created_before=(
+                        run_two_create_timestamp - timedelta(seconds=1)
+                    ).astimezone(plus_three)
+                ),
+            )
+        ] == [one]
+
     def test_fetch_by_status_cursored(self, storage):
         assert storage
         one = make_new_run_id()
