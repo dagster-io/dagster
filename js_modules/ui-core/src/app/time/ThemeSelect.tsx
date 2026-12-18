@@ -64,6 +64,11 @@ export const THEME_OPTIONS: {key: DagsterTheme; label: string; icon: IconName}[]
     label: 'Frost',
     icon: 'water',
   },
+  {
+    key: DagsterTheme.Doomsday,
+    label: 'Doomsday',
+    icon: 'shield',
+  },
 ];
 
 export const ThemeSelect = ({theme, onChange}: Props) => {

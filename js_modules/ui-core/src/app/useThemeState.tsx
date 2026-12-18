@@ -15,6 +15,7 @@ export const themeSet = new Set([
   DagsterTheme.Fall,
   DagsterTheme.Christmas,
   DagsterTheme.Frost,
+  DagsterTheme.Doomsday,
 ]);
 
 export const useThemeState = () => {

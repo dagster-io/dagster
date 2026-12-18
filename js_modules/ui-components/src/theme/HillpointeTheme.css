@@ -1288,3 +1288,143 @@
     hsl(190 90% 62%)
   );
 }
+
+/* Doomsday: gunmetal backgrounds, steel text, brushed-gold accent, a
+   cloak-green nav and a line of green energy along the top. Warnings are
+   orange so they stay distinct from the gold accent. */
+.themeDoomsday {
+  --browser-color-scheme: dark;
+
+  --color-background-default: hsl(215 16% 6%);
+  --color-background-default-hover: hsl(215 14% 9%);
+  --color-background-light: hsl(215 14% 9%);
+  --color-background-light-hover: hsl(215 12% 13%);
+  --color-background-lighter: hsl(215 12% 13%);
+  --color-background-lighter-hover: hsl(215 11% 18%);
+  --color-background-disabled: hsl(210 20% 85% / 0.1);
+
+  --color-text-default: hsl(210 20% 93%);
+  --color-text-light: hsl(212 12% 74%);
+  --color-text-lighter: hsl(212 9% 58%);
+  --color-text-disabled: hsl(212 9% 58%);
+
+  --color-accent-primary: hsl(44 70% 56%);
+  --color-accent-primary-hover: hsl(45 78% 65%);
+  --color-accent-blue: hsl(44 70% 56%);
+  --color-accent-blue-hover: hsl(45 78% 65%);
+  --color-accent-reversed: hsl(215 16% 6%);
+  --color-accent-reversed-hover: hsl(215 14% 9%);
+  --color-accent-gray: hsl(212 9% 58%);
+  --color-accent-gray-hover: hsl(212 12% 74%);
+  --color-link-default: hsl(44 70% 56%);
+  --color-link-hover: hsl(45 78% 65%);
+  --color-link-disabled: hsl(212 9% 58%);
+  --color-text-blue: hsl(44 70% 56%);
+  --color-focus-ring: hsl(44 70% 56% / 0.6);
+  --color-checkbox-checked: hsl(44 70% 56%);
+  --color-checkbox-unchecked: hsl(212 9% 58%);
+  --color-checkbox-disabled: hsl(212 9% 58%);
+
+  --color-border-default: hsl(210 20% 85% / 0.14);
+  --color-border-hover: hsl(210 20% 85% / 0.26);
+  --color-border-disabled: hsl(210 20% 85% / 0.14);
+  --color-keyline-default: hsl(210 20% 85% / 0.14);
+
+  --color-accent-green: hsl(140 60% 55%);
+  --color-accent-green-hover: hsl(140 70% 66%);
+  --color-accent-red: hsl(0 88% 64%);
+  --color-accent-red-hover: hsl(0 90% 71%);
+  --color-accent-yellow: hsl(26 95% 60%);
+  --color-accent-yellow-hover: hsl(28 100% 67%);
+  --color-text-green: hsl(140 60% 55%);
+  --color-text-red: hsl(0 88% 64%);
+  --color-text-yellow: hsl(26 95% 60%);
+  --color-background-green: hsl(140 60% 55% / 0.2);
+  --color-background-green-hover: hsl(140 60% 55% / 0.3);
+  --color-background-red: hsl(0 88% 64% / 0.2);
+  --color-background-red-hover: hsl(0 88% 64% / 0.3);
+  --color-background-yellow: hsl(26 95% 60% / 0.2);
+  --color-background-yellow-hover: hsl(26 95% 60% / 0.3);
+  --color-background-blue: hsl(44 70% 56% / 0.2);
+  --color-background-blue-hover: hsl(44 70% 56% / 0.3);
+  --color-background-gray: hsl(210 20% 85% / 0.2);
+  --color-background-gray-hover: hsl(210 20% 85% / 0.3);
+
+  --color-nav-background: hsl(140 45% 12%);
+  --color-nav-text: hsl(212 12% 74%);
+  --color-nav-text-hover: hsl(210 20% 93%);
+  --color-nav-text-selected: hsl(210 20% 93%);
+  --color-nav-button: hsl(215 12% 13%);
+  --color-nav-button-hover: hsl(215 11% 18%);
+
+  --color-popover-background: hsl(215 12% 13%);
+  --color-popover-background-hover: hsl(215 11% 18%);
+  --color-dialog-background: hsl(215 20% 3% / 0.75);
+  --color-tooltip-background: hsl(215 11% 18%);
+  --color-tooltip-text: hsl(210 20% 93%);
+  --color-shadow-default: hsl(0 0% 0% / 0.5);
+
+  --color-lineage-edge: hsl(210 20% 85% / 0.26);
+  --color-lineage-edge-highlighted: hsl(44 70% 56%);
+  --color-lineage-node-background: hsl(215 12% 13%);
+  --color-lineage-node-background-hover: hsl(215 11% 18%);
+  --color-lineage-node-border: hsl(210 20% 85% / 0.14);
+  --color-lineage-node-border-hover: hsl(210 20% 85% / 0.26);
+  --color-lineage-node-border-selected: hsl(44 70% 56%);
+  --color-lineage-group-node-background: hsl(215 14% 9%);
+  --color-lineage-group-node-background-hover: hsl(215 12% 13%);
+  --color-lineage-group-node-border: hsl(210 20% 85% / 0.14);
+  --color-lineage-group-node-border-hover: hsl(210 20% 85% / 0.26);
+
+  --color-data-viz-green: hsl(140 60% 55%);
+  --color-data-viz-green-alt: hsl(140 70% 66%);
+  --color-data-viz-red: hsl(0 88% 64%);
+  --color-data-viz-red-alt: hsl(0 90% 71%);
+  --color-data-viz-blue: hsl(44 70% 56%);
+  --color-data-viz-blue-alt: hsl(140 50% 38%);
+  --color-data-viz-yellow: hsl(26 95% 60%);
+  --color-data-viz-yellow-alt: hsl(28 100% 67%);
+  --color-data-viz-gray: hsl(212 9% 58%);
+  --color-data-viz-gray-alt: hsl(212 12% 74%);
+}
+
+/* Nav: cloak green deepening to black, white text. */
+.themeDoomsday .hp-nav {
+  background: linear-gradient(180deg, hsl(140 48% 16%) 0%, hsl(145 50% 7%) 100%);
+  box-shadow: inset -1px 0 0 hsl(0 0% 100% / 0.25);
+  --color-text-default: hsl(0 0% 100%);
+  --color-text-light: hsl(0 0% 100% / 0.9);
+  --color-text-lighter: hsl(0 0% 100% / 0.78);
+  --color-accent-gray: hsl(0 0% 100% / 0.78);
+  --color-accent-primary: hsl(0 0% 100%);
+  --color-accent-blue: hsl(0 0% 100%);
+  --color-link-default: hsl(0 0% 100%);
+  --color-link-hover: hsl(0 0% 100%);
+  --color-background-light: hsl(0 0% 100% / 0.1);
+  --color-background-lighter: hsl(0 0% 100% / 0.12);
+  --color-background-lighter-hover: hsl(0 0% 100% / 0.18);
+  --color-background-blue: hsl(0 0% 100% / 0.22);
+  --color-background-blue-hover: hsl(0 0% 100% / 0.3);
+  --color-keyline-default: hsl(0 0% 100% / 0.18);
+  --color-border-default: hsl(0 0% 100% / 0.18);
+  --color-focus-ring: hsl(0 0% 100% / 0.6);
+}
+
+/* Main area: a faint green glow behind the page content. */
+.themeDoomsday .hp-main {
+  background: radial-gradient(90% 40% at 50% 0%, hsl(135 40% 11%) 0%, hsl(215 16% 6%) 100%);
+}
+
+/* Green energy line across the very top of the screen, click-through. */
+.themeDoomsday .hp-main::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  pointer-events: none;
+  z-index: 21;
+  background: linear-gradient(90deg, transparent, hsl(130 80% 55%), transparent);
+  box-shadow: 0 0 12px hsl(130 80% 55% / 0.6);
+}
