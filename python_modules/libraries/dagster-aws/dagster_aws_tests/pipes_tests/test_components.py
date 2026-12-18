@@ -7,9 +7,11 @@ from contextlib import nullcontext
 from datetime import datetime
 from threading import Event
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from botocore.exceptions import ClientError
 from dagster import asset, materialize, open_pipes_session
 from dagster._core.definitions.asset_checks.asset_check_spec import AssetCheckKey, AssetCheckSpec
 from dagster._core.definitions.data_version import (
@@ -110,12 +112,9 @@ def test_s3_pipes_components(
         assert asset_check_executions[0].status == AssetCheckExecutionRecordStatus.SUCCEEDED
 
 
-@pytest.mark.parametrize("raise_error", [False, True])
-def test_s3_context_injector(s3_client, raise_error):
-    context_injector = PipesS3ContextInjector(
-        bucket=_S3_TEST_BUCKET, client=s3_client, key_prefix="custom_prefix/"
-    )
-    pipes_context = {
+@pytest.fixture
+def pipes_context():
+    return {
         "asset_keys": None,
         "code_version_by_asset_key": None,
         "extras": {},
@@ -127,6 +126,13 @@ def test_s3_context_injector(s3_client, raise_error):
         "retry_number": 0,
         "run_id": "test-run-id",
     }
+
+
+@pytest.mark.parametrize("raise_error", [False, True])
+def test_s3_context_injector(s3_client, pipes_context, raise_error):
+    context_injector = PipesS3ContextInjector(
+        bucket=_S3_TEST_BUCKET, client=s3_client, key_prefix="custom_prefix/"
+    )
 
     with pytest.raises(RuntimeError, match="context failure") if raise_error else nullcontext():
         with context_injector.inject_context(pipes_context) as context:  # type: ignore
@@ -150,6 +156,31 @@ def test_s3_context_injector(s3_client, raise_error):
         match="The specified key does not exist",
     ):
         s3_client.get_object(Bucket=_S3_TEST_BUCKET, Key=context_key)
+
+
+@pytest.mark.parametrize("raise_error", [False, True])
+def test_s3_context_injector_cleanup_failure(s3_client, pipes_context, raise_error, caplog):
+    context_injector = PipesS3ContextInjector(bucket=_S3_TEST_BUCKET, client=s3_client)
+    workload_error = RuntimeError("context failure")
+    cleanup_error = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "cleanup failure"}}, "DeleteObject"
+    )
+    expected_error = workload_error if raise_error else cleanup_error
+
+    with patch.object(s3_client, "delete_object", side_effect=cleanup_error) as delete_object:
+        with pytest.raises(type(expected_error)) as exc_info:
+            with context_injector.inject_context(pipes_context) as context:
+                context_key = context["key"]
+                if raise_error:
+                    raise workload_error
+
+    assert exc_info.value is expected_error
+    delete_object.assert_called_once_with(Bucket=_S3_TEST_BUCKET, Key=context_key)
+    if raise_error:
+        assert any(
+            record.exc_info is not None and record.exc_info[1] is cleanup_error
+            for record in caplog.records
+        )
 
 
 def test_cloudwatch_logs_reader(cloudwatch_client: "CloudWatchLogsClient", capsys):
