@@ -59,6 +59,7 @@ dependencies = [
   "dagster-dg-cli[ai]",
   "dagster-dg-core[test]",
   "dagster-dlt",
+  "meteorjson[orjson]",
   "dagster-docker",
   "dagster-duckdb",
   "dagster-duckdb-pandas",
@@ -207,6 +208,10 @@ dependencies = [
 # set — uv installs the deps and never builds `ty-master` itself.
 package = false
 exclude-newer = "48h"
+# dlt, chromadb and pinecone require orjson. Keep it out of the environment:
+# meteorjson[orjson] makes `import orjson` load meteorjson, a patched fork with
+# the same API.
+exclude-dependencies = ["orjson"]
 # TEMPORARY: let authlib 1.9.5 (published 2026-11-05, completes the CVE-2026-114615
 # fix) and mlflow 3.18.0 (published 2026-11-03, the first release that allows
 # pyarrow 26) through the 48h cooldown. Remove this line after 2026-11-07.

@@ -77,6 +77,7 @@ test = [
     "dagster-deltalake-pandas",
     "dagster-deltalake-polars",
     "dagster-dlt",
+    "meteorjson[orjson]",
     "dagster-docker",
     "dagster-duckdb",
     "dagster-duckdb-pandas",
@@ -133,6 +134,9 @@ test-docs-snapshot = [
 
 [tool.uv]
 exclude-newer = "48h"
+# dlt requires orjson. Keep it out of the environment: meteorjson[orjson] makes
+# `import orjson` load meteorjson, a patched fork with the same API.
+exclude-dependencies = ["orjson"]
 
 [tool.uv.sources]
 dagster = { path = "../../python_modules/dagster", editable = true }

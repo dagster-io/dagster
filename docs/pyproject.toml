@@ -38,6 +38,7 @@ test = [
     "dagster-duckdb",
     "dagster-dbt",
     "dagster-dlt",
+    "meteorjson[orjson]",
     "dagster-sling",
     "dagster-wandb",
     "dagster-deltalake",
@@ -66,6 +67,9 @@ test = [
 
 [tool.uv]
 exclude-newer = "48h"
+# dlt requires orjson. Keep it out of the environment: meteorjson[orjson] makes
+# `import orjson` load meteorjson, a patched fork with the same API.
+exclude-dependencies = ["orjson"]
 # TEMPORARY: let authlib 1.9.5 (published 2026-11-05, completes the CVE-2026-114615
 # fix) through the 48h cooldown. Remove this line after 2026-11-07.
 exclude-newer-package = { authlib = "2026-11-05T17:00:00Z" }
