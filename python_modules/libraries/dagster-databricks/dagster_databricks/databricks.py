@@ -219,11 +219,8 @@ class WorkspaceClientFactory:
                 "If using databricks service principal oauth credentials, both oauth_client_id and"
                 " oauth_client_secret must be provided"
             )
-        if (
-            (azure_client_id and not azure_client_secret and not azure_tenant_id)
-            or (azure_client_secret and not azure_client_id and not azure_tenant_id)
-            or (azure_tenant_id and not azure_client_id and not azure_client_secret)
-        ):
+        azure_creds = (azure_client_id, azure_client_secret, azure_tenant_id)
+        if any(azure_creds) and not all(azure_creds):
             raise ValueError(
                 "If using azure service principal auth, azure_client_id, azure_client_secret, and"
                 " azure_tenant_id must be provided"
