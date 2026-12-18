@@ -1,4 +1,6 @@
 import {render, screen} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {MemoryRouter} from 'react-router-dom';
 
 import {
   buildAssetLatestInfo,
@@ -128,6 +130,37 @@ describe('AssetRecentUpdatesTrend', () => {
     expect(allPez[2]).toHaveTextContent('pez var(--color-accent-green)');
     expect(allPez[3]).toHaveTextContent('pez var(--color-accent-red)');
     expect(allPez[4]).toHaveTextContent('pez var(--color-accent-gray)');
+  });
+
+  it('should label skipped and failed materializations correctly on hover', async () => {
+    const user = userEvent.setup();
+    const events = [
+      buildFailedToMaterializeEvent({
+        runId: 'skipped-run',
+        timestamp: '1000001',
+        materializationFailureType: AssetMaterializationFailureType.SKIPPED,
+      }),
+      buildFailedToMaterializeEvent({
+        runId: 'failed-run',
+        timestamp: '1000000',
+        materializationFailureType: AssetMaterializationFailureType.FAILED,
+      }),
+    ];
+    render(
+      <MemoryRouter>
+        <AssetRecentUpdatesTrend events={events} />
+      </MemoryRouter>,
+    );
+
+    await user.hover(screen.getByText('pez var(--color-accent-gray)'));
+    const skippedLink = (await screen.findByText('Skipped')).closest('a');
+    expect(skippedLink).toHaveAttribute('href', '/runs/skipped-run');
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument();
+
+    await user.unhover(screen.getByText('pez var(--color-accent-gray)'));
+    await user.hover(screen.getByText('pez var(--color-accent-red)'));
+    const failedLink = (await screen.findByText('Failed')).closest('a');
+    expect(failedLink).toHaveAttribute('href', '/runs/failed-run');
   });
 
   it('should handle observation event', async () => {
