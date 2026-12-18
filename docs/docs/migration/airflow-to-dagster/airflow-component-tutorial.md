@@ -30,7 +30,9 @@ uv add 'dagster-airlift[core]'
 
 :::note
 
-Currently `dagster-airlift` only supports basic authentication against an Airflow instance.
+For this component, `dg scaffold` supports only basic authentication (`basic_auth`).
+
+For Amazon Managed Workflows for Apache Airflow (MWAA), install `dagster-airlift[mwaa]`, which includes `boto3`. In `defs.yaml`, replace the contents of `attributes.auth` with `type: mwaa` and `env_name` set to your MWAA environment name.
 
 :::
 
