@@ -2468,34 +2468,7 @@ class SqlEventLogStorage(EventLogStorage):
                     )
                     self._allocate_concurrency_slots(conn, concurrency_key, 0)
                 else:
-                    # Look the row up instead of catching a failed insert: on Postgres a failed
-                    # statement aborts the transaction, so the update after it would fail too.
-                    row = conn.execute(
-                        db_select([ConcurrencyLimitsTable.c.id])
-                        .select_from(ConcurrencyLimitsTable)
-                        .where(ConcurrencyLimitsTable.c.concurrency_key == concurrency_key)
-                        .with_for_update()
-                        .limit(1)
-                    ).fetchone()
-                    if row is None:
-                        conn.execute(
-                            ConcurrencyLimitsTable.insert().values(
-                                concurrency_key=concurrency_key,
-                                limit=default_limit,
-                                using_default_limit=True,
-                            )
-                        )
-                    else:
-                        conn.execute(
-                            ConcurrencyLimitsTable.update()
-                            .values(limit=default_limit)
-                            .where(
-                                db.and_(
-                                    ConcurrencyLimitsTable.c.concurrency_key == concurrency_key,
-                                    ConcurrencyLimitsTable.c.limit != default_limit,
-                                )
-                            )
-                        )
+                    self._upsert_default_limit_row(conn, concurrency_key, default_limit)
                     self._allocate_concurrency_slots(conn, concurrency_key, default_limit)
             return True
 
@@ -2514,6 +2487,30 @@ class SqlEventLogStorage(EventLogStorage):
 
         self._allocate_concurrency_slots(conn, concurrency_key, default_limit)
         return True
+
+    def _upsert_default_limit_row(self, conn, concurrency_key: str, default_limit: int) -> None:
+        """Helper function that can be overridden by each implementing sql variant which stores the
+        default limit in the concurrency limits row for the given key, creating the row if needed.
+        """
+        try:
+            conn.execute(
+                ConcurrencyLimitsTable.insert().values(
+                    concurrency_key=concurrency_key,
+                    limit=default_limit,
+                    using_default_limit=True,
+                )
+            )
+        except db_exc.IntegrityError:
+            conn.execute(
+                ConcurrencyLimitsTable.update()
+                .values(limit=default_limit)
+                .where(
+                    db.and_(
+                        ConcurrencyLimitsTable.c.concurrency_key == concurrency_key,
+                        ConcurrencyLimitsTable.c.limit != default_limit,
+                    )
+                )
+            )
 
     def _upsert_and_lock_limit_row(
         self, conn, concurrency_key: str, num: int, has_default_pool_limit_col: bool
