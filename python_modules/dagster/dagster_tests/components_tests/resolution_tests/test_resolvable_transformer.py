@@ -3,7 +3,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import dagster as dg
+import pytest
 from dagster._core.definitions.freshness import FreshnessPolicy, TimeWindowFreshnessPolicy
+from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster.components.resolved.context import ResolutionContext
 from dagster.components.resolved.core_models import AssetSpecKwargs, resolve_asset_spec
 
@@ -159,6 +161,55 @@ def test_asset_spec_time_window_partitions_def():
     )
     assert spec.partitions_def.timezone == "UTC"
     assert spec.partitions_def.cron_schedule == "0 11/2 * * *"
+
+
+@pytest.mark.parametrize(
+    "partitions_def_config, expected_type",
+    [
+        ({"type": "hourly", "start_date": "2021-01-01-00:00"}, dg.HourlyPartitionsDefinition),
+        ({"type": "daily", "start_date": "2021-01-01"}, dg.DailyPartitionsDefinition),
+        ({"type": "weekly", "start_date": "2021-01-01"}, dg.WeeklyPartitionsDefinition),
+        (
+            {
+                "type": "time_window",
+                "start_date": "2021-01-01",
+                "fmt": "%Y-%m-%d",
+                "cron_schedule": "0 0 * * *",
+            },
+            dg.TimeWindowPartitionsDefinition,
+        ),
+    ],
+)
+def test_asset_spec_time_based_partitions_def_end_offset(partitions_def_config, expected_type):
+    default_spec = resolve_asset_spec(
+        model=AssetSpecKwargs.model()(key="asset_key", partitions_def=partitions_def_config),
+        context=ResolutionContext.default(),
+    )
+    assert isinstance(default_spec.partitions_def, expected_type)
+    assert default_spec.partitions_def.end_offset == 0
+
+    offset_spec = resolve_asset_spec(
+        model=AssetSpecKwargs.model()(
+            key="asset_key", partitions_def={**partitions_def_config, "end_offset": 1}
+        ),
+        context=ResolutionContext.default(),
+    )
+    assert isinstance(offset_spec.partitions_def, expected_type)
+    assert offset_spec.partitions_def.end_offset == 1
+
+
+def test_asset_spec_daily_partitions_def_end_offset_includes_current_day():
+    model = AssetSpecKwargs.model()(
+        key="asset_key",
+        partitions_def={"type": "daily", "start_date": "2021-01-01", "end_offset": 1},
+    )
+    spec = resolve_asset_spec(model=model, context=ResolutionContext.default())
+    assert isinstance(spec.partitions_def, dg.DailyPartitionsDefinition)
+
+    # Midday on Jan 5th: without end_offset the last partition would be Jan 4th.
+    current_time = datetime.datetime(2021, 1, 5, 12, tzinfo=datetime.timezone.utc)
+    with partition_loading_context(current_time):
+        assert spec.partitions_def.get_last_partition_key() == "2021-01-05"
 
 
 def test_asset_spec_static_partitions_def():
