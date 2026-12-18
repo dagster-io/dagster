@@ -2468,7 +2468,16 @@ class SqlEventLogStorage(EventLogStorage):
                     )
                     self._allocate_concurrency_slots(conn, concurrency_key, 0)
                 else:
-                    try:
+                    # Look the row up instead of catching a failed insert: on Postgres a failed
+                    # statement aborts the transaction, so the update after it would fail too.
+                    row = conn.execute(
+                        db_select([ConcurrencyLimitsTable.c.id])
+                        .select_from(ConcurrencyLimitsTable)
+                        .where(ConcurrencyLimitsTable.c.concurrency_key == concurrency_key)
+                        .with_for_update()
+                        .limit(1)
+                    ).fetchone()
+                    if row is None:
                         conn.execute(
                             ConcurrencyLimitsTable.insert().values(
                                 concurrency_key=concurrency_key,
@@ -2476,7 +2485,7 @@ class SqlEventLogStorage(EventLogStorage):
                                 using_default_limit=True,
                             )
                         )
-                    except db_exc.IntegrityError:
+                    else:
                         conn.execute(
                             ConcurrencyLimitsTable.update()
                             .values(limit=default_limit)

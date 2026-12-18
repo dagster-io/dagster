@@ -61,6 +61,24 @@ class TestPostgresEventLogStorage(TestEventLogStorage):
     def can_wipe_asset_partitions(self) -> bool:
         return False
 
+    def test_changing_the_default_limit_updates_a_pool_stored_from_the_default(self, conn_string):
+        # A deploy that changes concurrency.pools.default_limit starts a new instance on the same
+        # database, which must move the pool row that the old default created.
+        PostgresEventLogStorage.create_clean_storage(conn_string)
+        for default_limit in (1, 2):
+            with instance_for_test(
+                overrides={
+                    "storage": {"postgres": {"postgres_url": conn_string}},
+                    "concurrency": {"pools": {"default_limit": default_limit}},
+                }
+            ) as instance:
+                storage = instance.event_log_storage
+                assert storage.initialize_concurrency_limit_to_default("foo")
+                info = storage.get_concurrency_info("foo")
+                assert info.limit == default_limit
+                assert info.slot_count == default_limit
+                assert info.using_default_limit
+
     def test_event_log_storage_two_watchers(self, conn_string):
         with _clean_storage(conn_string) as storage:
             run_id = make_new_run_id()
