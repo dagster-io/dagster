@@ -2,8 +2,9 @@
 
 import select
 import uuid
-from collections.abc import Callable, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
+from contextlib import closing, contextmanager
+from unittest.mock import Mock
 
 import psycopg2
 import pytest
@@ -32,10 +33,12 @@ from dagster._core.utils import make_new_run_id
 from dagster._serdes import serialize_value
 from dagster._time import utc_datetime_from_naive
 from dagster_postgres.event_log import PostgresEventLogStorage
+from sqlalchemy import event as sql_event
 
 PARTITIONS = StaticPartitionsDefinition([f"p{i}" for i in range(100)])
 ASSET_A = AssetKey(["a"])
 ASSET_B = AssetKey(["b"])
+ASSET_C = AssetKey(["c"])
 T0 = 1_700_000_000.0
 SETUP_RUN_ID = make_new_run_id()
 # the channel older webservers listen on; not taken from the code under test
@@ -88,16 +91,13 @@ def _planned_check(
     )
 
 
-def _planned_check_partitions(event: EventLogEntry) -> list[str | None]:
-    subset = event.get_dagster_event().asset_check_planned_data.partitions_subset
-    return list(subset.get_partition_keys()) if subset else [None]
-
-
 def _mixed_batch() -> list[EventLogEntry]:
     """Distinct runs, steps and timestamps; asset A's last event is its oldest, so last wins."""
     run_1, run_2, run_3 = make_new_run_id(), make_new_run_id(), make_new_run_id()
     return [
         _planned_materialization(ASSET_A, run_1, T0 + 300, "p1"),
+        # Two new keys in reverse order so log order differs from lock order.
+        _planned_materialization(ASSET_C, run_2, T0 + 210),
         _planned_materialization(ASSET_B, run_2, T0 + 200),
         _planned_check(ASSET_A, "unpartitioned", run_1, T0 + 250),
         _planned_check(ASSET_A, "partitioned", run_2, T0 + 260, ["p1", "p2", "p3"]),
@@ -130,15 +130,12 @@ def _storage(conn_string: str, index_migrated: bool = True):
 
 @contextmanager
 def _listener(conn_string: str):
-    """Yields a function returning the payloads notified since its last call.
-
-    It waits for a sentinel sent from another connection, which arrives after every
-    notification committed before it.
-    """
-    listen = psycopg2.connect(conn_string)
-    send = psycopg2.connect(conn_string)
-    listen.autocommit = send.autocommit = True
-    try:
+    """A sentinel from a second connection follows all previously committed notifications."""
+    with (
+        closing(psycopg2.connect(conn_string)) as listen,
+        closing(psycopg2.connect(conn_string)) as send,
+    ):
+        listen.autocommit = send.autocommit = True
         listen.cursor().execute(f"LISTEN {CHANNEL}")
 
         def received() -> list[str]:
@@ -152,11 +149,7 @@ def _listener(conn_string: str):
                 listen.notifies.clear()
             return payloads[: payloads.index(sentinel)]
 
-        received()
         yield received
-    finally:
-        listen.close()
-        send.close()
 
 
 def _rows(storage: PostgresEventLogStorage, table: db.Table) -> list[dict]:
@@ -170,19 +163,16 @@ def _snapshot(storage: PostgresEventLogStorage, payloads: list[str]) -> dict:
     """Stored rows, with database ids replaced by log position and creation times dropped."""
     events = _rows(storage, SqlEventLogStorageTable)
     position = {row["id"]: i for i, row in enumerate(events)}
-    checks = [
-        {
-            **{k: v for k, v in row.items() if k not in ("id", "create_timestamp")},
-            "evaluation_event_storage_id": position[row["evaluation_event_storage_id"]],
-        }
-        for row in _rows(storage, AssetCheckExecutionsTable)
-    ]
+    assets = _rows(storage, AssetKeyTable)
+    checks = _rows(storage, AssetCheckExecutionsTable)
+    for row in events + assets + checks:
+        del row["id"]
+        row.pop("create_timestamp", None)
+    for row in checks:
+        row["evaluation_event_storage_id"] = position[row["evaluation_event_storage_id"]]
     return {
-        "event_logs": [{k: v for k, v in row.items() if k != "id"} for row in events],
-        "asset_keys": [
-            {k: v for k, v in row.items() if k not in ("id", "create_timestamp")}
-            for row in _rows(storage, AssetKeyTable)
-        ],
+        "event_logs": events,
+        "asset_keys": assets,
         "asset_check_executions": sorted(
             checks, key=lambda row: (row["check_name"], row["partition"] or "")
         ),
@@ -193,87 +183,50 @@ def _snapshot(storage: PostgresEventLogStorage, payloads: list[str]) -> dict:
     }
 
 
-def _store(
-    conn_string: str,
-    events: Sequence[EventLogEntry],
-    write: Callable[[PostgresEventLogStorage, Sequence[EventLogEntry]], None],
-    index_migrated: bool,
-) -> dict:
-    with _storage(conn_string, index_migrated) as storage, _listener(conn_string) as received:
-        write(storage, events)
-        return _snapshot(storage, received())
-
-
-def _one_at_a_time(storage: PostgresEventLogStorage, events: Sequence[EventLogEntry]) -> None:
-    for event in events:
-        storage.store_event(event)
-
-
-def _as_batch(storage: PostgresEventLogStorage, events: Sequence[EventLogEntry]) -> None:
-    storage.store_event_batch(events)
-
-
 @pytest.mark.parametrize("index_migrated", [True, False])
 def test_batch_writes_the_rows_store_event_writes(conn_string, index_migrated):
     events = _mixed_batch()
-    expected = _store(conn_string, events, _one_at_a_time, index_migrated)
-    actual = _store(conn_string, events, _as_batch, index_migrated)
+    with _storage(conn_string, index_migrated) as storage, _listener(conn_string) as received:
+        for event in events:
+            storage.store_event(event)
+        expected = _snapshot(storage, received())
+    with _storage(conn_string, index_migrated) as storage, _listener(conn_string) as received:
+        storage.store_event_batch(events)
+        actual = _snapshot(storage, received())
 
+    # A already exists. The ids of the two new keys reflect the upsert order.
+    assert [row["asset_key"] for row in actual["asset_keys"]] == [
+        key.to_string() for key in (ASSET_A, ASSET_B, ASSET_C)
+    ]
+    expected["asset_keys"].sort(key=lambda row: row["asset_key"])
     assert actual == expected
     assert actual["notifications"] == [(event.run_id, i + 1) for i, event in enumerate(events)]
-    asset_a = next(row for row in actual["asset_keys"] if row["asset_key"] == ASSET_A.to_string())
+    asset_a = actual["asset_keys"][0]
     assert asset_a["last_run_id"] == events[-1].run_id
-    assert asset_a["last_materialization"] is not None  # kept from the earlier materialization
+    assert asset_a["last_materialization"] is not None
     stamp = asset_a["last_materialization_timestamp"]
     if index_migrated:
-        # stored as naive UTC (the fixture database's session time zone)
         assert utc_datetime_from_naive(stamp).timestamp() == events[-1].timestamp
     else:
         assert stamp is None
 
-
-def test_batch_upserts_in_asset_key_order_without_reordering_events(conn_string):
-    asset_c = AssetKey(["c"])
-    run_id = make_new_run_id()
-    events = [
-        _planned_materialization(asset_c, run_id, T0 + 1),
-        _planned_materialization(ASSET_B, run_id, T0 + 2),
+    checks = actual["asset_check_executions"]
+    assert [(row["check_name"], row["partition"]) for row in checks] == [
+        ("partitioned", "p1"),
+        ("partitioned", "p2"),
+        ("partitioned", "p3"),
+        ("unpartitioned", None),
     ]
-    with _storage(conn_string) as storage:
-        storage.store_event_batch(events)
-        # A already exists. The ids of the two new keys reflect the upsert order.
-        assert [row["asset_key"] for row in _rows(storage, AssetKeyTable)] == [
-            key.to_string() for key in (ASSET_A, ASSET_B, asset_c)
-        ]
-        assert [row["event"] for row in _rows(storage, SqlEventLogStorageTable)[1:]] == [
-            serialize_value(event) for event in events
-        ]
-
-
-def test_batch_check_rows_follow_their_events(conn_string):
-    events = _mixed_batch()
-    with _storage(conn_string) as storage:
-        storage.store_event_batch(events)
-        log_ids = {row["event"]: row["id"] for row in _rows(storage, SqlEventLogStorageTable)}
-        checks = _rows(storage, AssetCheckExecutionsTable)
-
-    expected = {
-        (event.get_dagster_event().asset_check_planned_data.check_name, partition): event
-        for event in events
-        if event.dagster_event_type == DagsterEventType.ASSET_CHECK_EVALUATION_PLANNED
-        for partition in _planned_check_partitions(event)
-    }
-    assert len(checks) == len(expected)
-    assert {(row["check_name"], row["partition"]) for row in checks} == set(expected)
     for row in checks:
-        event = expected[(row["check_name"], row["partition"])]
+        # The setup event occupies position zero in the log.
+        event = events[row["evaluation_event_storage_id"] - 1]
+        assert row["check_name"] == event.get_dagster_event().asset_check_planned_data.check_name
         assert row["asset_key"] == ASSET_A.to_string()
         assert row["run_id"] == event.run_id
         assert row["execution_status"] == AssetCheckExecutionRecordStatus.PLANNED.value
         assert row["evaluation_event"] == serialize_value(event)
         stamp = utc_datetime_from_naive(row["evaluation_event_timestamp"])
         assert stamp.timestamp() == event.timestamp
-        assert row["evaluation_event_storage_id"] == log_ids[serialize_value(event)]
 
 
 def test_identical_events_get_their_own_rows(conn_string):
@@ -290,14 +243,11 @@ def test_ids_are_matched_whatever_order_returning_uses():
     storage = PostgresEventLogStorage.__new__(PostgresEventLogStorage)
     rows = [storage._event_to_row(event) for event in events]  # noqa: SLF001
 
-    class ReversedReturning:
-        def execute(self, _statement):
-            return self
-
-        def fetchall(self):
-            return [(100 + i, row["event"], None) for i, row in reversed(list(enumerate(rows)))]
-
-    ids = storage._insert_events_with_notify(ReversedReturning(), events)  # noqa: SLF001
+    conn = Mock(spec=db.engine.Connection)
+    conn.execute.return_value.fetchall.return_value = [
+        (100 + i, row["event"], None) for i, row in reversed(list(enumerate(rows)))
+    ]
+    ids = storage._insert_events_with_notify(conn, events)  # noqa: SLF001
     assert ids == [100 + i for i in range(len(events))]
 
 
@@ -324,16 +274,12 @@ def test_failed_batch_rolls_back_and_notifies_nothing(conn_string):
         _planned_check(ASSET_A, "dup", run_id, T0 + 1, ["p2", "p3"]),
     ]
     with _storage(conn_string) as storage, _listener(conn_string) as received:
-        stored_before = _rows(storage, SqlEventLogStorageTable)
-        assets_before = _rows(storage, AssetKeyTable)
+        before = _snapshot(storage, [])
 
         with pytest.raises(db.exc.IntegrityError):
             storage.store_event_batch(events)
 
-        assert received() == []
-        assert _rows(storage, SqlEventLogStorageTable) == stored_before
-        assert _rows(storage, AssetKeyTable) == assets_before
-        assert _rows(storage, AssetCheckExecutionsTable) == []
+        assert _snapshot(storage, received()) == before
 
 
 def test_batch_without_check_table_fails_like_store_event(conn_string):
@@ -355,6 +301,7 @@ def test_batch_without_check_table_fails_like_store_event(conn_string):
 
 def _count_executions(storage: PostgresEventLogStorage, events: Sequence[EventLogEntry]):
     """Connections opened and statements executed through SQLAlchemy while storing the batch."""
+    engine = storage._engine  # noqa: SLF001
     counts = {"connections": 0, "statements": 0}
 
     def on_connect(*_):
@@ -364,13 +311,13 @@ def _count_executions(storage: PostgresEventLogStorage, events: Sequence[EventLo
         assert not executemany
         counts["statements"] += 1
 
-    db.event.listen(storage._engine, "connect", on_connect)  # noqa: SLF001
-    db.event.listen(storage._engine, "before_cursor_execute", on_execute)  # noqa: SLF001
+    sql_event.listen(engine, "connect", on_connect)
+    sql_event.listen(engine, "before_cursor_execute", on_execute)
     try:
         storage.store_event_batch(events)
     finally:
-        db.event.remove(storage._engine, "connect", on_connect)  # noqa: SLF001
-        db.event.remove(storage._engine, "before_cursor_execute", on_execute)  # noqa: SLF001
+        sql_event.remove(engine, "connect", on_connect)
+        sql_event.remove(engine, "before_cursor_execute", on_execute)
     return counts
 
 

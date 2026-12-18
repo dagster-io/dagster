@@ -299,14 +299,19 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
             if planned_assets:
                 self._upsert_planned_asset_keys(conn, planned_assets)
             if planned_check_rows:
-                self._insert_planned_asset_check_executions(
-                    conn,
-                    [
-                        dict(row, evaluation_event_storage_id=event_ids[i])
-                        for i, rows in planned_check_rows.items()
-                        for row in rows
-                    ],
+                check.invariant(
+                    self._has_table_on_connection(conn, AssetCheckExecutionsTable.name),
+                    ASSET_CHECKS_MIGRATION_REQUIRED,
                 )
+                # The column default is the transaction start, before the event insert.
+                created = db.func.statement_timestamp()
+                rows = [
+                    dict(row, evaluation_event_storage_id=event_ids[i], create_timestamp=created)
+                    for i, partitions in planned_check_rows.items()
+                    for row in partitions
+                ]
+                if rows:
+                    conn.execute(AssetCheckExecutionsTable.insert().values(rows))
 
     def _insert_events_with_notify(
         self, conn: Connection, events: Sequence[EventLogEntry]
@@ -352,22 +357,6 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
                 set_={
                     column: insert.excluded[column] for column in rows[0] if column != "asset_key"
                 },
-            )
-        )
-
-    def _insert_planned_asset_check_executions(
-        self, conn: Connection, rows: Sequence[Mapping[str, Any]]
-    ) -> None:
-        check.invariant(
-            self._has_table_on_connection(conn, AssetCheckExecutionsTable.name),
-            ASSET_CHECKS_MIGRATION_REQUIRED,
-        )
-        if not rows:
-            return
-        # the column default would be the transaction start; store_event's insert gets its own time
-        conn.execute(
-            AssetCheckExecutionsTable.insert().values(
-                [dict(row, create_timestamp=db.func.statement_timestamp()) for row in rows]
             )
         )
 
