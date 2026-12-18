@@ -52,6 +52,18 @@ export function getValue(
   throw new Error('Invalid value');
 }
 
+// Mirrors `is_valid_email` in dagster/_core/utils.py
+const EMAIL_REGEX = /^\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,7}\b$/;
+
+// Team owners are defined as "team:<name>", but the UI displays and autocompletes them without the prefix.
+// Mirrors `canonicalize_owner` in dagster/_core/definitions/utils.py.
+export function canonicalizeOwner(owner: string): string {
+  if (!owner || EMAIL_REGEX.test(owner) || owner.startsWith('team:')) {
+    return owner;
+  }
+  return `team:${owner}`;
+}
+
 export function isNullValue(ctx: Pick<ValueContext, 'NULL_STRING'>): boolean {
   if ('NULL_STRING' in ctx && ctx.NULL_STRING()) {
     return true;

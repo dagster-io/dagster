@@ -97,13 +97,12 @@ from dagster._core.definitions.sensor_definition import (
     SensorType,
 )
 from dagster._core.definitions.unresolved_asset_job_definition import UnresolvedAssetJobDefinition
-from dagster._core.definitions.utils import DEFAULT_GROUP_NAME
+from dagster._core.definitions.utils import DEFAULT_GROUP_NAME, canonicalize_owner
 from dagster._core.origin import RepositoryPythonOrigin
 from dagster._core.snap import JobSnap
 from dagster._core.snap.mode import ResourceDefSnap, build_resource_def_snap
 from dagster._core.storage.io_manager import IOManagerDefinition
 from dagster._core.storage.tags import COMPUTE_KIND_TAG, TAGS_INCLUDE_IN_REMOTE_JOB_REF
-from dagster._core.utils import is_valid_email
 from dagster._record import IHaveNew, record, record_custom
 from dagster._serdes import whitelist_for_serdes
 from dagster._utils.error import SerializableErrorInfo
@@ -929,10 +928,7 @@ class BackcompatTeamOwnerFieldDeserializer(FieldSerializer):
 
     def unpack(self, __unpacked_value, whitelist_map, context):
         return (
-            [
-                owner if (is_valid_email(owner) or owner.startswith("team:")) else f"team:{owner}"
-                for owner in cast("Sequence[str]", __unpacked_value)
-            ]
+            [canonicalize_owner(owner) for owner in cast("Sequence[str]", __unpacked_value)]
             if __unpacked_value is not None
             else None
         )

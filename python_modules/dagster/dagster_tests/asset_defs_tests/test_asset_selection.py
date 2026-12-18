@@ -936,6 +936,9 @@ def test_owner() -> None:
             dg.AssetSpec("asset2", owners=["owner2@owner.com"]),
             dg.AssetSpec("asset3", owners=["owner1@owner.com"]),
             dg.AssetSpec("asset4", owners=["owner2@owner.com"]),
+            dg.AssetSpec("asset5", owners=["team:data_eng"]),
+            dg.AssetSpec("asset6", owners=["team:owner1@owner.com"]),
+            dg.AssetSpec("asset7", owners=["team:eng@nyc", "team:+ops@corp.io"]),
         ]
     )
     def assets(): ...
@@ -944,6 +947,19 @@ def test_owner() -> None:
         dg.AssetKey("asset1"),
         dg.AssetKey("asset3"),
     }
+    # An email never matches a team with the same name
+    assert AssetSelection.owner("team:owner1@owner.com").resolve([assets]) == {
+        dg.AssetKey("asset6")
+    }
+    # Team owners match with or without the "team:" prefix
+    assert AssetSelection.owner("team:data_eng").resolve([assets]) == {dg.AssetKey("asset5")}
+    assert AssetSelection.owner("data_eng").resolve([assets]) == {dg.AssetKey("asset5")}
+    assert AssetSelection.owner("eng@nyc").resolve([assets]) == {dg.AssetKey("asset7")}
+    assert AssetSelection.owner("+ops@corp.io").resolve([assets]) == {dg.AssetKey("asset7")}
+    assert AssetSelection.from_string('owner:"data_eng"').resolve([assets]) == {
+        dg.AssetKey("asset5")
+    }
+    assert AssetSelection.owner("owner1").resolve([assets]) == set()
 
 
 def test_kind() -> None:

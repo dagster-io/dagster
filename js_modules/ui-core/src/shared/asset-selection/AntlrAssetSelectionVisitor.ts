@@ -34,6 +34,7 @@ import {
 import {AssetSelectionVisitor} from '../../asset-selection/generated/AssetSelectionVisitor';
 import {SupplementaryInformation} from '../../asset-selection/types';
 import {
+  canonicalizeOwner,
   getAssetsByKey,
   getFunctionName,
   getSupplementaryDataKey,
@@ -194,14 +195,16 @@ export class AntlrAssetSelectionVisitor
     const valueCtx = ctx.value();
     const value = valueCtx ? getValue(valueCtx) : '';
     const isNull = valueCtx ? isNullValue(valueCtx) : false;
+    const owner = canonicalizeOwner(value);
+    const teamName = owner.startsWith('team:') ? owner.slice('team:'.length) : null;
     return new Set(
       [...this.all_assets].filter((i) => {
         if (i.node.owners.length > 0) {
           return i.node.owners.some((o) => {
             if (o.__typename === 'TeamAssetOwner') {
-              return o.team === value;
+              return o.team === teamName;
             } else {
-              return o.email === value;
+              return o.email === owner;
             }
           });
         }

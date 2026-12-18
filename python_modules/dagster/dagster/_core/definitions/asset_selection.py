@@ -24,6 +24,7 @@ from dagster._core.definitions.assets.graph.asset_graph import AssetGraph
 from dagster._core.definitions.assets.graph.base_asset_graph import BaseAssetGraph
 from dagster._core.definitions.resolved_asset_deps import resolve_similar_asset_names
 from dagster._core.definitions.source_asset import SourceAsset
+from dagster._core.definitions.utils import canonicalize_owner
 from dagster._core.errors import DagsterInvalidSubsetError
 from dagster._core.selector.subset_selector import (
     fetch_connected,
@@ -1100,7 +1101,10 @@ class OwnerAssetSelection(AssetSelection):
     def resolve_inner(
         self, asset_graph: BaseAssetGraph, allow_missing: bool
     ) -> AbstractSet[AssetKey]:
-        return {node.key for node in asset_graph.asset_nodes if self.selected_owner in node.owners}
+        if self.selected_owner is None:
+            return set()
+        owner = canonicalize_owner(self.selected_owner)
+        return {node.key for node in asset_graph.asset_nodes if owner in node.owners}
 
     def to_selection_str(self) -> str:
         if self.selected_owner is None:
