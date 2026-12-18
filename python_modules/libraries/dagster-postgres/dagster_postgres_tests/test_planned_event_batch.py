@@ -232,6 +232,24 @@ def test_batch_writes_the_rows_store_event_writes(conn_string, index_migrated):
         assert stamp is None
 
 
+def test_batch_upserts_in_asset_key_order_without_reordering_events(conn_string):
+    asset_c = AssetKey(["c"])
+    run_id = make_new_run_id()
+    events = [
+        _planned_materialization(asset_c, run_id, T0 + 1),
+        _planned_materialization(ASSET_B, run_id, T0 + 2),
+    ]
+    with _storage(conn_string) as storage:
+        storage.store_event_batch(events)
+        # A already exists. The ids of the two new keys reflect the upsert order.
+        assert [row["asset_key"] for row in _rows(storage, AssetKeyTable)] == [
+            key.to_string() for key in (ASSET_A, ASSET_B, asset_c)
+        ]
+        assert [row["event"] for row in _rows(storage, SqlEventLogStorageTable)[1:]] == [
+            serialize_value(event) for event in events
+        ]
+
+
 def test_batch_check_rows_follow_their_events(conn_string):
     events = _mixed_batch()
     with _storage(conn_string) as storage:

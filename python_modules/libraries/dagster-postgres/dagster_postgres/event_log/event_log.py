@@ -342,7 +342,8 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
                 asset_key=asset_key,
                 **self._get_asset_entry_values(event, event_id, has_asset_key_index_cols),
             )
-            for asset_key, (event, event_id) in planned_assets.items()
+            # Concurrent batches must lock overlapping asset keys in the same order.
+            for asset_key, (event, event_id) in sorted(planned_assets.items())
         ]
         insert = postgresql.insert(AssetKeyTable).values(rows)
         conn.execute(
