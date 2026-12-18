@@ -223,7 +223,7 @@ typing-extensions==4.16.0
     #   typing-inspection
 typing-inspection==0.4.5
     # via pydantic
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
 wcwidth==0.9.4
     # via
