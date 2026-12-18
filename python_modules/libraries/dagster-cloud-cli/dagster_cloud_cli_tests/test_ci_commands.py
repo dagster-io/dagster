@@ -1,12 +1,17 @@
 import json
 import os
+import sys
 import tempfile
 from contextlib import contextmanager
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from dagster_cloud_cli.commands.ci import (
     DEFAULT_HYBRID_AGENT_HEARTBEAT_TIMEOUT,
     DEFAULT_SERVERLESS_AGENT_HEARTBEAT_TIMEOUT,
+    state,
 )
 from dagster_cloud_cli.entrypoint import app
 from dagster_cloud_cli.gql import DagsterPlusDeploymentAgentType
@@ -751,3 +756,92 @@ def test_ci_branch_deployment(
         monkeypatch.setenv("DAGSTER_CLOUD_URL", "https://someurl")
         assert not result.exit_code
         assert result.output.strip() == "branch-dep-name"
+
+
+@pytest.mark.parametrize("is_branch", [False, True])
+def test_ci_project_manage_state_normalizes_dotdot_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, empty_config, is_branch: bool
+) -> None:
+    dagster_dir = tmp_path / "dagster"
+    dagster_dir.mkdir()
+    dbt_dir = tmp_path / "dbt" / "analytics"
+    dbt_dir.mkdir(parents=True)
+    defs_file = dagster_dir / "defs.py"
+    defs_file.write_text("# test defs\n", encoding="utf-8")
+
+    fake_project = SimpleNamespace(
+        state_path=dagster_dir / ".." / "dbt" / "analytics" / "prod-state",
+        manifest_path=dbt_dir / "target" / "manifest.json",
+    )
+
+    fake_dagster_dbt = ModuleType("dagster_dbt")
+    fake_dagster_dbt.DbtProject = object  # type: ignore[attr-defined]
+    fake_code_pointer = ModuleType("dagster._core.code_pointer")
+    fake_code_pointer.load_python_file = MagicMock()  # type: ignore[attr-defined]
+    fake_loader_utils = ModuleType("dagster._core.definitions.module_loaders.utils")
+    fake_loader_utils.find_objects_in_module_of_types = MagicMock(return_value=[fake_project])  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "dagster_dbt", fake_dagster_dbt)
+    monkeypatch.setitem(sys.modules, "dagster", ModuleType("dagster"))
+    monkeypatch.setitem(sys.modules, "dagster._core", ModuleType("dagster._core"))
+    monkeypatch.setitem(sys.modules, "dagster._core.code_pointer", fake_code_pointer)
+    monkeypatch.setitem(
+        sys.modules, "dagster._core.definitions", ModuleType("dagster._core.definitions")
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "dagster._core.definitions.module_loaders",
+        ModuleType("dagster._core.definitions.module_loaders"),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "dagster._core.definitions.module_loaders.utils",
+        fake_loader_utils,
+    )
+
+    statedir = tmp_path / "statedir"
+    monkeypatch.setenv("DAGSTER_BUILD_STATEDIR", str(statedir))
+    state.FileStore(str(statedir)).save(
+        state.LocationState(
+            url="https://some-org.dagster.cloud",
+            deployment_name="branch-1" if is_branch else "prod",
+            location_file="dagster_cloud.yaml",
+            location_name="loc",
+            is_branch_deployment=is_branch,
+            build=state.BuildMetadata(git_url=None, commit_hash=None, build_config=None),
+            status_url=None,
+        )
+    )
+
+    upload_mock = MagicMock()
+    download_mock = MagicMock()
+    monkeypatch.setattr("dagster_cloud_cli.commands.ci.upload_organization_artifact", upload_mock)
+    monkeypatch.setattr(
+        "dagster_cloud_cli.commands.ci.download_organization_artifact", download_mock
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "ci",
+            "dagster-dbt",
+            "project",
+            "manage-state",
+            "--file",
+            str(defs_file),
+            "--key-prefix",
+            "org-scoped/",
+        ],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == 0, result.output
+    expected_key = f"org-scoped/{os.fspath(dbt_dir / 'prod-state' / 'manifest.json')}"
+    assert ".." not in expected_key
+
+    active_mock = download_mock if is_branch else upload_mock
+    inactive_mock = upload_mock if is_branch else download_mock
+    active_mock.assert_called_once()
+    inactive_mock.assert_not_called()
+    assert active_mock.call_args.args[0] == expected_key
