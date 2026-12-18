@@ -148,6 +148,18 @@ def _resolve_url(organization: str, deployment: str | None = None) -> str:
     return url_from_config(organization, deployment)
 
 
+def normalize_artifact_key_path(path: Path, key_prefix: str = "") -> str:
+    """Normalize an artifact path so keys never retain '..' segments.
+
+    Presigned HTTP URLs collapse '..' segments during requests, which breaks
+    downloads when an artifact was uploaded under a key with literal '..'.
+    """
+    normalized = Path(os.path.normpath(path))
+    if ".." in normalized.parts:
+        normalized = path.resolve()
+    return f"{key_prefix}{os.fspath(normalized)}"
+
+
 def upload_organization_artifact(
     key: str,
     path: str | Path,
