@@ -36,4 +36,4 @@ Airlift depends on the the availability of Airflow’s REST API. Airflow’s RES
 
 # Tutorial
 
-We've provided a tutorial to help get you started with airlift tooling and process, which can be found [here](https://github.com/dagster-io/airlift-migration-tutorial).
+Follow the [Airlift migration tutorial](https://github.com/dagster-io/dagster/tree/master/examples/airlift-migration-tutorial) to migrate an Airflow DAG to Dagster.
