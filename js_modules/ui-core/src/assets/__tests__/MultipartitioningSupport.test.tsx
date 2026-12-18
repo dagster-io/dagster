@@ -1,8 +1,16 @@
 import {AssetPartitionStatus} from '../AssetPartitionStatus';
-import {mergedRanges} from '../MultipartitioningSupport';
+import {mergedRanges, partitionDefinitionsEqual} from '../MultipartitioningSupport';
 import {Range} from '../usePartitionHealthData';
 
 describe('multipartitioning support', () => {
+  it('distinguishes dimensions backed by different dynamic partition definitions', () => {
+    const definition = (dynamicPartitionsDefinitionName: string) => ({
+      description: 'Dynamic partitions',
+      dimensionTypes: [{name: 'region', dynamicPartitionsDefinitionName}],
+    });
+    expect(partitionDefinitionsEqual(definition('sales'), definition('warehouses'))).toBe(false);
+  });
+
   describe('mergedRanges', () => {
     const KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
     const A_I: Range = {
