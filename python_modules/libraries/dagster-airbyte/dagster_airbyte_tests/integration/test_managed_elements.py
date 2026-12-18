@@ -77,7 +77,11 @@ def docker_compose_airbyte_instance_fixture(
             print(
                 f"Waiting for Airbyte instance to start on {webapp_host}"
                 + "." * (3 + (now - start_time).seconds // RETRY_DELAY_SEC)
-                + (f"\n{poll_result.status_code}: {poll_result.text}" if poll_result else "")
+                + (
+                    f"\n{poll_result.status_code}: {poll_result.text}"
+                    if poll_result is not None
+                    else ""
+                )
             )
 
         with environ({"AIRBYTE_HOSTNAME": webapp_host, "AIRBYTE_PORT": webapp_port}):
@@ -373,7 +377,6 @@ def test_mark_secrets_as_changed(docker_compose_airbyte_instance, airbyte_source
         assert ManagedElementDiff() != check_result
 
 
-@pytest.mark.flaky(reruns=1)
 def test_change_destination_namespace(empty_airbyte_instance, airbyte_source_files):
     # Set up example element and ensure no diff
     apply(TEST_ROOT_DIR, "example_airbyte_stack:reconciler")
