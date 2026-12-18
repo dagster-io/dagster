@@ -9,7 +9,9 @@ from dagster._core.definitions.automation_tick_evaluation_context import (
     _any_check_uses_automation_condition,
     _ride_along_check_keys_for_assets,
     build_run_requests,
+    build_run_requests_with_backfill_policies,
 )
+from dagster._core.definitions.events import AssetKeyPartitionKey
 from dagster_shared.utils.warnings import disable_dagster_warnings
 
 
@@ -121,3 +123,35 @@ def test_partitioned_check_requested_without_its_asset() -> None:
     assert run_request.asset_check_keys is not None
     assert list(run_request.asset_check_keys) == [check_key]
     assert not run_request.asset_selection
+
+
+def test_backfill_run_requests_include_checks_with_automation_condition() -> None:
+    # Declarative automation leaves a check that owns an automation condition out of its asset's
+    # runs, but a backfill of the asset runs all of its checks.
+    daily = dg.DailyPartitionsDefinition("2020-01-01")
+
+    @dg.asset(partitions_def=daily)
+    def partitioned_asset() -> None: ...
+
+    @dg.asset_check(
+        asset=partitioned_asset, automation_condition=dg.AutomationCondition.on_cron("0 8 * * *")
+    )
+    def conditioned_check() -> dg.AssetCheckResult:
+        return dg.AssetCheckResult(passed=True)
+
+    defs = dg.Definitions(assets=[partitioned_asset], asset_checks=[conditioned_check])
+    asset_graph = defs.resolve_asset_graph()
+    asset_key = partitioned_asset.key
+    with dg.instance_for_test() as instance:
+        run_requests = build_run_requests_with_backfill_policies(
+            asset_partitions=[
+                AssetKeyPartitionKey(asset_key, pk) for pk in ["2020-01-01", "2020-01-02"]
+            ],
+            asset_graph=asset_graph,
+            dynamic_partitions_store=instance,
+        )
+
+    assert len(run_requests) == 2
+    for run_request in run_requests:
+        assert run_request.asset_selection == [asset_key]
+        assert run_request.asset_check_keys is None

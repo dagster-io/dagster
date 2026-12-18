@@ -554,8 +554,11 @@ def build_run_requests_with_backfill_policies(
             mapping: _PartitionsDefKeyMapping = {
                 (partitions_def, pk): entity_keys for pk in (partition_keys or [None])
             }
+            # A backfill runs all of its assets' checks. The ride-along resolution in the mapping
+            # helper only applies to declarative automation ticks, so reset it here.
             run_requests.extend(
-                _build_run_requests_from_partitions_def_mapping(
+                run_request._replace(asset_check_keys=None)
+                for run_request in _build_run_requests_from_partitions_def_mapping(
                     mapping,
                     asset_graph,
                     run_tags={},
