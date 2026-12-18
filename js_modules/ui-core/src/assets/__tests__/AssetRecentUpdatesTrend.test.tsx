@@ -7,7 +7,7 @@ import {
   buildObservationEvent,
   buildRun,
 } from '../../graphql/builders';
-import {RunStatus} from '../../graphql/types';
+import {AssetMaterializationFailureType, RunStatus} from '../../graphql/types';
 import {AssetRecentUpdatesTrend} from '../AssetRecentUpdatesTrend';
 
 jest.mock('../../ui/PezItem', () => ({
@@ -105,6 +105,29 @@ describe('AssetRecentUpdatesTrend', () => {
     expect(allPez).toHaveLength(5);
     const allRed = await screen.findAllByText(/var\(--color-accent-red\)/i);
     expect(allRed).toHaveLength(5);
+  });
+
+  it('should show skipped materializations as gray, not red', async () => {
+    const events = [
+      buildFailedToMaterializeEvent({
+        runId: '1-0',
+        timestamp: '1000000',
+        materializationFailureType: AssetMaterializationFailureType.SKIPPED,
+      }),
+      buildFailedToMaterializeEvent({
+        runId: '1-1',
+        timestamp: '1000001',
+        materializationFailureType: AssetMaterializationFailureType.FAILED,
+      }),
+      buildMaterializationEvent({runId: '1-2', timestamp: '1000002'}),
+    ];
+    render(<AssetRecentUpdatesTrend events={events} />);
+    const allPez = await screen.findAllByText(/pez/i);
+    expect(allPez).toHaveLength(5);
+    // Rendered oldest to newest, padded with empty slots at the start.
+    expect(allPez[2]).toHaveTextContent('pez var(--color-accent-green)');
+    expect(allPez[3]).toHaveTextContent('pez var(--color-accent-red)');
+    expect(allPez[4]).toHaveTextContent('pez var(--color-accent-gray)');
   });
 
   it('should handle observation event', async () => {

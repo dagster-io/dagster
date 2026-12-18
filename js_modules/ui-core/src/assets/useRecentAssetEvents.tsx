@@ -376,6 +376,7 @@ export const RECENT_ASSET_EVENTS_QUERY_FOR_CATALOG_VIEW = gql`
             ... on FailedToMaterializeEvent {
               runId
               timestamp
+              materializationFailureType
             }
             ... on ObservationEvent {
               runId

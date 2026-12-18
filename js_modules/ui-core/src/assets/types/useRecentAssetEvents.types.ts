@@ -1260,7 +1260,12 @@ export type RecentAssetEventsForCatalogViewQuery = {
           __typename: 'AssetResultEventHistoryConnection';
           cursor: string;
           results: Array<
-            | {__typename: 'FailedToMaterializeEvent'; runId: string; timestamp: string}
+            | {
+                __typename: 'FailedToMaterializeEvent';
+                runId: string;
+                timestamp: string;
+                materializationFailureType: Types.AssetMaterializationFailureType;
+              }
             | {__typename: 'MaterializationEvent'; runId: string; timestamp: string}
             | {__typename: 'ObservationEvent'; runId: string; timestamp: string}
           >;
@@ -1510,7 +1515,7 @@ export type LatestAssetPartitionsQuery = {
 
 export const RecentAssetEventsQueryVersion = '431b8b4e066097ef470ca323f252fe96bc33e60876bc221dfa82ddcc33824f09';
 
-export const RecentAssetEventsForCatalogViewQueryVersion = '6801960ef79fc4f7c4a33bf258fe9fcb7fd9bbafed9ac7d55b731675f3a19900';
+export const RecentAssetEventsForCatalogViewQueryVersion = '94d8faea559a019476c92cb4d1d8d0a3faac5801b1f503fec313392e4ce1d31c';
 
 export const AssetPartitionEventsQueryVersion = '859d8d8bf982cc539c932d2fc071b373ca9836cfd083e3fab616d149e1b18646';
 
