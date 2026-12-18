@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.13.35 (core) / 0.29.35 (libraries)
+
+### New
+
+- `AssetNode.latestMaterializationByPartition` in the GraphQL API now returns an error if a request would load more than 10,000 partitions in total across all assets, including when `partitions` is omitted. Pass `partitions` in batches across separate requests. Requests over this limit, or over the `assetNodesConnection` limit, now return HTTP 400 rather than 500. Self-hosted deployments can change the limit with `DAGSTER_LATEST_MATERIALIZATION_BY_PARTITION_MAX_PARTITIONS`.
+- [dg] `dg api` requests now time out after 60 seconds instead of 5, so long-running calls such as `dg api asset list` no longer fail early.
+- [ui] The tick details dialog for declarative automation sensors now groups requested assets by the run or backfill that includes them.
+- [dagster-dbt] The `access:`, `version:`, and `test_type:` dbt selection methods now work in `select` and `exclude`. (Thanks, [@xplowdie](https://github.com/xplowdie)!)
+- [dagster-dbt] The dbt Cloud polling sensor now reports dbt test results as asset check evaluations.
+- [dagster-dlt] When a dlt pipeline's destination is Snowflake and no `query_tag` is configured, `DagsterDltResource.run()` now tags its Snowflake sessions with the Dagster run, job, deployment, and asset via `QUERY_TAG`.
+- [helm] The default Redis image used when `redis.internal: true` is now `bitnamilegacy/redis:7.4.3` (previously 6.0.16). Upgrading rewrites the internal Redis's saved data in Redis 7 format, so a `helm rollback` to an older chart can't load it; delete the Redis PVC before rolling back.
+
+### Bugfixes
+
+- Fixed an issue where asset checks with their own automation condition also ran every time declarative automation materialized their asset. (Thanks, [@officialpm](https://github.com/officialpm)!)
+- Fixed an issue where retries omitted dynamic steps that had not started, including when their mapping keys were inherited from an earlier run. (Thanks, [@EazyHood](https://github.com/EazyHood)!)
+- Fixed an issue where automation backfills targeting dynamically partitioned assets could fail with "Unable to determine root partitions for backfill".
+- Fixed an issue where `owner:` asset selections only matched team owners when written with the `team:` prefix. They now match with or without it, which also fixes Dagster+ alert policies targeting `owner:"<team name>"` that never fired.
+- Fixed an issue where a code server could stop responding after a run worker exited while its termination was being checked.
+- Fixed an issue where asset backfill ticks logged `Exception writing to logger event stream` errors on every iteration.
+- Fixed an issue where a tick's `update_timestamp` in storage was not updated when the tick changed. (Thanks, [@HynekBlaha](https://github.com/HynekBlaha)!)
+- [dagster-dbt] Fixed an issue where the dbt Cloud polling sensor permanently skipped runs that finished after a run with no materializations, and failed every tick on asset keys outside the code location. Events for those keys are now skipped with a warning.
+- [dagster-dbt] Fixed an issue where overriding `get_asset_spec` on a `DbtCloudComponent` or `SnowflakeDbtProjectComponent` subclass to change asset keys did not update downstream dependencies, and where asset checks were dropped when a subclass overrode both `get_asset_spec` and `get_asset_check_spec`.
+- [dagster-dbt] Fixed an issue where partitioned self-dependencies, `build_freshness_checks_from_dbt_assets`, and observations from indirectly selected dbt tests ignored asset keys changed by a `get_asset_spec` override or a component `translation`.
+- [dagster-dlt] Fixed an issue where extracting table metadata removed column hints from the dlt pipeline's live schema. (Thanks, [@bartcode](https://github.com/bartcode)!)
+- [dagster-dlt] Fixed a crash in `extract_resource_metadata` and `fetch_row_count_metadata` when a dlt source yields no data. (Thanks, [@vidiyala99](https://github.com/vidiyala99)!)
+- [dagster-fivetran] Fixed an issue where connectors in a `broken` state (for example, after one failed sync) could not be synced from Dagster and failed with "has not been setup".
+- [dagster-fivetran] Fixed an issue where a sync on a manual-schedule connector that Fivetran rescheduled would poll forever when `retry_on_reschedule=False`. It now fails with a clear error.
+- [dagster-fivetran] Fixed an issue where column metadata was silently dropped for tables whose schema or table name was renamed in Fivetran.
+- [dagster-looker] `dagster-looker` now requires `python-liquid<3`, which fixes an import error on installs that resolved python-liquid 3. `LookerComponent` now appears in `dg list components`.
+- [helm] Fixed an issue where the Helm charts failed to render on Helm v3.22.2+ and v4.3.3+, which reject remote `$ref`s in `values.schema.json`. (Thanks, [@PCTEJA](https://github.com/PCTEJA) and [@joeinnyc](https://github.com/joeinnyc)!)
+
+### Dagster Plus
+
+- Runs executed by a Hybrid agent in a Serverless deployment no longer count toward Serverless compute minutes.
+- Custom roles assigned to service users through code-location overrides now grant their permissions.
+- Microsoft Teams and webhook alert destinations no longer follow HTTP redirects; a redirect response is reported as a failed delivery.
+- The `dagster-cloud-agent` Helm chart now installs on Helm v3.22.2+ and v4.3.3+ without `--skip-schema-validation`.
+- [ui] Users invited to preview the redesigned Runs page see a banner offering to turn it on. The "Enable redesigned Runs page" switch is now available to everyone in User settings.
+- [ui] The refresh button on the redesigned Runs page now shows the age of the data.
+- [ui] The token tables now show when and by whom each token was created in a single **Created** column.
+
 ## 1.13.34 (core) / 0.29.34 (libraries)
 
 ### New
