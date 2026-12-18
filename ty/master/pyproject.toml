@@ -189,7 +189,7 @@ dependencies = [
   # holds. Lift once those libraries stop reaching for private names.
   "sqlalchemy>=2,<2.1",
   "fastapi>=0.115.6",
-  "types-setuptools==80.9.0.20250822",
+  "types-setuptools==84.2.0.20261204",
   "clickhouse-driver==0.2.9",
   "testcontainers[clickhouse]==4.9.1",
   # Floors below prevent the resolver from picking ancient versions when the
@@ -212,10 +212,6 @@ exclude-newer = "48h"
 # meteorjson[orjson] makes `import orjson` load meteorjson, a patched fork with
 # the same API.
 exclude-dependencies = ["orjson"]
-# TEMPORARY: let authlib 1.9.5 (published 2026-11-05, completes the CVE-2026-114615
-# fix) and mlflow 3.18.0 (published 2026-11-03, the first release that allows
-# pyarrow 26) through the 48h cooldown. Remove this line after 2026-11-07.
-exclude-newer-package = { authlib = "2026-11-05T17:00:00Z", mlflow = "2026-11-04T00:00:00Z", mlflow-skinny = "2026-11-04T00:00:00Z", mlflow-tracing = "2026-11-04T00:00:00Z" }
 # dagster-gemini's google-generativeai pins protobuf<6. That holds dbt-common at
 # 1.27.1, with its `deepdiff<8` cap, and holds dbt-snowflake below 1.10, whose
 # Snowflake connector caps pyopenssl and cffi low enough to keep cryptography
