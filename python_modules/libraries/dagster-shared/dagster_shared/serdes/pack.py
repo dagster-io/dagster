@@ -44,6 +44,38 @@ _OBJ_ID_KEY = "__oid__"  # inline ref: replaced object → "tableId:rowIndex"
 _TABLE_CLASS_KEY = "c"  # table field: the serdes storage name for this class
 _TABLE_FIELDS_KEY = "f"  # table field: ordered list of field names
 _TABLE_ROWS_KEY = "r"  # table field: list of rows (each row is positional values)
+# Row value marking a field that was absent from a packed object, e.g. omitted
+# by skip_when_empty_fields / skip_when_none_fields. Fields holding this marker
+# are left out when the object is rebuilt, so constructor defaults apply.
+_COLUMNAR_MISSING: dict[str, bool] = {"__columnar_missing__": True}
+# A genuine field value equal to the missing marker (or to an escaped value)
+# is wrapped in this single-key dict on pack, so it can never be mistaken for
+# an absent field on unpack. Old payloads without escaping still unpack: an
+# unescaped marker means missing, as before.
+_COLUMNAR_ESCAPED_KEY = "__columnar_escaped__"
+
+
+def _is_missing_marker(val: Any) -> bool:
+    return isinstance(val, dict) and val == _COLUMNAR_MISSING
+
+
+def _is_escaped_value(val: Any) -> bool:
+    return isinstance(val, dict) and set(val.keys()) == {_COLUMNAR_ESCAPED_KEY}
+
+
+def _escape_columnar_value(val: Any) -> Any:
+    # Wrap exactly once: unpacking unwraps exactly once, so a genuine
+    # escaped-form value survives as itself and a genuine marker survives
+    # as the marker dict instead of being read as "absent".
+    if _is_missing_marker(val) or _is_escaped_value(val):
+        return {_COLUMNAR_ESCAPED_KEY: val}
+    return val
+
+
+def _unescape_columnar_value(val: Any) -> Any:
+    if _is_escaped_value(val):
+        return val[_COLUMNAR_ESCAPED_KEY]
+    return val
 
 
 ###############################################################################
@@ -195,7 +227,31 @@ class _ColumnarCollector:
 
         table_id = self._class_to_table_id[class_name]
         table = self.tables[table_id]
-        row = [fields_dict.get(f) for f in table[_TABLE_FIELDS_KEY]]
+        fields = table[_TABLE_FIELDS_KEY]
+        # Field presence can vary between instances of the same class, e.g. a
+        # field omitted by skip_when_empty_fields / skip_when_none_fields. Extend
+        # the table with any new fields, padding existing rows with the missing
+        # marker so rows stay positionally aligned, and mark fields this object
+        # lacks as missing instead of None.
+        new_fields = sorted(k for k in fields_dict if k != "__class__" and k not in fields)
+        if new_fields:
+            # Existing rows gain the missing marker for the new fields, so
+            # their dedup keys no longer describe them. Rebuild those keys
+            # after extending, or a later repeat of an earlier object would
+            # miss the dedup hit and land as a duplicate row.
+            for existing_row in table[_TABLE_ROWS_KEY]:
+                self._dedup.pop((table_id, _make_hashable(existing_row)), None)
+            fields.extend(new_fields)
+            for existing_row in table[_TABLE_ROWS_KEY]:
+                existing_row.extend(_COLUMNAR_MISSING for _ in new_fields)
+            for idx, existing_row in enumerate(table[_TABLE_ROWS_KEY]):
+                self._dedup[(table_id, _make_hashable(existing_row))] = idx
+        row = [
+            _COLUMNAR_MISSING
+            if f not in fields_dict
+            else _escape_columnar_value(fields_dict[f])
+            for f in fields
+        ]
 
         row_key = (table_id, _make_hashable(row))
         existing_idx = self._dedup.get(row_key)
@@ -274,6 +330,16 @@ def _unpack_columnar(
 
                 obj_dict: dict[str, Any] = {"__class__": table[_TABLE_CLASS_KEY]}
                 for field_name, field_val in zip(table[_TABLE_FIELDS_KEY], row):
+                    was_escaped = _is_escaped_value(field_val)
+                    if was_escaped:
+                        # A genuine value that happened to equal the missing
+                        # marker (or an escaped value): unwrap it and keep it,
+                        # even though the unwrapped value equals the marker.
+                        field_val = _unescape_columnar_value(field_val)
+                    elif _is_missing_marker(field_val):
+                        # Field was absent from this object when packed; leave it
+                        # out so the constructor default applies.
+                        continue
                     obj_dict[field_name] = _unpack_columnar(
                         field_val, tables, whitelist_map, context, row_cache
                     )
