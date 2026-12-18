@@ -290,3 +290,25 @@ def test_invalid_timestamp_with_bad_date():
 def test_invalid_timestamp_without_z():
     timestamp = "2024-03-22T02:17:29"
     assert _is_kube_timestamp(timestamp) is False
+
+
+def test_process_log_stream_chunk_cut_anywhere():
+    # A chunk boundary can fall anywhere, including inside a line's
+    # timestamp; every message must still be recovered exactly once.
+    lines = [
+        f"2026-01-02T03:04:05.{i:09d}Z message-{i}\n".encode() for i in range(5)
+    ]
+    log = b"".join(lines)
+    expected = [(f"2026-01-02T03:04:05.{i:09d}Z", f"message-{i}") for i in range(5)]
+    for cut in range(len(log) + 1):
+        items = list(_process_log_stream(iter([log[:cut], log[cut:]])))
+        assert [(item.timestamp, item.log) for item in items] == expected, cut
+
+
+def test_process_log_stream_line_iterator_without_newlines():
+    # Iterating the response directly yields whole lines with no trailing
+    # newline; those must not be glued together.
+    items = list(_process_log_stream(iter(LOG_LINES)))
+    assert [item.log for item in items] == [
+        line.decode("utf-8").split(" ", 1)[1] for line in LOG_LINES
+    ]

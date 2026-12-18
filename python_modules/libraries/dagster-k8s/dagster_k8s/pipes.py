@@ -770,22 +770,38 @@ def _process_log_stream(stream: Iterator[bytes]) -> Iterator[LogItem]:
             timestamp = maybe_timestamp
             log = tail
 
+    # Carry an incomplete last line over to the next chunk: a chunk boundary
+    # can fall anywhere, including inside a line's timestamp, and neither
+    # fragment of a split timestamp is recognizable on its own. Only
+    # newline-terminated lines are parsed as they arrive.
+    pending = ""
     for log_chunk in stream:
         text = decoder.decode(log_chunk, final=False)
-
-        # Keep original behavior: split *within the chunk*, but if there is no "\n"
-        # we still treat it as a single "line" candidate.
-        for line in text.split("\n"):
+        if pending and "\n" not in pending and _starts_with_kube_timestamp(text):
+            # Iterating the response directly (rather than .stream()) yields
+            # whole lines without trailing newlines. A pending complete line
+            # followed by a new timestamped line is such a line, not a
+            # fragment of the next chunk.
+            yield from handle_line(pending)
+            pending = ""
+        *lines, pending = (pending + text).split("\n")
+        for line in lines:
             yield from handle_line(line)
 
-    # Flush any buffered bytes from the decoder (e.g. when stream ends cleanly).
-    tail = decoder.decode(b"", final=True)
-    for line in tail.split("\n"):
+    # Flush any buffered bytes from the decoder (e.g. when stream ends cleanly),
+    # along with a final line that never got its newline.
+    pending += decoder.decode(b"", final=True)
+    for line in pending.split("\n"):
         yield from handle_line(line)
 
     # Emit the last in-progress log item (if any).
     if log or timestamp:
         yield LogItem(timestamp=timestamp, log=log)
+
+
+def _starts_with_kube_timestamp(text: str) -> bool:
+    maybe_timestamp, sep, _ = text.partition(" ")
+    return bool(sep) and _is_kube_timestamp(maybe_timestamp)
 
 
 def _is_kube_timestamp(maybe_timestamp: str) -> bool:
