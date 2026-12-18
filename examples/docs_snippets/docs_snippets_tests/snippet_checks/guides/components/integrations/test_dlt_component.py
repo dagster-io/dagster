@@ -110,7 +110,7 @@ def test_dlt_components_docs_adding_attributes_to_assets(
             contents=textwrap.dedent(
                 """\
                 import dlt
-                from .github import github_reactions, github_repo_events, github_stargazers
+                from .github import github_stargazers
 
                 dlthub_dlt_stargazers_source = github_stargazers("dlt-hub", "dlt")
                 dlthub_dlt_stargazers_pipeline = dlt.pipeline(
@@ -193,12 +193,8 @@ def test_dlt_components_docs_adding_attributes_to_assets(
             / f"{context.get_next_snip_number()}-customized-defs.yaml",
         )
 
-        # List defs
-        context.run_command_and_snippet_output(
-            cmd="dg list defs",
-            snippet_path=SNIPPETS_DIR
-            / f"{context.get_next_snip_number()}-list-defs.txt",
-        )
+        # dg list defs doesn't display metadata, so just check the templated values load
+        _run_command(cmd="dg check defs")
 
 
 def test_dlt_components_basic_scaffold() -> None:

@@ -1,5 +1,5 @@
 import dlt
-from .github import github_reactions, github_repo_events, github_stargazers
+from .github import github_stargazers
 
 dlthub_dlt_stargazers_source = github_stargazers("dlt-hub", "dlt")
 dlthub_dlt_stargazers_pipeline = dlt.pipeline(
