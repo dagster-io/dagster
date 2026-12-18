@@ -120,6 +120,10 @@ DEFAULT_MAX_LIMIT_EVENT_RECORDS = 10000
 # how many keys a caller validates at once.
 DYNAMIC_PARTITION_MEMBERSHIP_CHUNK_SIZE = 1000
 
+ASSET_CHECKS_MIGRATION_REQUIRED = (
+    "Asset checks require a database schema migration. Run `dagster instance migrate`."
+)
+
 
 def get_max_event_records_limit() -> int:
     max_value = os.getenv("MAX_LIMIT_GET_EVENT_RECORDS")
@@ -876,13 +880,17 @@ class SqlEventLogStorage(EventLogStorage):
         """This method uses a checkpoint migration table to see if summary data has been constructed
         in a secondary index table.  Can be used to checkpoint event_log data migrations.
         """
+        with self.index_connection() as conn:
+            return self._has_secondary_index_on_connection(conn, name)
+
+    def _has_secondary_index_on_connection(self, conn: Connection, name: str) -> bool:
         query = (
             db_select([1])
             .where(SecondaryIndexMigrationTable.c.name == name)
             .where(SecondaryIndexMigrationTable.c.migration_completed != None)  # noqa: E711
             .limit(1)
         )
-        with self.index_connection() as conn, db_result(conn, query) as result:
+        with db_result(conn, query) as result:
             results = result.fetchall()
 
         return len(results) > 0
@@ -3207,10 +3215,7 @@ class SqlEventLogStorage(EventLogStorage):
         check.inst_param(event, "event", EventLogEntry)
         check.opt_int_param(event_id, "event_id")
 
-        check.invariant(
-            self.supports_asset_checks,
-            "Asset checks require a database schema migration. Run `dagster instance migrate`.",
-        )
+        check.invariant(self.supports_asset_checks, ASSET_CHECKS_MIGRATION_REQUIRED)
 
         if event.dagster_event_type == DagsterEventType.ASSET_CHECK_EVALUATION_PLANNED:
             self._store_asset_check_evaluation_planned(event, event_id)
@@ -3223,30 +3228,36 @@ class SqlEventLogStorage(EventLogStorage):
     def _store_asset_check_evaluation_planned(
         self, event: EventLogEntry, event_id: int | None
     ) -> None:
+        # resolve partitions before taking a connection: a dynamic range reads the storage itself
+        rows = self._asset_check_planned_rows(event, event_id)
+        if not rows:
+            return
+        with self.index_connection() as conn:
+            conn.execute(AssetCheckExecutionsTable.insert().values(rows))
+
+    def _asset_check_planned_rows(
+        self, event: EventLogEntry, event_id: int | None
+    ) -> list[dict[str, Any]]:
+        """One asset_check_executions row per planned partition, or one row if unpartitioned."""
         planned = cast(
             "AssetCheckEvaluationPlanned", check.not_none(event.dagster_event).event_specific_data
         )
         partition_keys = (
             planned.partitions_subset.get_partition_keys() if planned.partitions_subset else [None]
         )
-        with self.index_connection() as conn:
-            conn.execute(
-                AssetCheckExecutionsTable.insert().values(
-                    [
-                        dict(
-                            asset_key=planned.asset_key.to_string(),
-                            check_name=planned.check_name,
-                            partition=partition_key,
-                            run_id=event.run_id,
-                            execution_status=AssetCheckExecutionRecordStatus.PLANNED.value,
-                            evaluation_event=serialize_value(event),
-                            evaluation_event_timestamp=self._event_insert_timestamp(event),
-                            evaluation_event_storage_id=event_id,
-                        )
-                        for partition_key in partition_keys
-                    ]
-                )
+        return [
+            dict(
+                asset_key=planned.asset_key.to_string(),
+                check_name=planned.check_name,
+                partition=partition_key,
+                run_id=event.run_id,
+                execution_status=AssetCheckExecutionRecordStatus.PLANNED.value,
+                evaluation_event=serialize_value(event),
+                evaluation_event_timestamp=self._event_insert_timestamp(event),
+                evaluation_event_storage_id=event_id,
             )
+            for partition_key in partition_keys
+        ]
 
     def _event_insert_timestamp(self, event):
         # Postgres requires a datetime that is in UTC but has no timezone info
