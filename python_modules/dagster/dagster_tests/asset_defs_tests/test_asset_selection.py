@@ -197,6 +197,10 @@ def test_asset_selection_key_prefixes(all_assets: _AssetList):
     sel = AssetSelection.key_prefixes("animals")
     assert sel.resolve(all_assets) == _asset_keys_of({zebra})
 
+    # A tuple prefix is a valid CoercibleToAssetKeyPrefix and must match too.
+    sel = AssetSelection.key_prefixes(("animals",))
+    assert sel.resolve(all_assets) == _asset_keys_of({zebra})
+
     sel = AssetSelection.key_prefixes("plants")
     assert sel.resolve(all_assets) == _asset_keys_of(set())
 
