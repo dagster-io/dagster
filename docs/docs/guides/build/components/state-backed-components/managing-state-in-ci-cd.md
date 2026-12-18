@@ -172,6 +172,43 @@ Additionally, environment variables configured in your Dagster+ deployment are a
 
 For more information on Dagster+ deployment commands, see the [CI/CD deployment guide](/deployment/dagster-plus/deploying-code/configuring-ci-cd).
 
+## Recipe: branch deployments for dbt changes
+
+If a dbt project changes much faster than the rest of your Dagster code location — for example, a dedicated dbt team pushing changes throughout the day while the surrounding Dagster project only redeploys weekly — you don't need a full redeploy for every dbt change. Pair [`DbtProjectComponent`](/integrations/libraries/dbt)'s state refresh with a Dagster+ branch deployment so dbt iteration has its own, faster loop.
+
+### How it fits together
+
+1. A dbt change triggers a branch deployment, same as any other code change.
+2. `dg plus deploy refresh-defs-state` recompiles and caches just the dbt manifest, scoped to that branch deployment.
+3. `dg plus deploy` pushes the refreshed state to the branch deployment's code location, without rebuilding the image from scratch for every commit.
+4. Once the branch deployment is validated, promote to production on your normal release cadence.
+
+#### Example: GitHub Actions steps
+
+```yaml
+- name: Refresh dbt manifest state
+  run: |
+    cd path/to/your/project
+    uv run dg plus deploy refresh-defs-state
+  shell: bash
+
+- name: Deploy to branch deployment
+  run: |
+    uv run dg plus deploy \
+      --deployment ${{ env.BRANCH_DEPLOYMENT_NAME }} \
+      --location-name analytics \
+      --module-name analytics_defs
+  shell: bash
+```
+
+:::note Not using GitHub or GitLab?
+
+If your CI isn't wired up via `dg scaffold github-actions` or `dg plus deploy configure`, do the same two steps with the lower-level `dagster-cloud` CLI: `dagster-cloud branch-deployment create-or-update` followed by `dagster-cloud deployment add-location`. See [Configuring branch deployments manually](/deployment/dagster-plus/deploying-code/branch-deployments/configuring-branch-deployments-cli).
+
+:::
+
+This keeps the dbt team's iteration loop independent of the rest of the code location's deploy cadence — the manifest refresh takes seconds, not a full image rebuild.
+
 ## Checking state status
 
 After refreshing state, you can verify the update in the Dagster UI:
