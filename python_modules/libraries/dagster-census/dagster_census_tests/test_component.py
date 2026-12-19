@@ -230,9 +230,10 @@ CENSUS_API_V2_BASE_URL = "https://app.getcensus.com/api/v2"
 TEST_ACTIVATION_ID = "glimmering_donkey"
 
 
-def get_sample_v2_sync_data(sync_id: int, sync_name: str) -> dict[str, Any]:
+def get_sample_v2_sync_data(sync_id: int, sync_name: str | None) -> dict[str, Any]:
     """Returns sample sync data in the shape of version 2 of the Census API."""
-    sync_data = get_sample_sync_data(sync_id, sync_name)
+    sync_data = get_sample_sync_data(sync_id, sync_name or "")
+    del sync_data["resource_identifier"]
     sync_data["activation_id"] = TEST_ACTIVATION_ID
     sync_data["source_attributes"] = {"object": {"type": "table", "table_name": "users"}}
     sync_data["destination_attributes"] = {"object": "user"}
@@ -248,7 +249,7 @@ def test_component_load_v2(base_api_mocks: responses.RequestsMock) -> None:
             **get_sample_syncs_response(),
             "data": [
                 get_sample_v2_sync_data(TEST_SYNC_ID_1, TEST_SYNC_NAME_1),
-                get_sample_v2_sync_data(TEST_SYNC_ID_2, TEST_SYNC_NAME_2),
+                get_sample_v2_sync_data(TEST_SYNC_ID_2, None),
             ],
         },
     )
@@ -281,7 +282,8 @@ def test_component_load_v2(base_api_mocks: responses.RequestsMock) -> None:
         assert component.workspace.api_version == "v2"
         assert defs.resolve_asset_graph().get_all_asset_keys() == {
             AssetKey(TEST_SYNC_NAME_1),
-            AssetKey(TEST_SYNC_NAME_2),
+            # Unlabeled syncs fall back to their ID.
+            AssetKey(f"sync_{TEST_SYNC_ID_2}"),
         }
         # Both syncs share one activation, which is only fetched once.
         assert activation_mock.call_count == 1

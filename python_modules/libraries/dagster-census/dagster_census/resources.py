@@ -41,6 +41,15 @@ class CensusResource(ConfigurableResource):
             api_key=dg.EnvVar("CENSUS_API_KEY")
         )
 
+        @dg.asset
+        def census_sync_asset(census: CensusResource):
+            census.trigger_sync_and_poll(sync_id=123456)
+
+        defs = dg.Definitions(
+            assets=[census_sync_asset],
+            resources={"census": census_resource}
+        )
+
     To use version 2 of the Census API, which replaces version 1 on January 15, 2027, set
     ``api_version="v2"`` and pass a Census (Fivetran Activations) personal access token as
     ``api_key``. Workspace API keys are not accepted by version 2 of the API.
@@ -50,15 +59,6 @@ class CensusResource(ConfigurableResource):
         census_resource = CensusResource(
             api_key=dg.EnvVar("CENSUS_PERSONAL_ACCESS_TOKEN"),
             api_version="v2",
-        )
-
-        @dg.asset
-        def census_sync_asset(census: CensusResource):
-            census.trigger_sync_and_poll(sync_id=123456)
-
-        defs = dg.Definitions(
-            assets=[census_sync_asset],
-            resources={"census": census_resource}
         )
     """
 
@@ -386,7 +386,8 @@ class CensusResource(ConfigurableResource):
         activation = self._get_activation_data(activation_id)
         return CensusSync(
             id=sync["id"],
-            name=sync["label"] or sync["resource_identifier"],
+            # Syncs do not have a resource_identifier in v2.
+            name=sync.get("label") or f"sync_{sync['id']}",
             source_id=activation["source"]["id"],
             destination_id=activation["destination"]["id"],
             mappings=sync["mappings"],
