@@ -3,7 +3,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 import pydantic
 import requests
@@ -17,6 +17,8 @@ from dagster_census.types import CensusOutput
 
 CENSUS_API_BASE = "app.getcensus.com/api"
 CENSUS_VERSION = "v1"
+
+CensusApiVersion = Literal["v1", "v2"]
 
 DEFAULT_POLL_INTERVAL = 10
 
@@ -47,9 +49,33 @@ class CensusResource(ConfigurableResource):
             assets=[census_sync_asset],
             resources={"census": census_resource}
         )
+
+    To use version 2 of the Census API, which replaces version 1 on January 15, 2027, set
+    ``api_version="v2"`` and pass a Census (Fivetran Activations) personal access token as
+    ``api_key``. Workspace API keys are not accepted by version 2 of the API.
+
+    .. code-block:: python
+
+        census_resource = CensusResource(
+            api_key=dg.EnvVar("CENSUS_PERSONAL_ACCESS_TOKEN"),
+            api_version="v2",
+        )
     """
 
-    api_key: str = pydantic.Field(..., description="The Census API key")
+    api_key: str = pydantic.Field(
+        ...,
+        description=(
+            "The Census API key. When ``api_version`` is ``v2``, this must be a Census (Fivetran "
+            "Activations) personal access token."
+        ),
+    )
+    api_version: CensusApiVersion = pydantic.Field(
+        default=CENSUS_VERSION,
+        description=(
+            "The version of the Census API to use, either ``v1`` or ``v2``. Version 1 of the "
+            "Census API is retired on January 15, 2027."
+        ),
+    )
     request_max_retries: int = pydantic.Field(
         default=3,
         description=(
@@ -68,7 +94,7 @@ class CensusResource(ConfigurableResource):
 
     @property
     def api_base_url(self) -> str:
-        return f"https://{CENSUS_API_BASE}/{CENSUS_VERSION}"
+        return f"https://{CENSUS_API_BASE}/{self.api_version}"
 
     @classmethod
     def _is_dagster_maintained(cls) -> bool:
@@ -85,6 +111,7 @@ class CensusResource(ConfigurableResource):
         endpoint: str,
         data: str | None = None,
         page_number: int | None = None,
+        params: Mapping[str, Any] | None = None,
     ) -> Mapping[str, Any]:
         """Creates and sends a request to the desired Census API endpoint.
 
@@ -92,6 +119,8 @@ class CensusResource(ConfigurableResource):
             method (str): The http method to use for this request (e.g. "POST", "GET", "PATCH").
             endpoint (str): The Census API endpoint to send this request to.
             data (Optional[str]): JSON-formatted data string to be included in the request.
+            page_number (Optional[int]): The page of results to request, for paginated endpoints.
+            params (Optional[Mapping[str, Any]]): Query parameters to include in the request.
 
         Returns:
             Dict[str, Any]: JSON data from the response to this request
@@ -102,10 +131,15 @@ class CensusResource(ConfigurableResource):
             "Content-Type": "application/json;version=2",
         }
 
+        query_params = dict(params or {})
         if page_number is not None:
-            params = {"page": page_number}
+            query_params["page"] = page_number
+
+        if self.api_version == "v1":
+            auth = HTTPBasicAuth("bearer", self.api_key)
         else:
-            params = {}
+            auth = None
+            headers["Authorization"] = f"Bearer {self.api_key}"
 
         num_retries = 0
         while True:
@@ -114,9 +148,9 @@ class CensusResource(ConfigurableResource):
                     method=method,
                     url=url,
                     headers=headers,
-                    auth=HTTPBasicAuth("bearer", self.api_key),
+                    auth=auth,
                     data=data,
-                    params=params,
+                    params=query_params,
                 )
                 response.raise_for_status()
                 return response.json()
@@ -161,6 +195,22 @@ class CensusResource(ConfigurableResource):
             Dict[str, Any]: JSON data from the response to this request
         """
         return self.make_request(method="GET", endpoint=f"destinations/{destination_id}")
+
+    def get_activation(self, activation_id: str) -> Mapping[str, Any]:
+        """Gets details about a given activation from version 2 of the Census API.
+
+        In version 2 of the Census API, destinations are represented as activations, which pair a
+        source with a destination.
+
+        Args:
+            activation_id (str): The Census Activation ID.
+
+        Returns:
+            Dict[str, Any]: JSON data from the response to this request
+        """
+        if self.api_version == "v1":
+            raise Failure("Activations are only available in version 2 of the Census API.")
+        return self.make_request(method="GET", endpoint=f"activations/{activation_id}")
 
     def get_sync_run(self, sync_run_id: int) -> Mapping[str, Any]:
         """Gets details about a specific sync run from the Census API.
@@ -246,9 +296,15 @@ class CensusResource(ConfigurableResource):
         Returns:
             Dict[str, Any]: JSON data from the response to this request
         """
-        data = {"force_full_sync": force_full_sync}
+        if self.api_version == "v1":
+            data = {"force_full_sync": force_full_sync}
+            return self.make_request(
+                method="POST", endpoint=f"syncs/{sync_id}/trigger", data=json.dumps(data)
+            )
         return self.make_request(
-            method="POST", endpoint=f"syncs/{sync_id}/trigger", data=json.dumps(data)
+            method="POST",
+            endpoint=f"syncs/{sync_id}/trigger",
+            params={"force_full_sync": str(force_full_sync).lower()},
         )
 
     def trigger_sync_and_poll(
@@ -272,12 +328,19 @@ class CensusResource(ConfigurableResource):
                 Object containing details about the sync run and the sync details
         """
         sync_details = self.get_sync(sync_id=sync_id)
-        source_details = self.get_source(
-            source_id=sync_details["data"]["source_attributes"]["connection_id"]
-        )["data"]
-        destination_details = self.get_destination(
-            destination_id=sync_details["data"]["destination_attributes"]["connection_id"]
-        )["data"]
+        if self.api_version == "v1":
+            source_details = self.get_source(
+                source_id=sync_details["data"]["source_attributes"]["connection_id"]
+            )["data"]
+            destination_details = self.get_destination(
+                destination_id=sync_details["data"]["destination_attributes"]["connection_id"]
+            )["data"]
+        else:
+            # In v2, a sync references an activation, which holds its source and destination.
+            destination_details = self.get_activation(
+                activation_id=sync_details["data"]["activation_id"]
+            )["data"]
+            source_details = self.get_source(source_id=destination_details["source"]["id"])["data"]
 
         trigger_sync_resp = self.trigger_sync(sync_id=sync_id, force_full_sync=force_full_sync)
         sync_run_details = self.poll_sync_run(
@@ -310,10 +373,28 @@ class CensusResource(ConfigurableResource):
         return CensusWorkspaceData(syncs=all_syncs)
 
     def _census_sync_struct_from_json(self, sync: dict[str, Any]) -> CensusSync:
+        if self.api_version == "v1":
+            return CensusSync(
+                id=sync["id"],
+                name=sync["label"] or sync["resource_identifier"],
+                source_id=sync["source_attributes"]["connection_id"],
+                destination_id=sync["destination_attributes"]["connection_id"],
+                mappings=sync["mappings"],
+            )
+
+        activation_id = sync["activation_id"]
+        activation = self._get_activation_data(activation_id)
         return CensusSync(
             id=sync["id"],
-            name=sync["label"] or sync["resource_identifier"],
-            source_id=sync["source_attributes"]["connection_id"],
-            destination_id=sync["destination_attributes"]["connection_id"],
+            # Syncs do not have a resource_identifier in v2.
+            name=sync.get("label") or f"sync_{sync['id']}",
+            source_id=activation["source"]["id"],
+            destination_id=activation["destination"]["id"],
             mappings=sync["mappings"],
+            activation_id=activation_id,
         )
+
+    @cached_method
+    def _get_activation_data(self, activation_id: str) -> Mapping[str, Any]:
+        # Many syncs can share one activation, so each activation is only fetched once.
+        return self.get_activation(activation_id=activation_id)["data"]
