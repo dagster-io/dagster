@@ -130,7 +130,7 @@ class AirflowInstance:
             return response.json()["variables"]
         else:
             raise DagsterError(
-                "Failed to fetch variables. Status code: {response.status_code}, Message: {response.text}"
+                f"Failed to fetch variables. Status code: {response.status_code}, Message: {response.text}"
             )
 
     def get_task_instance_batch_time_range(
