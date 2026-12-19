@@ -393,8 +393,6 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
             io_manager_key=None,
         )
 
-        _validate_no_mixed_partitions_defs(asset_specs)
-
         op_spec = self._get_op_spec(project)
 
         @dg.multi_asset(
@@ -409,6 +407,10 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
             allow_arbitrary_check_specs=self.translator.settings.enable_source_tests_as_checks,
         )
         def _fn(context: dg.AssetExecutionContext):
+            selected_specs = [
+                spec for spec in asset_specs if spec.key in context.selected_asset_keys
+            ]
+            _validate_no_mixed_partitions_defs(selected_specs)
             with _set_resolution_context(res_ctx):
                 yield from self.execute(
                     context=context,

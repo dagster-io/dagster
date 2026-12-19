@@ -608,6 +608,14 @@ def get_updated_cli_invocation_params_for_context(
             [assets_def]
         )
 
+        # Validate only the selected assets for this execution: @dbt_assets and
+        # DbtProjectComponent set can_subset=True, so a definition may hold models
+        # with different partitions_defs as long as a single run does not mix them.
+        selected_specs = [
+            spec for spec in assets_def.specs if spec.key in context.selected_asset_keys
+        ]
+        _validate_no_mixed_partitions_defs(selected_specs)
+
         # Get project_dir from dbt_project if available
         project_dir = Path(dbt_project.project_dir) if dbt_project else None
 
@@ -1018,12 +1026,13 @@ def _build_child_map(manifest: Mapping[str, Any]) -> Mapping[str, AbstractSet[st
 
 
 def _validate_no_mixed_partitions_defs(specs: Sequence[AssetSpec]) -> None:
-    """Raise DagsterInvalidDefinitionError if specs contain two or more distinct non-None partitions_defs.
+    """Raise DagsterInvalidDefinitionError if selected specs contain two or more distinct non-None partitions_defs.
 
     dbt's execution model uses a single op with a single execution context and a single
     partition_key. It cannot simultaneously satisfy two incompatible partition key formats within
-    the same op run, so mixed partitions definitions are not supported within a single
-    @dbt_assets decorator or DbtProjectComponent.
+    the same op run. Because @dbt_assets and DbtProjectComponent set can_subset=True, a single
+    definition may hold models with different partitions definitions as long as each run selects
+    models sharing at most one partitions definition.
     """
     partitions_defs_by_key: dict[AssetKey, PartitionsDefinition] = {
         spec.key: spec.partitions_def for spec in specs if spec.partitions_def is not None
@@ -1041,14 +1050,14 @@ def _validate_no_mixed_partitions_defs(specs: Sequence[AssetSpec]) -> None:
         for partitions_def, asset_keys in assets_by_partitions_def.items()
     )
     raise DagsterInvalidDefinitionError(
-        "dbt assets cannot include assets with more than one distinct partitions definition."
-        " dbt's execution model uses a single op context with a single partition key, which"
-        " cannot simultaneously satisfy incompatible partition key formats.\n\n"
+        "A dbt asset execution cannot select assets with more than one distinct partitions"
+        " definition. dbt's execution model uses a single op context with a single partition key,"
+        " which cannot simultaneously satisfy incompatible partition key formats.\n\n"
         f"Detected {len(unique_partitions_defs)} distinct partitions definitions:\n{details}\n\n"
-        "To resolve this, split the assets into separate @dbt_assets decorators or"
-        " DbtProjectComponent instances — one per partitions definition. When using"
-        " DbtProjectComponent, set a unique `op.name` on each component to avoid op-name"
-        " collisions."
+        "To resolve this, select models with a single partitions definition per job/run, or split"
+        " the assets into separate @dbt_assets decorators or DbtProjectComponent instances — one"
+        " per partitions definition. When using DbtProjectComponent, set a unique `op.name` on"
+        " each component to avoid op-name collisions."
     )
 
 
