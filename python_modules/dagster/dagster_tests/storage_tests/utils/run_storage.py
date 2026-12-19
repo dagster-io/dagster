@@ -985,7 +985,7 @@ class TestRunStorage:
             )
         ] == [one]
 
-    def test_fetch_records_by_timezone_aware_timestamps(self, storage):
+    def test_fetch_records_by_timezone_aware_timestamps(self, storage: RunStorage) -> None:
         assert storage
         self._skip_in_memory(storage)
 
