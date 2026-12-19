@@ -1,3 +1,4 @@
+import {Box, Button, Colors} from '@dagster-io/ui-components';
 import {useMemo} from 'react';
 
 import {tokenForAssetKey} from '../../asset-graph/Utils';
@@ -43,20 +44,38 @@ export const AssetCatalogTableSidebar = ({
 
   const currentKeyPrefix = extractKeyPrefixFromSelection(selection);
   return (
-    <HierarchicalSidebar
-      loading={loading}
-      hierarchyData={hierarchyData}
-      selectedPaths={
-        !currentKeyPrefix?.key ? ['Catalog'] : currentKeyPrefix?.key ? [currentKeyPrefix.key] : []
-      }
-      onSelectPath={(e, path) => {
-        onChangeSelection(
-          path === 'Catalog'
-            ? selectionWithoutKeyPrefix(selection)
-            : selectionReplacingKeyPrefix(selection, path),
-        );
-      }}
-    />
+    <Box flex={{direction: 'column'}} style={{height: '100%'}}>
+      {all.hasMore && all.loadMore ? (
+        <Box flex={{direction: 'column', gap: 4, shrink: 0}} padding={8} border="bottom">
+          <div role="status" style={{color: Colors.textLight()}}>
+            More folders may be available.
+          </div>
+          <Button onClick={() => void all.loadMore?.()}>
+            {all.paginationError ? 'Retry loading assets' : 'Load more assets'}
+          </Button>
+        </Box>
+      ) : null}
+      <div style={{flex: '1 1 0', minHeight: 0}}>
+        <HierarchicalSidebar
+          loading={loading}
+          hierarchyData={hierarchyData}
+          selectedPaths={
+            !currentKeyPrefix?.key
+              ? ['Catalog']
+              : currentKeyPrefix?.key
+                ? [currentKeyPrefix.key]
+                : []
+          }
+          onSelectPath={(e, path) => {
+            onChangeSelection(
+              path === 'Catalog'
+                ? selectionWithoutKeyPrefix(selection)
+                : selectionReplacingKeyPrefix(selection, path),
+            );
+          }}
+        />
+      </div>
+    </Box>
   );
 };
 
