@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 from collections import defaultdict
 from collections.abc import Mapping
 from contextlib import contextmanager
@@ -61,6 +62,7 @@ class ConsolidatedSqliteEventLogStorage(SqlEventLogStorage, ConfigurableClass):
         self._secondary_index_cache = {}
         self._inst_data = check.opt_inst_param(inst_data, "inst_data", ConfigurableClassData)
         self._watchers = defaultdict(dict)
+        self._watchers_lock = threading.Lock()
         self._obs = None
 
         if not os.path.exists(self.get_db_path()):
@@ -151,36 +153,46 @@ class ConsolidatedSqliteEventLogStorage(SqlEventLogStorage, ConfigurableClass):
             del self._secondary_index_cache[name]
 
     def watch(self, run_id, cursor, callback):
-        if not self._obs:
-            self._obs = Observer()
-            self._obs.start()
-            self._obs.schedule(
-                ConsolidatedSqliteEventLogStorageWatchdog(self), self._base_dir, recursive=True
-            )
+        with self._watchers_lock:
+            if not self._obs:
+                self._obs = Observer()
+                self._obs.start()
+                self._obs.schedule(
+                    ConsolidatedSqliteEventLogStorageWatchdog(self), self._base_dir, recursive=True
+                )
 
-        self._watchers[run_id][callback] = cursor
+            self._watchers[run_id][callback] = cursor
 
     @cached_property
     def supports_global_concurrency_limits(self) -> bool:
         return self.has_table("concurrency_limits")
 
     def on_modified(self):
-        keys = [
-            (run_id, callback)
-            for run_id, callback_dict in self._watchers.items()
-            for callback in callback_dict.keys()
-        ]
-        for run_id, callback in keys:
-            cursor = self._watchers[run_id][callback]
-
-            # fetch events
+        with self._watchers_lock:
+            watchers = [
+                (run_id, callback, cursor)
+                for run_id, callback_dict in self._watchers.items()
+                for callback, cursor in callback_dict.items()
+            ]
+        for run_id, callback, cursor in watchers:
+            # fetch events outside the lock so callbacks and end_watch never deadlock
             connection = self.get_records_for_run(run_id, cursor)
 
-            # update cursor
-            if connection.cursor:
-                self._watchers[run_id][callback] = connection.cursor
+            # update cursor only if this watcher is still registered with the same cursor
+            with self._watchers_lock:
+                if (
+                    run_id not in self._watchers
+                    or callback not in self._watchers[run_id]
+                    or self._watchers[run_id][callback] != cursor
+                ):
+                    continue
+                if connection.cursor:
+                    self._watchers[run_id][callback] = connection.cursor
 
             for record in connection.records:
+                with self._watchers_lock:
+                    if run_id not in self._watchers or callback not in self._watchers[run_id]:
+                        break
                 status = None
                 try:
                     status = callback(
@@ -198,8 +210,11 @@ class ConsolidatedSqliteEventLogStorage(SqlEventLogStorage, ConfigurableClass):
                     self.end_watch(run_id, callback)
 
     def end_watch(self, run_id, handler):
-        if run_id in self._watchers and handler in self._watchers[run_id]:
-            del self._watchers[run_id][handler]
+        with self._watchers_lock:
+            if run_id in self._watchers and handler in self._watchers[run_id]:
+                del self._watchers[run_id][handler]
+                if not self._watchers[run_id]:
+                    del self._watchers[run_id]
 
     def dispose(self):
         if self._obs:
