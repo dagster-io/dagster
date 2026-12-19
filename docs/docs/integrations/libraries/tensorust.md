@@ -60,6 +60,26 @@ defs = dg.Definitions(
 
 `screen_names` returns one result per name with a `decision` (`hit`, `review` or `clear`) and its `reasons`, screening 25 names per call.
 
+## Schedule a public watch
+
+With `tensorust[dagster]>=0.7.2`, define a separate code location that samples public listings on weekdays.
+
+```python
+from tensorust.dagster import public_watch
+
+defs = public_watch(
+    "berlin_data_roles",
+    "0 8 * * 1-5",
+    timezone="Europe/Berlin",
+    keywords="data analyst",
+    location="Berlin",
+)
+```
+
+Materialize the asset once to inspect the sample. Enable the stopped schedule to run at 08:00 Berlin time. To monitor a public Instagram account instead, replace `keywords` and `location` with `username="nasa"` and choose a different asset name. Each materialization sends the public inputs to Tensorust without an API key.
+
+The first nonempty sample establishes a baseline. On subsequent runs, use `new_rows` for downstream notifications and inspect `warnings` for source availability. Use persistent Dagster storage and avoid overlapping runs. The asset remembers up to 250 identifiers in materialization metadata. Items can appear again after their identifiers age out.
+
 ## About Tensorust
 
 [Tensorust](https://tensorust.com) screens businesses against US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, UFLPA, BIOSECURE, OFAC SDN and Consolidated) and the companies those parties own or control, and publishes hourly LLM API prices.
