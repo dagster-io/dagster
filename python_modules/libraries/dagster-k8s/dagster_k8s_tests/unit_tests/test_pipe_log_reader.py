@@ -327,3 +327,18 @@ def test_process_log_stream_handles_timestamp_split_across_chunks():
         ("2026-01-02T03:04:05.000000000Z", "first"),
         ("2026-01-02T03:04:05.000000001Z", "second"),
     ]
+
+
+def test_process_log_stream_preserves_embedded_timestamp_mid_message() -> None:
+    chunks = [
+        b"2026-01-01T00:00:00.000000001Z processing since ",
+        b"2026-01-",
+        b"02T03:04:05.000000001Z now\n",
+        b"2026-01-02T03:04:06.000000001Z next\n",
+    ]
+    items = list(_process_log_stream(iter(chunks)))
+    assert len(items) == 2
+    assert items[0].timestamp == "2026-01-01T00:00:00.000000001Z"
+    assert items[0].log == "processing since 2026-01-02T03:04:05.000000001Z now"
+    assert items[1].timestamp == "2026-01-02T03:04:06.000000001Z"
+    assert items[1].log == "next"
