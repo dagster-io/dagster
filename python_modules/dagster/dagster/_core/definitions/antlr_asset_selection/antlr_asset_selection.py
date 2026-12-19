@@ -1,8 +1,11 @@
 from antlr4 import CommonTokenStream, InputStream
 from antlr4.error.ErrorListener import ErrorListener
 
-from dagster._core.definitions.antlr_asset_selection.generated.AssetSelectionLexer import (
-    AssetSelectionLexer,
+from dagster._core.definitions.antlr_asset_selection.generated.AssetSelectionGalopLexer import (
+    AssetSelectionGalopLexer,
+)
+from dagster._core.definitions.antlr_asset_selection.generated.AssetSelectionGalopParser import (
+    AssetSelectionGalopParser,
 )
 from dagster._core.definitions.antlr_asset_selection.generated.AssetSelectionParser import (
     AssetSelectionParser,
@@ -232,13 +235,15 @@ class AntlrAssetSelectionVisitor(AssetSelectionVisitor):
 
 class AntlrAssetSelectionParser:
     def __init__(self, selection_str: str, include_sources: bool = False):
-        lexer = AssetSelectionLexer(InputStream(selection_str))
+        # galop's lexer and parser stand in for AssetSelectionLexer and AssetSelectionParser:
+        # the same tokens, parse trees and syntax errors, faster.
+        lexer = AssetSelectionGalopLexer(InputStream(selection_str))
         lexer.removeErrorListeners()  # Remove the default listener that just writes to the console
         lexer.addErrorListener(AntlrInputErrorListener())
 
         stream = CommonTokenStream(lexer)
 
-        parser = AssetSelectionParser(stream)
+        parser = AssetSelectionGalopParser(stream)
         parser.removeErrorListeners()  # Remove the default listener that just writes to the console
         parser.addErrorListener(AntlrInputErrorListener())
 
