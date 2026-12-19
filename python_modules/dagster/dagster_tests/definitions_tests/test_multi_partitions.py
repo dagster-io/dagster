@@ -11,8 +11,13 @@ from dagster._core.definitions.partitions.context import (
     partition_loading_context,
 )
 from dagster._core.definitions.partitions.utils import get_time_partitions_def
+from dagster._core.definitions.partitions.utils.multi import (
+    MultiDimensionalPartitionKeyIterator,
+    MultiPartitionCursor,
+)
 from dagster._core.definitions.temporal_context import TemporalContext
 from dagster._core.storage.tags import get_multidimensional_partition_tag
+from dagster._core.test_utils import get_paginated_partition_keys
 from dagster._time import create_datetime
 
 DATE_FORMAT = "%Y-%m-%d"
@@ -1022,3 +1027,215 @@ def test_has_partition_key(key: str, expected: bool) -> None:
 
     multi_partitions = dg.MultiPartitionsDefinition({"dim1": dim1, "dim2": dim2})
     assert multi_partitions.has_partition_key(key) == expected
+
+
+def test_pagination_filters_invalid_dynamic_keys() -> None:
+    partitions_def = dg.MultiPartitionsDefinition(
+        {
+            "customer": dg.DynamicPartitionsDefinition(name="customers"),
+            "table": dg.StaticPartitionsDefinition(["orders", "returns"]),
+        }
+    )
+
+    with dg.instance_for_test() as instance:
+        instance.add_dynamic_partitions(
+            "customers",
+            [
+                "customer|west",
+                "customer-east",
+                "customer|central",
+                "customer-north",
+                "customer|south",
+            ],
+        )
+
+        normal_keys = list(partitions_def.get_partition_keys(dynamic_partitions_store=instance))
+        assert normal_keys == [
+            dg.MultiPartitionKey({"customer": "customer-east", "table": "orders"}),
+            dg.MultiPartitionKey({"customer": "customer-east", "table": "returns"}),
+            dg.MultiPartitionKey({"customer": "customer-north", "table": "orders"}),
+            dg.MultiPartitionKey({"customer": "customer-north", "table": "returns"}),
+        ]
+
+        for batch_size in (1, 2, 10):
+            paginated_asc = get_paginated_partition_keys(
+                partitions_def,
+                ascending=True,
+                batch_size=batch_size,
+                dynamic_partitions_store=instance,
+            )
+            assert paginated_asc == normal_keys
+            for key in paginated_asc:
+                assert partitions_def.get_partition_key_from_str(str(key)) == key
+
+            paginated_desc = get_paginated_partition_keys(
+                partitions_def,
+                ascending=False,
+                batch_size=batch_size,
+                dynamic_partitions_store=instance,
+            )
+            assert paginated_desc == list(reversed(normal_keys))
+
+        with partition_loading_context(dynamic_partitions_store=instance) as context:
+            iterator = MultiDimensionalPartitionKeyIterator(
+                context=context,
+                partition_defs=partitions_def.partitions_defs,
+                cursor=MultiPartitionCursor.from_cursor(None),
+                ascending=True,
+            )
+            assert list(iterator) == normal_keys
+
+
+def test_pagination_all_dynamic_keys_invalid() -> None:
+    partitions_def = dg.MultiPartitionsDefinition(
+        {
+            "customer": dg.DynamicPartitionsDefinition(name="customers"),
+            "table": dg.StaticPartitionsDefinition(["orders"]),
+        }
+    )
+
+    with dg.instance_for_test() as instance:
+        instance.add_dynamic_partitions("customers", ["a|1", "b|2"])
+        assert list(partitions_def.get_partition_keys(dynamic_partitions_store=instance)) == []
+
+        partition_context = PartitionLoadingContext(
+            temporal_context=TemporalContext(effective_dt=datetime.now(), last_event_id=None),
+            dynamic_partitions_store=instance,
+        )
+        stale_cursor = MultiPartitionCursor(
+            last_seen_key=dg.MultiPartitionKey({"customer": "a|1", "table": "orders"})
+        ).to_string()
+
+        for ascending in (True, False):
+            for cursor in (None, stale_cursor):
+                page = partitions_def.get_paginated_partition_keys(
+                    context=partition_context,
+                    limit=10,
+                    ascending=ascending,
+                    cursor=cursor,
+                )
+                assert list(page.results) == []
+                assert not page.has_more
+
+
+def test_pagination_cursor_pointing_to_filtered_or_boundary_key() -> None:
+    partitions_def = dg.MultiPartitionsDefinition(
+        {
+            "customer": dg.DynamicPartitionsDefinition(name="customers"),
+            "table": dg.StaticPartitionsDefinition(["orders", "returns"]),
+        }
+    )
+    single_table_def = dg.MultiPartitionsDefinition(
+        {
+            "customer": dg.DynamicPartitionsDefinition(name="customers_single"),
+            "table": dg.StaticPartitionsDefinition(["orders"]),
+        }
+    )
+
+    with dg.instance_for_test() as instance:
+        instance.add_dynamic_partitions("customers_single", ["customer|west", "customer-east"])
+        instance.add_dynamic_partitions(
+            "customers",
+            ["customer|west", "customer-east", "customer-north", "customer|south"],
+        )
+
+        partition_context = PartitionLoadingContext(
+            temporal_context=TemporalContext(effective_dt=datetime.now(), last_event_id=None),
+            dynamic_partitions_store=instance,
+        )
+        filtered_cursor = MultiPartitionCursor(
+            last_seen_key=dg.MultiPartitionKey({"customer": "customer|west", "table": "orders"})
+        ).to_string()
+
+        # Single valid key: cursor pointing to a filtered key must not skip the sole valid key.
+        for ascending in (True, False):
+            page = single_table_def.get_paginated_partition_keys(
+                context=partition_context,
+                limit=10,
+                ascending=ascending,
+                cursor=filtered_cursor,
+            )
+            assert list(page.results) == [
+                dg.MultiPartitionKey({"customer": "customer-east", "table": "orders"})
+            ]
+            assert not page.has_more
+
+        # Multiple valid keys: cursor pointing to a filtered key restarts from the first valid key
+        # in the requested direction without skipping valid keys.
+        expected_asc = list(partitions_def.get_partition_keys(dynamic_partitions_store=instance))
+        page_asc = partitions_def.get_paginated_partition_keys(
+            context=partition_context,
+            limit=10,
+            ascending=True,
+            cursor=filtered_cursor,
+        )
+        assert list(page_asc.results) == expected_asc
+        assert not page_asc.has_more
+
+        page_desc = partitions_def.get_paginated_partition_keys(
+            context=partition_context,
+            limit=10,
+            ascending=False,
+            cursor=filtered_cursor,
+        )
+        assert list(page_desc.results) == list(reversed(expected_asc))
+        assert not page_desc.has_more
+
+        # Boundary cursors: trailing/leading invalid keys after the last valid key do not yield
+        # more pages.
+        last_valid_cursor = MultiPartitionCursor(last_seen_key=expected_asc[-1]).to_string()
+        after_last = partitions_def.get_paginated_partition_keys(
+            context=partition_context,
+            limit=10,
+            ascending=True,
+            cursor=last_valid_cursor,
+        )
+        assert list(after_last.results) == []
+        assert not after_last.has_more
+
+        first_valid_cursor = MultiPartitionCursor(last_seen_key=expected_asc[0]).to_string()
+        before_first = partitions_def.get_paginated_partition_keys(
+            context=partition_context,
+            limit=10,
+            ascending=False,
+            cursor=first_valid_cursor,
+        )
+        assert list(before_first.results) == []
+        assert not before_first.has_more
+
+
+def test_pagination_both_dynamic_dimensions_with_invalid_keys() -> None:
+    partitions_def = dg.MultiPartitionsDefinition(
+        {
+            "dim_a": dg.DynamicPartitionsDefinition(name="dim_a"),
+            "dim_b": dg.DynamicPartitionsDefinition(name="dim_b"),
+        }
+    )
+
+    with dg.instance_for_test() as instance:
+        instance.add_dynamic_partitions("dim_a", ["a|bad", "a1", "a2"])
+        instance.add_dynamic_partitions("dim_b", ["b1", "b|bad", "b2"])
+
+        normal_keys = list(partitions_def.get_partition_keys(dynamic_partitions_store=instance))
+        assert normal_keys == [
+            dg.MultiPartitionKey({"dim_a": "a1", "dim_b": "b1"}),
+            dg.MultiPartitionKey({"dim_a": "a1", "dim_b": "b2"}),
+            dg.MultiPartitionKey({"dim_a": "a2", "dim_b": "b1"}),
+            dg.MultiPartitionKey({"dim_a": "a2", "dim_b": "b2"}),
+        ]
+
+        assert (
+            get_paginated_partition_keys(
+                partitions_def,
+                ascending=True,
+                batch_size=2,
+                dynamic_partitions_store=instance,
+            )
+            == normal_keys
+        )
+        assert get_paginated_partition_keys(
+            partitions_def,
+            ascending=False,
+            batch_size=2,
+            dynamic_partitions_store=instance,
+        ) == list(reversed(normal_keys))
