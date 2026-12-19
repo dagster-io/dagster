@@ -770,16 +770,28 @@ def _process_log_stream(stream: Iterator[bytes]) -> Iterator[LogItem]:
             timestamp = maybe_timestamp
             log = tail
 
-    for log_chunk in stream:
-        text = decoder.decode(log_chunk, final=False)
+    pending = ""
 
-        # Keep original behavior: split *within the chunk*, but if there is no "\n"
-        # we still treat it as a single "line" candidate.
-        for line in text.split("\n"):
+    for log_chunk in stream:
+        text = pending + decoder.decode(log_chunk, final=False)
+        lines = text.split("\n")
+        remainder = lines.pop()
+
+        for line in lines:
             yield from handle_line(line)
 
+        if remainder and " " not in remainder:
+            # Buffer incomplete prefixes that don't yet contain the space separating
+            # a Kubernetes timestamp from the log message, so a timestamp split across
+            # chunks is not mistaken for a continuation of the previous line.
+            pending = remainder
+        else:
+            pending = ""
+            if remainder:
+                yield from handle_line(remainder)
+
     # Flush any buffered bytes from the decoder (e.g. when stream ends cleanly).
-    tail = decoder.decode(b"", final=True)
+    tail = pending + decoder.decode(b"", final=True)
     for line in tail.split("\n"):
         yield from handle_line(line)
 

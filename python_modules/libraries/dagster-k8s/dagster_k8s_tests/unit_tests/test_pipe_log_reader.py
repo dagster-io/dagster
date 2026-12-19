@@ -290,3 +290,40 @@ def test_invalid_timestamp_with_bad_date():
 def test_invalid_timestamp_without_z():
     timestamp = "2024-03-22T02:17:29"
     assert _is_kube_timestamp(timestamp) is False
+
+
+def test_process_log_stream_handles_timestamp_split_across_chunks():
+    lines = [
+        b"2026-01-02T03:04:05.000000000Z first message\n",
+        b"2026-01-02T03:04:05.000000001Z second message\n",
+        b"2026-01-02T03:04:05.000000002Z third message\n",
+    ]
+    payload = b"".join(lines)
+    expected = [
+        ("2026-01-02T03:04:05.000000000Z", "first message"),
+        ("2026-01-02T03:04:05.000000001Z", "second message"),
+        ("2026-01-02T03:04:05.000000002Z", "third message"),
+    ]
+
+    # Every single-byte split point across the entire payload (including inside timestamps
+    # and right before the space separator) must yield the exact same LogItems.
+    for cut in range(len(payload) + 1):
+        items = list(_process_log_stream(iter([payload[:cut], payload[cut:]])))
+        assert [(item.timestamp, item.log) for item in items] == expected
+
+    # A timestamp split across multiple small chunks must also parse cleanly.
+    items = list(
+        _process_log_stream(
+            iter(
+                [
+                    b"2026-01-02T03:04:05.000000000Z first\n2026-01-",
+                    b"02T03:04:",
+                    b"05.000000001Z second\n",
+                ]
+            )
+        )
+    )
+    assert [(item.timestamp, item.log) for item in items] == [
+        ("2026-01-02T03:04:05.000000000Z", "first"),
+        ("2026-01-02T03:04:05.000000001Z", "second"),
+    ]
