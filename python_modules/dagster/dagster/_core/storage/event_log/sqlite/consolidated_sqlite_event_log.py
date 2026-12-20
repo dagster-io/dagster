@@ -170,24 +170,36 @@ class ConsolidatedSqliteEventLogStorage(SqlEventLogStorage, ConfigurableClass):
     def on_modified(self):
         with self._watchers_lock:
             watchers = [
-                (run_id, callback, cursor)
+                (run_id, callback)
                 for run_id, callback_dict in self._watchers.items()
-                for callback, cursor in callback_dict.items()
+                for callback in callback_dict
             ]
-        for run_id, callback, cursor in watchers:
-            # fetch events outside the lock so callbacks and end_watch never deadlock
-            connection = self.get_records_for_run(run_id, cursor)
+        for run_id, callback in watchers:
+            connection = None
+            while True:
+                with self._watchers_lock:
+                    if run_id not in self._watchers or callback not in self._watchers[run_id]:
+                        connection = None
+                        break
+                    cursor = self._watchers[run_id][callback]
 
-            # update cursor only if this watcher is still registered with the same cursor
-            with self._watchers_lock:
-                if (
-                    run_id not in self._watchers
-                    or callback not in self._watchers[run_id]
-                    or self._watchers[run_id][callback] != cursor
-                ):
-                    continue
-                if connection.cursor:
-                    self._watchers[run_id][callback] = connection.cursor
+                # fetch events outside the lock so callbacks and end_watch never deadlock
+                connection = self.get_records_for_run(run_id, cursor)
+
+                # update cursor only if this watcher is still registered with the same cursor;
+                # if re-registered with a new cursor, retry with the updated cursor instead of dropping
+                with self._watchers_lock:
+                    if run_id not in self._watchers or callback not in self._watchers[run_id]:
+                        connection = None
+                        break
+                    if self._watchers[run_id][callback] != cursor:
+                        continue
+                    if connection.cursor:
+                        self._watchers[run_id][callback] = connection.cursor
+                    break
+
+            if connection is None:
+                continue
 
             for record in connection.records:
                 with self._watchers_lock:
