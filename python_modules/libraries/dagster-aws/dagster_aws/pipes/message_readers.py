@@ -4,6 +4,7 @@ import os
 import random
 import string
 import sys
+import time
 from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -207,6 +208,12 @@ class PipesLambdaLogsMessageReader(PipesMessageReader):
 # Number of retries to attempt getting cloudwatch logs when faced with a throttling exception.
 DEFAULT_CLOUDWATCH_LOGS_MAX_RETRIES = 10
 
+# Seconds to wait before polling CloudWatch again after a response with no new
+# log events. Without a pause, an idle log stream is polled in a tight loop
+# (dozens of GetLogEvents calls per second), which throttles the account-wide
+# quota shared with the Pipes message reader.
+DEFAULT_CLOUDWATCH_LOGS_POLL_INTERVAL = 1.0
+
 
 # Custom backoff delay_generator for get_log_events which adds some jitter
 def get_log_events_delay_generator() -> Iterator[float]:
@@ -239,8 +246,17 @@ def tail_cloudwatch_events(
     log_stream: str,
     start_time: int | None = None,
     max_retries: int | None = DEFAULT_CLOUDWATCH_LOGS_MAX_RETRIES,
+    interval: float = DEFAULT_CLOUDWATCH_LOGS_POLL_INTERVAL,
 ) -> Generator[list["OutputLogEventTypeDef"], None, None]:
-    """Yields events from a CloudWatch log stream."""
+    """Yields events from a CloudWatch log stream.
+
+    When a poll returns no new events, waits ``interval`` seconds before
+    polling again so an idle stream does not spin in a tight loop against the
+    GetLogEvents quota. Responses that do contain events are followed up
+    immediately, so draining a backlog is not slowed down.
+    """
+    if interval < 0:
+        raise ValueError(f"interval must be non-negative, got {interval}")
     params: dict[str, Any] = {
         "logGroupName": log_group,
         "logStreamName": log_stream,
@@ -256,6 +272,8 @@ def tail_cloudwatch_events(
 
         if events:
             yield events
+        elif interval:
+            time.sleep(interval)
 
         params["nextToken"] = response["nextForwardToken"]
 
@@ -272,6 +290,7 @@ class PipesCloudWatchLogReader(PipesLogReader):
         start_time: int | None = None,
         debug_info: str | None = None,
         max_retries: int | None = DEFAULT_CLOUDWATCH_LOGS_MAX_RETRIES,
+        interval: float = DEFAULT_CLOUDWATCH_LOGS_POLL_INTERVAL,
     ):
         self.client = client or boto3.client("logs")
         self.log_group = log_group
@@ -281,6 +300,7 @@ class PipesCloudWatchLogReader(PipesLogReader):
         self.start_time = start_time
         self._debug_info = debug_info
         self.max_retries = max_retries
+        self.interval = interval
 
     @property
     def debug_info(self) -> str | None:
@@ -324,7 +344,12 @@ class PipesCloudWatchLogReader(PipesLogReader):
         start_time = cast("int", self.start_time or params.get("start_time"))
 
         for events in tail_cloudwatch_events(
-            self.client, log_group, log_stream, start_time=start_time, max_retries=self.max_retries
+            self.client,
+            log_group,
+            log_stream,
+            start_time=start_time,
+            max_retries=self.max_retries,
+            interval=self.interval,
         ):
             for event in events:
                 for line in event.get("message", "").splitlines():
