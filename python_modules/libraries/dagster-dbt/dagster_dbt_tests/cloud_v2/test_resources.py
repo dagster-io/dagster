@@ -13,6 +13,7 @@ from dagster_dbt.cloud_v2.resources import DbtCloudCredentials, DbtCloudWorkspac
 from dagster_dbt.cloud_v2.types import DbtCloudJobRunStatusType, DbtCloudRun
 
 from dagster_dbt_tests.cloud_v2.conftest import (
+    FAILED_TEST_UNIQUE_ID,
     SAMPLE_CUSTOM_CREATE_JOB_RESPONSE,
     SAMPLE_LIST_JOBS_RESPONSE,
     TEST_ACCOUNT_ID,
@@ -31,6 +32,7 @@ from dagster_dbt_tests.cloud_v2.conftest import (
     get_sample_list_runs_sample,
     get_sample_run_data,
     get_sample_run_response,
+    get_sample_run_results_json_with_skips,
 )
 
 
@@ -614,3 +616,70 @@ def test_poll_run_cancels_on_dagster_interrupt(workspace: DbtCloudWorkspace) -> 
         assert_rest_api_call(
             call=response.calls[0], endpoint=f"runs/{TEST_RUN_ID}/cancel", method="POST"
         )
+
+
+def test_cli_invocation_in_asset_decorator_skipped_nodes(
+    workspace: DbtCloudWorkspace, cli_invocation_api_mocks: responses.RequestsMock
+):
+    run_results_url = f"{TEST_REST_API_BASE_URL}/runs/{TEST_RUN_ID}/artifacts/run_results.json"
+    run_results = get_sample_run_results_json_with_skips()
+    failed_test = next(r for r in run_results["results"] if r["unique_id"] == FAILED_TEST_UNIQUE_ID)
+    failed_test.update(status="pass", failures=0)
+    cli_invocation_api_mocks.replace(
+        method_or_response=responses.GET, url=run_results_url, json=run_results
+    )
+
+    @dbt_cloud_assets(workspace=workspace)
+    def my_dbt_cloud_assets(context: AssetExecutionContext, dbt_cloud: DbtCloudWorkspace):
+        yield from dbt_cloud.cli(args=["build"], context=context).wait()
+
+    # A skipped model and its skipped tests don't fail the step.
+    result = materialize([my_dbt_cloud_assets], resources={"dbt_cloud": workspace})
+    assert result.success
+
+    materialized_keys = {
+        event.materialization.asset_key.path[-1]
+        for event in result.get_asset_materialization_events()
+    }
+    assert len(materialized_keys) == 7
+    assert "customers" not in materialized_keys
+
+    check_evaluations = result.get_asset_check_evaluations()
+    assert len(check_evaluations) == 18
+    assert ["customers"] not in [evaluation.asset_key.path for evaluation in check_evaluations]
+    assert all(evaluation.passed for evaluation in check_evaluations)
+
+    # A real test failure alongside the skips still fails the step on its blocking check.
+    cli_invocation_api_mocks.replace(
+        method_or_response=responses.GET,
+        url=run_results_url,
+        json=get_sample_run_results_json_with_skips(),
+    )
+    result = materialize(
+        [my_dbt_cloud_assets], resources={"dbt_cloud": workspace}, raise_on_error=False
+    )
+    assert not result.success
+    failed_evaluations = [e for e in result.get_asset_check_evaluations() if not e.passed]
+    assert [e.check_name for e in failed_evaluations] == ["not_null_orders_amount"]
+
+    # With only skipped tests, an errored dbt Cloud run still fails the step.
+    cli_invocation_api_mocks.replace(
+        method_or_response=responses.GET, url=run_results_url, json=run_results
+    )
+    # The workspace fetch polls the same run first, so it gets the success response.
+    run_url = f"{TEST_REST_API_BASE_URL}/runs/{TEST_RUN_ID}"
+    cli_invocation_api_mocks.remove(method_or_response=responses.GET, url=run_url)
+    for run_status in (DbtCloudJobRunStatusType.SUCCESS, DbtCloudJobRunStatusType.ERROR):
+        cli_invocation_api_mocks.add(
+            method=responses.GET,
+            url=run_url,
+            json=get_sample_run_response(run_status=int(run_status)),
+        )
+    result = materialize(
+        [my_dbt_cloud_assets], resources={"dbt_cloud": workspace}, raise_on_error=False
+    )
+    assert not result.success
+    check_evaluations = result.get_asset_check_evaluations()
+    assert len(check_evaluations) == 18
+    assert all(evaluation.passed for evaluation in check_evaluations)
+    assert "dbt Cloud run '5555' failed" in str(result.failure_data_for_node("my_dbt_cloud_assets"))

@@ -168,3 +168,7 @@ SUCCESSFUL_NODE_STATUSES: frozenset[str] = frozenset(
         "warn",
     }
 )
+
+
+# The statuses of a test that dbt did not run. These have no result, so they yield no check.
+UNEXECUTED_TEST_STATUSES: frozenset[str] = frozenset({"skipped"})

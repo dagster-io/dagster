@@ -41,6 +41,7 @@ from dagster_dbt.asset_utils import (
 from dagster_dbt.compat import (
     REFABLE_NODE_TYPES,
     SUCCESSFUL_NODE_STATUSES,
+    UNEXECUTED_TEST_STATUSES,
     NodeStatus,
     NodeType,
     TestStatus,
@@ -330,7 +331,7 @@ class DbtCliEventMessage(ABC):
         resource_props = self._get_resource_props(self._unique_id, manifest)
         return (
             resource_props["resource_type"] == NodeType.Test
-            and self._get_node_status() != NodeStatus.Skipped
+            and self._get_node_status() not in UNEXECUTED_TEST_STATUSES
         )
 
     def _get_resource_props(self, unique_id: str, manifest: Mapping[str, Any]) -> dict[str, Any]:

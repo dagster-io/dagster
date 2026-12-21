@@ -76,7 +76,13 @@ from dagster_dbt.cloud_v2.run_handler import (
     get_completed_at_timestamp,
     get_run_generated_at_timestamp,
 )
-from dagster_dbt.compat import REFABLE_NODE_TYPES, NodeStatus, NodeType, TestStatus
+from dagster_dbt.compat import (
+    REFABLE_NODE_TYPES,
+    UNEXECUTED_TEST_STATUSES,
+    NodeStatus,
+    NodeType,
+    TestStatus,
+)
 from dagster_dbt.components.dbt_component_utils import (
     DagsterDbtComponentTranslatorSettings,
     _set_resolution_context,
@@ -978,7 +984,7 @@ class SnowflakeDbtProjectComponent(StateBackedComponent, dg.Resolvable):
                     yield dg.MaterializeResult(asset_key=asset_key, metadata=metadata)
                 else:
                     yield dg.AssetMaterialization(asset_key=asset_key, metadata=metadata)
-            elif resource_type == NodeType.Test:
+            elif resource_type == NodeType.Test and status not in UNEXECUTED_TEST_STATUSES:
                 asset_check_key = get_asset_check_key_for_test(
                     manifest=manifest,
                     dagster_dbt_translator=translator,

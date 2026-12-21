@@ -20,7 +20,13 @@ from requests.exceptions import RequestException
 from dagster_dbt.asset_utils import get_asset_check_key_for_test, get_materialization_type
 from dagster_dbt.cloud_v2.client import DbtCloudWorkspaceClient
 from dagster_dbt.cloud_v2.types import DbtCloudRun
-from dagster_dbt.compat import REFABLE_NODE_TYPES, SUCCESSFUL_NODE_STATUSES, NodeType, TestStatus
+from dagster_dbt.compat import (
+    REFABLE_NODE_TYPES,
+    SUCCESSFUL_NODE_STATUSES,
+    UNEXECUTED_TEST_STATUSES,
+    NodeType,
+    TestStatus,
+)
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator
 
 COMPLETED_AT_TIMESTAMP_METADATA_KEY = "dagster_dbt/completed_at_timestamp"
@@ -210,7 +216,7 @@ class DbtCloudJobRunResults:
                         metadata=metadata,
                         partition=partition_key,
                     )
-            elif resource_type == NodeType.Test:
+            elif resource_type == NodeType.Test and result_status not in UNEXECUTED_TEST_STATUSES:
                 metadata = {
                     **default_metadata,
                     "status": result_status,

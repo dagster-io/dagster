@@ -590,6 +590,35 @@ def test_execute_emits_run_results_metadata_at_parity():
     assert checks[0].metadata["status"].value == "pass"
 
 
+def test_run_results_to_events_drops_skipped_tests():
+    component = _make_component()
+    model_key = AssetKey(["customers"])
+    check_key = AssetCheckKey(asset_key=model_key, name="unique_customers")
+    fake_translator = mock.MagicMock()
+    fake_translator.get_asset_spec.return_value = SimpleNamespace(key=model_key)
+    run_results = {
+        "metadata": {"invocation_id": "inv-1"},
+        "results": [
+            {"unique_id": _MODEL_ID, "status": "skipped", "execution_time": 0, "timing": []},
+            {
+                "unique_id": _TEST_ID,
+                "status": "skipped",
+                "execution_time": 0,
+                "timing": [],
+                "failures": None,
+            },
+        ],
+    }
+
+    with (
+        mock.patch.object(comp_mod, "validate_translator", return_value=fake_translator),
+        mock.patch.object(comp_mod, "get_asset_check_key_for_test", return_value=check_key),
+    ):
+        events = list(component._run_results_to_events(run_results, _MANIFEST))  # noqa: SLF001
+
+    assert events == []
+
+
 def test_execute_falls_back_when_run_results_missing():
     component = _make_component()
     setattr(component, "get_cli_args", lambda context: ["build"])

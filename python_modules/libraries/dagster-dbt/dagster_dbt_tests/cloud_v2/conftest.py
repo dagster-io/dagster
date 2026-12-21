@@ -84,6 +84,24 @@ def get_sample_run_results_json() -> Mapping[str, Any]:
     return sample_run_results_json
 
 
+SKIPPED_MODEL_UNIQUE_ID = "model.jaffle_shop.customers"
+FAILED_TEST_UNIQUE_ID = "test.jaffle_shop.not_null_orders_amount.106140f9fd"
+
+
+def get_sample_run_results_json_with_skips() -> dict[str, Any]:
+    """Sample run results where `customers` and its tests are skipped and one `orders` test fails."""
+    run_results = json.loads(run_results_path.read_text(encoding="utf-8"))
+    for result in run_results["results"]:
+        unique_id = result["unique_id"]
+        if unique_id == SKIPPED_MODEL_UNIQUE_ID or unique_id.startswith(
+            ("test.jaffle_shop.not_null_customers_", "test.jaffle_shop.unique_customers_")
+        ):
+            result.update(status="skipped", timing=[], execution_time=0, failures=None)
+        elif unique_id == FAILED_TEST_UNIQUE_ID:
+            result.update(status="fail", failures=3)
+    return run_results
+
+
 # Taken from dbt Cloud REST API documentation
 # https://docs.getdbt.com/dbt-cloud/api-v2#/operations/Create%20Job
 def get_sample_job_data(job_name: str, job_id: int = TEST_ADHOC_JOB_ID) -> Mapping[str, Any]:

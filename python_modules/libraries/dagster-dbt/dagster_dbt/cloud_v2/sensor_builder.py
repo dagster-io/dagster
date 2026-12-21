@@ -29,7 +29,6 @@ from dagster_dbt.cloud_v2.run_handler import (
     DbtCloudJobRunResults,
 )
 from dagster_dbt.cloud_v2.types import DbtCloudRun
-from dagster_dbt.compat import NodeStatus
 from dagster_dbt.dagster_dbt_translator import DagsterDbtTranslator
 
 MAIN_LOOP_TIMEOUT_SECONDS = DEFAULT_SENSOR_GRPC_TIMEOUT - 20
@@ -113,12 +112,12 @@ def materializations_from_batch_iter(
                 manifest=workspace_data.manifest,
                 dagster_dbt_translator=dagster_dbt_translator,
             )
-            # Include dbt test results as check evaluations.
+            # Without a context, only materializations and check evaluations are yielded; this
+            # narrows the type.
             batch_events: list[AssetMaterialization | AssetCheckEvaluation] = [
                 event
                 for event in events
-                if isinstance(event, AssetMaterialization)
-                or (isinstance(event, AssetCheckEvaluation) and not _is_skipped(event))
+                if isinstance(event, (AssetMaterialization, AssetCheckEvaluation))
             ]
             mat_count = sum(1 for e in batch_events if isinstance(e, AssetMaterialization))
             context.log.info(
@@ -135,11 +134,6 @@ def materializations_from_batch_iter(
         if total_processed_runs == total_runs:
             context.log.info("Processed all runs. Breaking.")
             return
-
-
-def _is_skipped(event: AssetCheckEvaluation) -> bool:
-    status = event.metadata.get("status")
-    return status is not None and status.value == NodeStatus.Skipped
 
 
 def sorted_asset_events(

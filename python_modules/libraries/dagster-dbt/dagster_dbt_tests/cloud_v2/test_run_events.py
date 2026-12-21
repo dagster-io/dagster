@@ -1,11 +1,16 @@
 import copy
 
 import responses
-from dagster import AssetCheckEvaluation, AssetMaterialization
+from dagster import AssetCheckEvaluation, AssetCheckSeverity, AssetMaterialization
 from dagster_dbt.cloud_v2.resources import DbtCloudWorkspace
 from dagster_dbt.cloud_v2.run_handler import DbtCloudJobRunResults
 
-from dagster_dbt_tests.cloud_v2.conftest import TEST_RUN_URL, get_sample_run_results_json
+from dagster_dbt_tests.cloud_v2.conftest import (
+    FAILED_TEST_UNIQUE_ID,
+    TEST_RUN_URL,
+    get_sample_run_results_json,
+    get_sample_run_results_json_with_skips,
+)
 
 
 def test_default_asset_events_from_run_results(
@@ -135,4 +140,44 @@ def test_default_asset_events_from_run_results_noop_status(
     assert len(asset_materializations) == 8, (
         f"Expected 8 materializations for no-op models (state reuse should be "
         f"treated as success), got {len(asset_materializations)}"
+    )
+
+
+def test_default_asset_events_from_run_results_skipped_nodes(
+    workspace: DbtCloudWorkspace, fetch_workspace_data_api_mocks: responses.RequestsMock
+):
+    run_results = DbtCloudJobRunResults.from_run_results_json(
+        run_results_json=get_sample_run_results_json_with_skips()
+    )
+
+    events = list(
+        run_results.to_default_asset_events(
+            client=workspace.get_client(),
+            manifest=workspace.get_or_fetch_workspace_data().manifest,
+        )
+    )
+
+    asset_materializations = [event for event in events if isinstance(event, AssetMaterialization)]
+    asset_check_evaluations = [event for event in events if isinstance(event, AssetCheckEvaluation)]
+
+    # The skipped model is not materialized, and its two skipped tests yield no check result.
+    assert len(asset_materializations) == 7
+    assert ["customers"] not in [mat.asset_key.path for mat in asset_materializations]
+    assert len(asset_check_evaluations) == 18
+    assert ["customers"] not in [
+        evaluation.asset_key.path for evaluation in asset_check_evaluations
+    ]
+    evaluations_by_unique_id = {
+        evaluation.metadata["unique_id"].value: evaluation for evaluation in asset_check_evaluations
+    }
+
+    # A real test failure is still reported as a failed ERROR check.
+    failed = evaluations_by_unique_id[FAILED_TEST_UNIQUE_ID]
+    assert not failed.passed
+    assert failed.severity == AssetCheckSeverity.ERROR
+    assert failed.metadata["dagster_dbt/failed_row_count"].value == 3
+    assert all(
+        evaluation.passed
+        for unique_id, evaluation in evaluations_by_unique_id.items()
+        if unique_id != FAILED_TEST_UNIQUE_ID
     )
