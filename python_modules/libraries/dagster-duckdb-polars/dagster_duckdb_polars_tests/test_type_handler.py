@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 from unittest.mock import MagicMock
 
 import duckdb
@@ -129,6 +130,30 @@ def test_duckdb_io_manager_with_assets(tmp_path, io_managers):
             assert out_df["a"].to_list() == [2, 3, 4]
 
             duckdb_conn.close()
+
+
+def test_failed_refresh_preserves_previous_rows(tmp_path):
+    database = str(tmp_path / "invoice.duckdb")
+    manager = DuckDBPolarsIOManager(database=database)
+
+    def refresh(amount, precision):
+        @asset
+        def invoices() -> pl.DataFrame:
+            return pl.DataFrame(
+                {
+                    "amount": pl.Series([Decimal(amount)], dtype=pl.Decimal(precision, 2)),
+                }
+            )
+
+        return materialize([invoices], resources={"io_manager": manager}, raise_on_error=False)
+
+    assert refresh("12.31", 12).success
+    assert not refresh("1234567890123.45", 20).success
+
+    with duckdb.connect(database, config={"custom_user_agent": "dagster"}) as connection:
+        assert connection.execute("SELECT amount FROM public.invoices").fetchall() == [
+            (Decimal("12.31"),)
+        ]
 
 
 def test_duckdb_io_manager_with_schema(tmp_path):

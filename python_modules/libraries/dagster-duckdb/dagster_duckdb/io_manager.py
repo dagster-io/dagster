@@ -286,11 +286,20 @@ def check_table_slice_names(table_slice: TableSlice) -> None:
 class DuckDbClient(DbClient):
     @staticmethod
     def delete_table_slice(context: OutputContext, table_slice: TableSlice, connection) -> None:
-        try:
+        # A DELETE on a missing table aborts the transaction, even if caught in Python.
+        table_exists = connection.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables
+                WHERE table_catalog = current_database()
+                  AND lower(table_schema) = lower(?)
+                  AND lower(table_name) = lower(?)
+            )
+            """,
+            [table_slice.schema, table_slice.table],
+        ).fetchone()[0]
+        if table_exists:
             connection.execute(_get_cleanup_statement(table_slice))
-        except duckdb.CatalogException:
-            # table doesn't exist yet, so ignore the error
-            pass
 
     @staticmethod
     def ensure_schema_exists(context: OutputContext, table_slice: TableSlice, connection) -> None:
@@ -333,9 +342,13 @@ class DuckDbClient(DbClient):
             max_retries=10,
         )
 
-        yield conn
-
-        conn.close()
+        with conn:
+            if isinstance(context, OutputContext):
+                conn.begin()
+                yield conn
+                conn.commit()
+            else:
+                yield conn
 
 
 def _get_cleanup_statement(table_slice: TableSlice) -> str:
