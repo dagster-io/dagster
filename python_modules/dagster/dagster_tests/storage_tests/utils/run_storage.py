@@ -1560,6 +1560,43 @@ class TestRunStorage:
         storage.add_backfill(two)
         self.get_backfills_and_assert_expected_count(storage, multi_filters, 2)
 
+    def test_backfill_created_filter_timezone(self, storage: RunStorage):
+        origin = self.fake_partition_set_origin("fake_partition_set")
+        # Backfills stored at 2026-01-01 00:00 and 02:00 UTC.
+        for name, hour in [("one", 0), ("two", 2)]:
+            storage.add_backfill(
+                PartitionBackfill(
+                    name,
+                    partition_set_origin=origin,
+                    status=BulkActionStatus.REQUESTED,
+                    partition_names=["a"],
+                    from_failure=False,
+                    tags={},
+                    backfill_timestamp=datetime(
+                        2026, 1, 1, hour, tzinfo=timezone.utc
+                    ).timestamp(),
+                )
+            )
+
+        # Aware bounds are converted to UTC, not stripped: 03:30+03:00 is
+        # 00:30 UTC, so only the 02:00 backfill is after it.
+        plus_three = timezone(timedelta(hours=3))
+        self.get_backfills_and_assert_expected_count(
+            storage,
+            BulkActionsFilter(
+                created_after=datetime(2026, 1, 1, 3, 30, tzinfo=plus_three)
+            ),
+            1,
+        )
+        # 04:30+03:00 is 01:30 UTC, so only the 00:00 backfill is before it.
+        self.get_backfills_and_assert_expected_count(
+            storage,
+            BulkActionsFilter(
+                created_before=datetime(2026, 1, 1, 4, 30, tzinfo=plus_three)
+            ),
+            1,
+        )
+
     def test_backfill_selector_id_filtering(self, storage: RunStorage):
         origin = self.fake_partition_set_origin("fake_partition_set")
         other_origin = self.fake_partition_set_origin("other_partition_set")

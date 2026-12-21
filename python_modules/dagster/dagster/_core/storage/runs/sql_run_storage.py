@@ -1024,9 +1024,9 @@ class SqlRunStorage(RunStorage):
                 BulkActionsTable.c.status.in_([status.value for status in filters.statuses])
             )
         if filters and filters.created_after:
-            query = query.where(BulkActionsTable.c.timestamp > filters.created_after)
+            query = query.where(BulkActionsTable.c.timestamp > _to_naive_utc(filters.created_after))
         if filters and filters.created_before:
-            query = query.where(BulkActionsTable.c.timestamp < filters.created_before)
+            query = query.where(BulkActionsTable.c.timestamp < _to_naive_utc(filters.created_before))
         if filters and filters.backfill_ids:
             query = query.where(BulkActionsTable.c.key.in_(filters.backfill_ids))
         if filters and filters.selector_id:
