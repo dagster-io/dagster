@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 from dagster_aws.pipes import message_readers
-from dagster_aws.pipes.message_readers import tail_cloudwatch_events
+from dagster_aws.pipes.message_readers import PipesCloudWatchLogReader, tail_cloudwatch_events
 
 
 class _FakeCloudWatchClient:
@@ -56,3 +56,10 @@ def test_tail_cloudwatch_events_rejects_negative_interval():
 
     with pytest.raises(ValueError, match="interval must be non-negative"):
         next(tail_cloudwatch_events(client, "group", "stream", interval=-1))
+
+
+def test_cloudwatch_log_reader_rejects_negative_interval():
+    client = _FakeCloudWatchClient([_response("hello")])
+
+    with pytest.raises(ValueError, match="interval must be non-negative"):
+        PipesCloudWatchLogReader(client=client, interval=-1)

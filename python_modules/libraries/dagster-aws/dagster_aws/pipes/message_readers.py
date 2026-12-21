@@ -292,6 +292,8 @@ class PipesCloudWatchLogReader(PipesLogReader):
         max_retries: int | None = DEFAULT_CLOUDWATCH_LOGS_MAX_RETRIES,
         interval: float = DEFAULT_CLOUDWATCH_LOGS_POLL_INTERVAL,
     ):
+        if interval < 0:
+            raise ValueError(f"interval must be non-negative, got {interval}")
         self.client = client or boto3.client("logs")
         self.log_group = log_group
         self.log_stream = log_stream
