@@ -395,7 +395,8 @@ def test_check_service_has_running_task__success():
                     service_response={
                         "tasks": [
                             {
-                                "taskDefinitionArn": "arn:aws:ecs:us-east-1:012345678910:task-definition/my_service:x.y.z"
+                                "taskDefinitionArn": "arn:aws:ecs:us-east-1:012345678910:task-definition/my_service:x.y.z",
+                                "lastStatus": "RUNNING",
                             }
                         ]
                     },
@@ -703,6 +704,71 @@ def test_check_service_has_running_task__running_task_moves_to_transient_startup
                     client.check_service_has_running_tasks("my_service", "my_container")
                 )
                 assert response == ["your_task"]
+
+
+@pytest.mark.parametrize("pending_status", ["PENDING", "PROVISIONING"])
+def test_check_service_has_running_task__waits_for_pending_task(pending_status):
+    with mock.patch("dagster_cloud.workspace.ecs.client.time") as mock_time:
+        with mock.patch("dagster_cloud.workspace.ecs.client.asyncio.sleep") as mock_asyncio_sleep:
+            mock_time.time.side_effect = chain([1, 20], cycle([30]))
+
+            async def no_sleep(_):
+                return
+
+            mock_asyncio_sleep.side_effect = no_sleep
+
+            client = Client(
+                cluster_name="test",
+                service_discovery_namespace_id="fake-namespace",
+                log_group="fake-log-group",
+                grace_period=0,
+            )
+
+            # timeouts used by the method
+            client.timeout = 60
+
+            with Stubber(client.ecs) as stubber:
+                stubber.add_response(
+                    method="describe_services",
+                    service_response={"services": [{"desiredCount": 1, "runningCount": 1}]},
+                )
+                stubber.add_response(
+                    method="list_tasks", service_response={"taskArns": ["my_task"]}
+                )
+                stubber.add_response(
+                    method="describe_tasks",
+                    service_response={
+                        "tasks": [
+                            {
+                                "createdAt": datetime.fromtimestamp(6),
+                                "taskArn": "my_task",
+                                "lastStatus": pending_status,
+                            }
+                        ]
+                    },
+                )
+                # The same task is tracked and polled again, now running
+                stubber.add_response(
+                    method="describe_tasks",
+                    service_response={
+                        "tasks": [
+                            {
+                                "createdAt": datetime.fromtimestamp(6),
+                                "taskArn": "my_task",
+                                "lastStatus": "RUNNING",
+                            }
+                        ]
+                    },
+                )
+                client._check_all_essential_containers_are_running = mock.MagicMock(  # ty: ignore[invalid-assignment]
+                    return_value=True
+                )
+
+                response = asyncio.run(
+                    client.check_service_has_running_tasks("my_service", "my_container")
+                )
+                assert response == ["my_task"]
+                stubber.assert_no_pending_responses()
 
 
 @pytest.mark.parametrize(
