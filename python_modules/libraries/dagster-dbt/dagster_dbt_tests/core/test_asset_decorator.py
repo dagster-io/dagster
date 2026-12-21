@@ -1,7 +1,7 @@
 import copy
 import multiprocessing
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -927,6 +927,65 @@ def test_with_mixed_distinct_partitions_defs_loads_single_partition_jobs(tmp_pat
 
     assert defs.resolve_job_def("daily_job").partitions_def == daily_partitions
     assert defs.resolve_job_def("monthly_job").partitions_def == monthly_partitions
+
+
+def test_with_mixed_distinct_partitions_defs_executes_single_model_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Executing a single-model selection of a mixed definition must reach the dbt call.
+
+    The definition holds one daily and one monthly model. Selecting one model with its own
+    partition key must run, rather than being rejected by the execution-time partitions check.
+    """
+    (tmp_path / "dbt_project.yml").write_text("name: p\n")
+    daily_partitions = DailyPartitionsDefinition(start_date="2026-01-01")
+    monthly_partitions = MonthlyPartitionsDefinition(start_date="2026-01-01")
+    partitions_by_model = {
+        "daily_model": daily_partitions,
+        "monthly_model": monthly_partitions,
+    }
+
+    class MixedPartitionsTranslator(DagsterDbtTranslator):
+        def get_partitions_def(
+            self, dbt_resource_props: Mapping[str, Any]
+        ) -> PartitionsDefinition | None:
+            return partitions_by_model[dbt_resource_props["name"]]
+
+    @dbt_assets(
+        manifest=_make_daily_monthly_manifest(),
+        dagster_dbt_translator=MixedPartitionsTranslator(),
+    )
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        yield from dbt.cli(["build"], context=context).stream()
+
+    invocations: list[list[str]] = []
+
+    class _StubInvocation:
+        def __init__(self, args: list[str]) -> None:
+            self._args = args
+
+        def stream(self) -> Iterator:
+            invocations.append(self._args)
+            return iter(())
+
+    monkeypatch.setattr(
+        DbtCliResource, "cli", lambda self, args, **kwargs: _StubInvocation(list(args))
+    )
+
+    defs = Definitions(
+        assets=[my_dbt_assets],
+        jobs=[
+            define_asset_job("daily_job", selection=["daily_model"]),
+            define_asset_job("monthly_job", selection=["monthly_model"]),
+        ],
+        resources={"dbt": DbtCliResource(project_dir=tmp_path)},
+    )
+
+    for job_name in ["daily_job", "monthly_job"]:
+        invocations.clear()
+        result = defs.resolve_job_def(job_name).execute_in_process(partition_key="2026-01-01")
+        assert result.success
+        assert invocations, f"{job_name} never reached the dbt call"
 
 
 def test_with_mixed_distinct_partitions_defs_selecting_both_raises(tmp_path: Path) -> None:

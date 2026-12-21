@@ -407,8 +407,13 @@ class DbtProjectComponent(StateBackedComponent, dg.Resolvable):
             allow_arbitrary_check_specs=self.translator.settings.enable_source_tests_as_checks,
         )
         def _fn(context: dg.AssetExecutionContext):
+            # Read the specs off the running definition rather than the specs built above:
+            # map_resolved_asset_specs can replace partitions_defs after build_dbt_specs
+            # ran, and validating the build-time specs would reject a run that is valid.
             selected_specs = [
-                spec for spec in asset_specs if spec.key in context.selected_asset_keys
+                spec
+                for spec in context.assets_def.specs
+                if spec.key in context.selected_asset_keys
             ]
             _validate_no_mixed_partitions_defs(selected_specs)
             with _set_resolution_context(res_ctx):
