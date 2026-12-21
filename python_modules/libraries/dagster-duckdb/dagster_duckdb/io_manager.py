@@ -288,13 +288,20 @@ class DuckDbClient(DbClient):
     def delete_table_slice(context: OutputContext, table_slice: TableSlice, connection) -> None:
         # A DELETE on a missing table aborts the transaction, even if caught in Python.
         catalog, _, schema = table_slice.schema.rpartition(".")
+        # DuckDB folds ASCII case when resolving identifiers.
         table_exists = connection.execute(
             """
+            WITH ascii_case(upper_letters, lower_letters) AS (
+                VALUES ('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+            )
             SELECT EXISTS (
-                SELECT 1 FROM information_schema.tables
-                WHERE lower(table_catalog) = lower(coalesce(?, current_database()))
-                  AND lower(table_schema) = lower(?)
-                  AND lower(table_name) = lower(?)
+                SELECT 1 FROM information_schema.tables, ascii_case
+                WHERE translate(table_catalog, upper_letters, lower_letters)
+                    = translate(coalesce(?, current_database()), upper_letters, lower_letters)
+                  AND translate(table_schema, upper_letters, lower_letters)
+                    = translate(?, upper_letters, lower_letters)
+                  AND translate(table_name, upper_letters, lower_letters)
+                    = translate(?, upper_letters, lower_letters)
             )
             """,
             [catalog or None, schema, table_slice.table],

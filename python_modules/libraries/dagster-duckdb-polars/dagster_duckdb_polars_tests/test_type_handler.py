@@ -132,7 +132,7 @@ def test_duckdb_io_manager_with_assets(tmp_path, io_managers):
             duckdb_conn.close()
 
 
-@pytest.mark.parametrize("schema", ["public", "invoice.public"])
+@pytest.mark.parametrize("schema", ["public", "Invoice.public"])
 def test_failed_refresh_preserves_previous_rows(tmp_path, schema):
     database = str(tmp_path / "invoice.duckdb")
     manager = DuckDBPolarsIOManager(database=database, schema=schema)
@@ -161,6 +161,24 @@ def test_failed_refresh_preserves_previous_rows(tmp_path, schema):
         assert connection.execute("SELECT amount FROM public.invoices").fetchall() == [
             (Decimal("22.30"),)
         ]
+
+
+def test_first_write_with_distinct_unicode_schema(tmp_path):
+    database = str(tmp_path / "invoice.duckdb")
+    with duckdb.connect(database) as connection:
+        connection.execute("CREATE SCHEMA École")
+        connection.execute("CREATE TABLE École.invoices AS SELECT 1 AS amount")
+
+    @asset
+    def invoices() -> pl.DataFrame:
+        return pl.DataFrame({"amount": [2]})
+
+    manager = DuckDBPolarsIOManager(database=database, schema="école")
+    assert materialize([invoices], resources={"io_manager": manager}).success
+
+    with duckdb.connect(database) as connection:
+        assert connection.execute("SELECT amount FROM École.invoices").fetchall() == [(1,)]
+        assert connection.execute("SELECT amount FROM école.invoices").fetchall() == [(2,)]
 
 
 def test_duckdb_io_manager_with_schema(tmp_path):
