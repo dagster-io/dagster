@@ -287,16 +287,17 @@ class DuckDbClient(DbClient):
     @staticmethod
     def delete_table_slice(context: OutputContext, table_slice: TableSlice, connection) -> None:
         # A DELETE on a missing table aborts the transaction, even if caught in Python.
+        catalog, _, schema = table_slice.schema.rpartition(".")
         table_exists = connection.execute(
             """
             SELECT EXISTS (
                 SELECT 1 FROM information_schema.tables
-                WHERE table_catalog = current_database()
+                WHERE lower(table_catalog) = lower(coalesce(?, current_database()))
                   AND lower(table_schema) = lower(?)
                   AND lower(table_name) = lower(?)
             )
             """,
-            [table_slice.schema, table_slice.table],
+            [catalog or None, schema, table_slice.table],
         ).fetchone()[0]
         if table_exists:
             connection.execute(_get_cleanup_statement(table_slice))

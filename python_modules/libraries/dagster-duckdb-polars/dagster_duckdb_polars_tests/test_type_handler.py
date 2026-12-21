@@ -132,9 +132,10 @@ def test_duckdb_io_manager_with_assets(tmp_path, io_managers):
             duckdb_conn.close()
 
 
-def test_failed_refresh_preserves_previous_rows(tmp_path):
+@pytest.mark.parametrize("schema", ["public", "invoice.public"])
+def test_failed_refresh_preserves_previous_rows(tmp_path, schema):
     database = str(tmp_path / "invoice.duckdb")
-    manager = DuckDBPolarsIOManager(database=database)
+    manager = DuckDBPolarsIOManager(database=database, schema=schema)
 
     def refresh(amount, precision):
         @asset
@@ -153,6 +154,12 @@ def test_failed_refresh_preserves_previous_rows(tmp_path):
     with duckdb.connect(database, config={"custom_user_agent": "dagster"}) as connection:
         assert connection.execute("SELECT amount FROM public.invoices").fetchall() == [
             (Decimal("12.31"),)
+        ]
+
+    assert refresh("22.30", 12).success
+    with duckdb.connect(database, config={"custom_user_agent": "dagster"}) as connection:
+        assert connection.execute("SELECT amount FROM public.invoices").fetchall() == [
+            (Decimal("22.30"),)
         ]
 
 
