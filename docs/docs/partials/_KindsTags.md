@@ -124,6 +124,7 @@
 | `montecarlo`          | <img src="/images/guides/build/assets/metadata-tags/kinds/icons/tool-montecarlo-color.svg" width={20} height={20} />                     |
 | `mysql`               | <img src="/images/guides/build/assets/metadata-tags/kinds/icons/tool-mysql-color.svg" width={20} height={20} />                          |
 | `net`                 | <img src="/images/guides/build/assets/metadata-tags/kinds/icons/tool-microsoft-color.svg" width={20} height={20} />                      |
+| `netsuite`            | <img src="/images/guides/build/assets/metadata-tags/kinds/icons/tool-netsuite-color.svg" width={20} height={20} />                       |
 | `notdiamond`          | <img src="/images/guides/build/assets/metadata-tags/kinds/icons/tool-notdiamond-color.svg" width={20} height={20} />                     |
 | `noteable`            | <img src="/images/guides/build/assets/metadata-tags/kinds/icons/tool-noteable-color.svg" width={20} height={20} />                       |
 | `notion`              | <img src="/images/guides/build/assets/metadata-tags/kinds/icons/tool-notion-color.svg" width={20} height={20} />                         |
