@@ -42,6 +42,15 @@ class DuckDBResource(ConfigurableResource):
         ),
         default={},
     )
+    read_only: bool = Field(
+        description=(
+            "Open the DuckDB database in read-only mode. Several processes can open a database"
+            " file in read-only mode at the same time, while a read-write connection needs the"
+            " file to itself. The database file must exist. An `access_mode` set in"
+            " `connection_config` takes precedence over this field."
+        ),
+        default=False,
+    )
 
     @classmethod
     def _is_dagster_maintained(cls) -> bool:
@@ -64,7 +73,7 @@ class DuckDBResource(ConfigurableResource):
             retry_on=(RuntimeError, duckdb.IOException),
             kwargs={
                 "database": self.database,
-                "read_only": False,
+                "read_only": self.read_only,
                 "config": config,
             },
             max_retries=10,
