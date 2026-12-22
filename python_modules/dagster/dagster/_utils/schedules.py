@@ -880,13 +880,19 @@ def schedule_execution_time_iterator(
             for cron_string in cron_schedule
         ]
         next_dates = [next(it) for it in iterators]
+        # Compare by timestamp: datetimes that share a tzinfo compare by wall time and ignore
+        # `fold`, so the two occurrences of an hour repeated by a DST change would look equal.
         while True:
             # Choose earliest (ascending) or latest (descending) out of all subsequent datetimes.
-            selected_date = min(next_dates) if ascending else max(next_dates)
+            selected_date = (
+                min(next_dates, key=lambda d: d.timestamp())
+                if ascending
+                else max(next_dates, key=lambda d: d.timestamp())
+            )
             yield selected_date
             # Increment all iterators that generated the selected datetime.
             for i, next_date in enumerate(next_dates):
-                if next_date == selected_date:
+                if next_date.timestamp() == selected_date.timestamp():
                     next_dates[i] = next(iterators[i])
 
 
