@@ -1,7 +1,7 @@
 import os
 import signal
 from collections.abc import Mapping, Sequence
-from subprocess import PIPE, Popen
+from subprocess import DEVNULL, Popen
 
 from dagster_pipes import PipesExtras
 
@@ -123,8 +123,8 @@ class PipesSubprocessClient(PipesClient, TreatAsResourceParam):
                     **(env or {}),
                     **pipes_session.get_bootstrap_env_vars(),
                 },
-                stdout=None if self.forward_stdio else PIPE,
-                stderr=None if self.forward_stdio else PIPE,
+                stdout=None if self.forward_stdio else DEVNULL,
+                stderr=None if self.forward_stdio else DEVNULL,
             )
             try:
                 process.wait()
