@@ -154,7 +154,8 @@ class PandasColumn:
                 InRangeColumnConstraint(
                     check.numeric_param(min_value, "min_value"),
                     check.numeric_param(max_value, "max_value"),
-                    ignore_missing_vals=ignore_missing_vals,
+                    # Nulls are allowed or rejected by non_nullable, not by the range check.
+                    ignore_missing_vals=True,
                 ),
             ]
             + _construct_keyword_constraints(
@@ -195,7 +196,8 @@ class PandasColumn:
                 InRangeColumnConstraint(
                     check.numeric_param(min_value, "min_value"),
                     check.numeric_param(max_value, "max_value"),
-                    ignore_missing_vals=ignore_missing_vals,
+                    # Nulls are allowed or rejected by non_nullable, not by the range check.
+                    ignore_missing_vals=True,
                 ),
             ]
             + _construct_keyword_constraints(
@@ -236,7 +238,8 @@ class PandasColumn:
                 InRangeColumnConstraint(
                     check.numeric_param(min_value, "min_value"),
                     check.numeric_param(max_value, "max_value"),
-                    ignore_missing_vals=ignore_missing_vals,
+                    # Nulls are allowed or rejected by non_nullable, not by the range check.
+                    ignore_missing_vals=True,
                 ),
             ]
             + _construct_keyword_constraints(
@@ -295,7 +298,10 @@ class PandasColumn:
             constraints=[
                 datetime_constraint,
                 InRangeColumnConstraint(
-                    min_datetime, max_datetime, ignore_missing_vals=ignore_missing_vals
+                    # Nulls are allowed or rejected by non_nullable, not by the range check.
+                    min_datetime,
+                    max_datetime,
+                    ignore_missing_vals=True,
                 ),
             ]
             + _construct_keyword_constraints(
