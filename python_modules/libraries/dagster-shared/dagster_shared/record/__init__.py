@@ -625,10 +625,12 @@ class JitCheckedNew:
         )
         self._compiled = True
 
-        # replace this holder object with the compiled fn by finding where it was in the hierarchy
+        # Replace both constructor references on the classes that hold them.
         for c in cls.__mro__:
             if c.__new__ is self:
                 c.__new__ = compiled_fn
+            if c.__dict__.get(_REPLACE_NEW_FIELD) is self:
+                setattr(c, _REPLACE_NEW_FIELD, compiled_fn)
         setattr(cls, _REPLACE_NEW_FIELD, compiled_fn)
 
         return compiled_fn(cls, *args, **kwargs)
