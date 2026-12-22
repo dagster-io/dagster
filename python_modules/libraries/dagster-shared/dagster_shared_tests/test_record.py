@@ -1,5 +1,7 @@
+import gc
 import os
 import pickle
+import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from functools import cached_property
@@ -191,6 +193,31 @@ def test_forward_ref_with_new() -> None:
     class Child: ...
 
     assert Parent()
+
+
+def test_first_call_does_not_retain_unrelated_locals() -> None:
+    if TYPE_CHECKING:
+        LocalValue = object
+
+    @record
+    class Row:
+        value: "LocalValue"
+
+    def first_call():
+        class LocalValue:
+            pass
+
+        # This name occurs in the generated code as an attribute, not a global.
+        __nt_new__ = LocalValue()
+        row = Row(value=LocalValue())
+        return type(row.value), weakref.ref(__nt_new__)
+
+    value_type, ref = first_call()
+    gc.collect()
+    assert ref() is None
+    assert isinstance(Row(value=value_type()).value, value_type)
+    with pytest.raises(CheckError):
+        Row(value=object())
 
 
 def _empty_callsite_scope(cls, arg):

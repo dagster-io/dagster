@@ -608,14 +608,20 @@ class JitCheckedNew:
 
         # update the context with callsite locals/globals to resolve
         # ForwardRefs that were unavailable at definition time.
-        self._eval_ctx.update_from_frame(1 + self._new_frames)
+        eval_ctx = EvalContext(
+            global_ns=self._eval_ctx.global_ns.copy(),
+            local_ns=self._eval_ctx.local_ns.copy(),
+            lazy_imports=self._eval_ctx.lazy_imports.copy(),
+        )
+        eval_ctx.update_from_frame(1 + self._new_frames)
 
         # we are double-memoizing this to handle some confusing mro issues
         # in which the _nt_base's __new__ method is not on the critical
         # path, causing this to get invoked multiple times
-        compiled_fn = self._eval_ctx.compile_fn(
-            self._build_checked_new_str(),
+        compiled_fn = eval_ctx.compile_fn(
+            self._build_checked_new_str(eval_ctx),
             _CHECKED_NEW,
+            prune_unused_globals=True,
         )
         self._compiled = True
 
@@ -627,7 +633,7 @@ class JitCheckedNew:
 
         return compiled_fn(cls, *args, **kwargs)
 
-    def _build_checked_new_str(self) -> str:
+    def _build_checked_new_str(self, eval_ctx: EvalContext) -> str:
         args_str, set_calls_str = build_args_and_assignment_strs(
             self._field_set.keys(),
             self._defaults,
@@ -638,14 +644,14 @@ class JitCheckedNew:
             call_str = build_check_call_str(
                 ttype=ttype,
                 name=name,
-                eval_ctx=self._eval_ctx,
+                eval_ctx=eval_ctx,
             )
             check_calls.append(f"{name}={call_str}")
 
         check_call_block = ",\n        ".join(check_calls)
 
         lazy_imports_str = "\n    ".join(
-            f"from {module} import {t}" for t, module in self._eval_ctx.lazy_imports.items()
+            f"from {module} import {t}" for t, module in eval_ctx.lazy_imports.items()
         )
 
         checked_new_str = f"""
