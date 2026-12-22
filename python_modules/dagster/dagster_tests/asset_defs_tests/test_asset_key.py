@@ -10,6 +10,15 @@ def test_key_prefix_from_coercible():
     assert key_prefix_from_coercible(("foo",)) == ("foo",)
 
 
+def test_has_prefix_accepts_list_and_tuple_prefixes():
+    key = AssetKey(["animals", "mammals", "dog"])
+    assert key.has_prefix(["animals"])
+    assert key.has_prefix(("animals",))
+    assert key.has_prefix(("animals", "mammals"))
+    assert not key.has_prefix(("plants",))
+    assert not key.has_prefix(("animals", "mammals", "dog", "puppy"))
+
+
 # While it's not trivial to achieve, slashes can ponentially sneak into asset keys
 # inside definitions. These tests pin the current behavior around getting forward
 # slashes into assets. We may want to forbid this in the future
