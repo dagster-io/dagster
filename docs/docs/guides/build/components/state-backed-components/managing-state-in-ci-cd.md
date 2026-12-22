@@ -174,13 +174,15 @@ For more information on Dagster+ deployment commands, see the [CI/CD deployment 
 
 ## Recipe: branch deployments for dbt changes
 
-If a dbt project changes much faster than the rest of your Dagster code location — for example, a dedicated dbt team pushing changes throughout the day while the surrounding Dagster project only redeploys weekly — you don't need a full redeploy for every dbt change. Pair [`DbtProjectComponent`](/integrations/libraries/dbt)'s state refresh with a Dagster+ branch deployment so dbt iteration has its own, faster loop.
+If a dbt project changes much faster than the rest of your Dagster code location — for example, a dedicated dbt team pushing changes throughout the day while the surrounding Dagster project only redeploys weekly — you can still give dbt iteration its own, faster branch-deployment loop. Pair [`DbtProjectComponent`](/integrations/libraries/dbt)'s state refresh with a Dagster+ branch deployment, one per code location, instead of redeploying the whole project.
+
+`DbtProjectComponent` currently only supports the `LOCAL_FILESYSTEM` state management strategy — it doesn't yet expose a `defs_state` config to opt into `VERSIONED_STATE_STORAGE` the way some other state-backed components do. That means the refreshed manifest still has to travel inside the branch deployment's build artifact (see [Copying files into your Docker image](#copying-files-into-your-docker-image-local-filesystem)): this recipe doesn't remove the deploy, it avoids re-running `dbt parse` as part of it, since the manifest is already compiled and cached before the build step runs.
 
 ### How it fits together
 
-1. A dbt change triggers a branch deployment, same as any other code change.
-2. `dg plus deploy refresh-defs-state` recompiles and caches just the dbt manifest, scoped to that branch deployment.
-3. `dg plus deploy` pushes the refreshed state to the branch deployment's code location, without rebuilding the image from scratch for every commit.
+1. A dbt change triggers a branch deployment for just that code location, rather than a deploy of the whole project.
+2. `dg plus deploy refresh-defs-state` recompiles the dbt manifest once and caches it to `.local_defs_state`.
+3. The build step that follows picks up that cached state along with the rest of the project, so the code server doesn't redo `dbt parse` on load.
 4. Once the branch deployment is validated, promote to production on your normal release cadence.
 
 #### Example: GitHub Actions steps
@@ -207,7 +209,7 @@ If your CI isn't wired up via `dg scaffold github-actions` or `dg plus deploy co
 
 :::
 
-This keeps the dbt team's iteration loop independent of the rest of the code location's deploy cadence — the manifest refresh takes seconds, not a full image rebuild.
+This keeps the dbt team's iteration loop independent of the rest of the project's deploy cadence — it's still a deploy, scoped to one code location, with the manifest-compile step already done by the time the build runs.
 
 ## Checking state status
 
