@@ -1,7 +1,14 @@
 from collections.abc import Sequence
 from typing import cast
 
-from dagster import AssetExecutionContext, AssetsDefinition, DagsterLogManager, Failure, multi_asset
+from dagster import (
+    AssetExecutionContext,
+    AssetsDefinition,
+    AssetSpec,
+    DagsterLogManager,
+    Failure,
+    multi_asset,
+)
 from dagster._annotations import beta
 
 from dagster_looker.api.dagster_looker_api_translator import (
@@ -47,6 +54,23 @@ def core_looker_pdt_execution(
     )
 
 
+def _build_pdt_asset(
+    resource_key: str, request: RequestStartPdtBuild, spec: AssetSpec
+) -> AssetsDefinition:
+    # Defined in its own function so each asset runs its own request; a closure
+    # created in the caller's loop would only ever see the last request.
+    @multi_asset(
+        specs=[spec],
+        name=f"{request.model_name}_{request.view_name}",
+        required_resource_keys={resource_key},
+    )
+    def pdts(context: AssetExecutionContext):
+        looker = cast("LookerResource", getattr(context.resources, resource_key))
+        core_looker_pdt_execution(looker, request, context.log, context.run_id)
+
+    return pdts
+
+
 @beta
 def build_looker_pdt_assets_definitions(
     resource_key: str,
@@ -69,30 +93,20 @@ def build_looker_pdt_assets_definitions(
     """
     translator = dagster_looker_translator or DagsterLookerApiTranslator()
     result = []
-    for request_start_pdt_build in request_start_pdt_builds:
-        for request in request_start_pdt_builds:
-            spec = translator.get_asset_spec(
-                LookerApiTranslatorStructureData(
-                    structure_data=LookerStructureData(
-                        structure_type=LookerStructureType.VIEW,
-                        data=LookmlView(
-                            view_name=request.view_name,
-                            sql_table_name=None,
-                        ),
+    for request in request_start_pdt_builds:
+        spec = translator.get_asset_spec(
+            LookerApiTranslatorStructureData(
+                structure_data=LookerStructureData(
+                    structure_type=LookerStructureType.VIEW,
+                    data=LookmlView(
+                        view_name=request.view_name,
+                        sql_table_name=None,
                     ),
-                    instance_data=None,
-                )
+                ),
+                instance_data=None,
             )
+        )
 
-            @multi_asset(
-                specs=[spec],
-                name=f"{request.model_name}_{request.view_name}",
-                required_resource_keys={resource_key},
-            )
-            def pdts(context: AssetExecutionContext):
-                looker = cast("LookerResource", getattr(context.resources, resource_key))
-                core_looker_pdt_execution(looker, request, context.log, context.run_id)
-
-            result.append(pdts)
+        result.append(_build_pdt_asset(resource_key, request, spec))
 
     return result
