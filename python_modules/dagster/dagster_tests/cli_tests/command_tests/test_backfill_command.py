@@ -1,6 +1,7 @@
 import string
 from contextlib import contextmanager, nullcontext
 
+import click
 import dagster as dg
 import pytest
 from click.testing import CliRunner
@@ -118,6 +119,20 @@ def test_backfill_partition_range(backfill_context: BackfillCommandTestContext):
             instance,
             expected_count=10,
         )  # 4 more runs
+
+
+@pytest.mark.parametrize("backfill_context", _backfill_contexts())
+def test_backfill_empty_partition_range(backfill_context: BackfillCommandTestContext):
+    with backfill_context as (cli_args, instance):
+        with pytest.raises(click.UsageError, match="No partitions selected for backfill"):
+            execute_backfill_command(
+                **{**cli_args, "job_name": "baz", "start_partition": "7", "end_partition": "2"},
+                print_fn=print,
+                instance=instance,
+            )
+
+        assert instance.get_runs_count() == 0
+        assert instance.get_backfills() == []
 
 
 @pytest.mark.parametrize("backfill_context", _backfill_contexts())
