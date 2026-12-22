@@ -2350,7 +2350,7 @@ class SqlEventLogStorage(EventLogStorage):
             existing_keys = set([row[0] for row in existing_rows])
             new_keys = [
                 partition_key
-                for partition_key in partition_keys
+                for partition_key in dict.fromkeys(partition_keys)
                 if partition_key not in existing_keys
             ]
 
