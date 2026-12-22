@@ -15,7 +15,7 @@ from dagster import (
     build_output_context,
 )
 from dagster_wandb import WandbArtifactsIOManagerError, wandb_artifacts_io_manager, wandb_resource
-from dagster_wandb.io_manager import UNIT_TEST_RUN_ID
+from dagster_wandb.io_manager import UNIT_TEST_RUN_ID, ArtifactsIOManager
 from wandb import Artifact
 
 DAGSTER_RUN_ID = UNIT_TEST_RUN_ID
@@ -2675,3 +2675,20 @@ def test_wandb_artifacts_io_manager_load_partitioned_input(
     run_mock.use_artifact.return_value.verify.assert_called_with(
         root=EndsWith(LOCAL_PARTITIONED_ARTIFACT_PATH)
     )
+
+
+@pytest.mark.parametrize(
+    "partition_configuration",
+    [{"version": "v1", "alias": "latest"}, {"get": "a", "get_path": "b"}],
+)
+def test_wandb_artifacts_io_manager_conflict_error_names_partition_key(partition_configuration):
+    io_manager = ArtifactsIOManager(MagicMock(), MagicMock())
+    context = MagicMock()
+    context.definition_metadata = {
+        "wandb_artifact_configuration": {"partitions": {"2024-01-01": partition_configuration}}
+    }
+    context.has_asset_partitions = True
+    context.asset_partition_keys = ["2024-01-01"]
+
+    with pytest.raises(WandbArtifactsIOManagerError, match="key '2024-01-01'"):
+        io_manager.load_input(context)
