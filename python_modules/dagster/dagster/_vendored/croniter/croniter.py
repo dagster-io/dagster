@@ -333,6 +333,8 @@ class croniter(object):
         """
         if tzinfo is MARKER:  # allow to give tzinfo=None even if self.tzinfo is set
             tzinfo = self.tzinfo
+        # CHANGED IN VENDORED VERSION: Do not cache converted timestamps.
+        # The upstream cache never hit and retained the converted datetimes indefinitely.
         if OVERFLOW32B_MODE:
             # degraded mode to workaround Y2038
             # see https://github.com/python/cpython/issues/101069
