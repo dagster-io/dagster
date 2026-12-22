@@ -3441,39 +3441,51 @@ class SqlEventLogStorage(EventLogStorage):
                 expired_ids.append(row_id)
 
             if expired_ids:
-                if limit is not None:
-                    expired_ids = expired_ids[: limit - deleted]
-                deleted += self._delete_asset_check_executions(expired_ids)
+                remaining = None if limit is None else limit - deleted
+                deleted += self._delete_asset_check_executions(expired_ids, remaining)
                 cursor = expired_ids[-1]
             if reached_window or len(rows) < batch_size:
                 break
         return deleted
 
-    def _delete_asset_check_executions(self, ids: Sequence[int]) -> int:
-        """Delete the given rows, except the latest execution of each check and partition."""
-        latest_ids = db_subquery(
-            db_select([db.func.max(AssetCheckExecutionsTable.c.id).label("id")])
+    def _delete_asset_check_executions(self, ids: Sequence[int], limit: int | None) -> int:
+        """Delete up to `limit` of the given rows.
+
+        The latest execution of each check and partition is kept, and so is its latest completed
+        execution, which the check's summary falls back to while a newer execution is planned.
+        """
+        checks = db_select(
+            [AssetCheckExecutionsTable.c.asset_key, AssetCheckExecutionsTable.c.check_name]
+        ).where(AssetCheckExecutionsTable.c.id.in_(ids))
+        in_checks = db.tuple_(
+            AssetCheckExecutionsTable.c.asset_key, AssetCheckExecutionsTable.c.check_name
+        ).in_(checks)
+        group_by = (
+            AssetCheckExecutionsTable.c.asset_key,
+            AssetCheckExecutionsTable.c.check_name,
+            AssetCheckExecutionsTable.c.partition,
+        )
+        latest_ids = (
+            db_select([db.func.max(AssetCheckExecutionsTable.c.id)])
+            .where(in_checks)
+            .group_by(*group_by)
+        )
+        latest_completed_ids = (
+            db_select([db.func.max(AssetCheckExecutionsTable.c.id)])
             .where(
-                db.tuple_(
-                    AssetCheckExecutionsTable.c.asset_key, AssetCheckExecutionsTable.c.check_name
-                ).in_(
-                    db_select(
-                        [
-                            AssetCheckExecutionsTable.c.asset_key,
-                            AssetCheckExecutionsTable.c.check_name,
-                        ]
-                    ).where(AssetCheckExecutionsTable.c.id.in_(ids))
+                db.and_(
+                    in_checks,
+                    AssetCheckExecutionsTable.c.execution_status.in_(
+                        [status.value for status in COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES]
+                    ),
                 )
             )
-            .group_by(
-                AssetCheckExecutionsTable.c.asset_key,
-                AssetCheckExecutionsTable.c.check_name,
-                AssetCheckExecutionsTable.c.partition,
-            )
+            .group_by(*group_by)
         )
         with self.index_connection() as conn:
-            kept = {row[0] for row in conn.execute(db_select([latest_ids.c.id])).fetchall()}
-            to_delete = [row_id for row_id in ids if row_id not in kept]
+            kept = {row[0] for row in conn.execute(latest_ids).fetchall()}
+            kept.update(row[0] for row in conn.execute(latest_completed_ids).fetchall())
+            to_delete = [row_id for row_id in ids if row_id not in kept][:limit]
             if to_delete:
                 conn.execute(
                     AssetCheckExecutionsTable.delete().where(

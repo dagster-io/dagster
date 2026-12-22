@@ -877,7 +877,8 @@ class EventLogStorage(ABC, MayHaveInstanceWeakref[T_DagsterInstance]):
         """Delete asset check execution records created before a given time.
 
         The latest execution of each asset check (and of each partition of a partitioned
-        check) is kept, so checks still show their last result. Call this from a scheduled
+        check) is kept, and so is its latest completed execution, so checks still show their
+        last result. Call this from a scheduled
         job to keep the asset check history from growing without bound.
 
         Args:
