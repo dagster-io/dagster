@@ -220,6 +220,30 @@ def test_first_call_does_not_retain_unrelated_locals() -> None:
         Row(value=object())
 
 
+def test_replace_parent_after_first_constructing_subclass(monkeypatch) -> None:
+    monkeypatch.delenv("DAGSTER_RECORD_DEFENSIVE_CHECKS", raising=False)
+    if TYPE_CHECKING:
+        CallsiteType = object
+
+    @record
+    class Parent:
+        value: "CallsiteType"
+
+    class Child(Parent):
+        pass
+
+    def first_call() -> Child:
+        class CallsiteType:
+            pass
+
+        return Child(value=CallsiteType())
+
+    child = first_call()
+    parent = Parent(value=child.value)
+    assert replace(parent).value is parent.value
+    assert replace(child).value is child.value
+
+
 def _empty_callsite_scope(cls, arg):
     cls(local=arg)
 
