@@ -172,6 +172,45 @@ Additionally, environment variables configured in your Dagster+ deployment are a
 
 For more information on Dagster+ deployment commands, see the [CI/CD deployment guide](/deployment/dagster-plus/deploying-code/configuring-ci-cd).
 
+## Recipe: branch deployments for dbt changes
+
+If a dbt project changes much faster than the rest of your Dagster code location — for example, a dedicated dbt team pushing changes throughout the day while the surrounding Dagster project only redeploys weekly — you can still give dbt iteration its own, faster branch-deployment loop. Pair [`DbtProjectComponent`](/integrations/libraries/dbt)'s state refresh with a Dagster+ branch deployment, one per code location, instead of redeploying the whole project.
+
+`DbtProjectComponent` currently only supports the `LOCAL_FILESYSTEM` state management strategy — it doesn't yet expose a `defs_state` config to opt into `VERSIONED_STATE_STORAGE` the way some other state-backed components do. That means the refreshed manifest still has to travel inside the branch deployment's build artifact (see [Copying files into your Docker image](#copying-files-into-your-docker-image-local-filesystem)): this recipe doesn't remove the deploy, it avoids re-running `dbt parse` as part of it, since the manifest is already compiled and cached before the build step runs.
+
+### How it fits together
+
+1. A dbt change triggers a branch deployment for just that code location, rather than a deploy of the whole project.
+2. `dg plus deploy refresh-defs-state` recompiles the dbt manifest once and caches it to `.local_defs_state`.
+3. The build step that follows picks up that cached state along with the rest of the project, so the code server doesn't redo `dbt parse` on load.
+4. Once the branch deployment is validated, promote to production on your normal release cadence.
+
+#### Example: GitHub Actions steps
+
+```yaml
+- name: Refresh dbt manifest state
+  run: |
+    cd path/to/your/project
+    uv run dg plus deploy refresh-defs-state
+  shell: bash
+
+- name: Deploy to branch deployment
+  run: |
+    uv run dg plus deploy \
+      --deployment ${{ env.BRANCH_DEPLOYMENT_NAME }} \
+      --location-name analytics \
+      --module-name analytics_defs
+  shell: bash
+```
+
+:::note Not using GitHub or GitLab?
+
+If your CI isn't wired up via `dg scaffold github-actions` or `dg plus deploy configure`, do the same two steps with the lower-level `dagster-cloud` CLI: `dagster-cloud branch-deployment create-or-update` followed by `dagster-cloud deployment add-location`. See [Configuring branch deployments manually](/deployment/dagster-plus/deploying-code/branch-deployments/configuring-branch-deployments-cli).
+
+:::
+
+This keeps the dbt team's iteration loop independent of the rest of the project's deploy cadence — it's still a deploy, scoped to one code location, with the manifest-compile step already done by the time the build runs.
+
 ## Checking state status
 
 After refreshing state, you can verify the update in the Dagster UI:
