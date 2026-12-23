@@ -3,7 +3,7 @@ import React, {ReactNode, useMemo} from 'react';
 import {Link} from 'react-router-dom';
 
 import {Timestamp} from '../app/time/Timestamp';
-import {RunStatus} from '../graphql/types';
+import {AssetMaterializationFailureType, RunStatus} from '../graphql/types';
 import {PezItem, calculatePezOpacity} from '../ui/PezItem';
 
 interface Props {
@@ -43,7 +43,7 @@ export const AssetRecentUpdatesTrend = React.memo(({latestInfo, events}: Props) 
         case 'AssetLatestInfo':
           return Colors.accentBlue();
         case 'FailedToMaterializeEvent':
-          return Colors.accentRed();
+          return isSkipped(event) ? Colors.accentGray() : Colors.accentRed();
         default:
           return Colors.accentGreen();
       }
@@ -68,9 +68,19 @@ type EventForPopover =
         startTime: number | null;
       };
     }
-  | {__typename: 'FailedToMaterializeEvent'; runId: string; timestamp: string}
+  | {
+      __typename: 'FailedToMaterializeEvent';
+      runId: string;
+      timestamp: string;
+      materializationFailureType?: AssetMaterializationFailureType;
+    }
   | {__typename: 'ObservationEvent'; runId: string; timestamp: string}
   | {__typename: 'MaterializationEvent'; runId: string; timestamp: string};
+
+// A skipped event means the run chose not to produce the asset (e.g. an optional output
+// that wasn't yielded), so it shouldn't be shown as a failure.
+const isSkipped = (event: {materializationFailureType?: AssetMaterializationFailureType}) =>
+  event.materializationFailureType === AssetMaterializationFailureType.SKIPPED;
 
 export const EventPopover = React.memo(
   ({event, children}: {event?: EventForPopover; children: ReactNode}) => {
@@ -97,6 +107,14 @@ export const EventPopover = React.memo(
           };
         }
         case 'FailedToMaterializeEvent':
+          if (isSkipped(event)) {
+            return {
+              content: <Text size={14}>Skipped</Text>,
+              icon: <Icon name="status" color={Colors.accentGray()} />,
+              runId: event.runId,
+              timestamp: event.timestamp,
+            };
+          }
           return {
             content: <Text size={14}>Failed</Text>,
             icon: <Icon name="run_failed" color={Colors.accentRed()} />,
