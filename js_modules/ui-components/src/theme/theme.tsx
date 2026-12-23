@@ -13,6 +13,7 @@ export enum DagsterTheme {
   Christmas = 'Christmas',
   Frost = 'Frost',
   Doomsday = 'Doomsday',
+  Terminal = 'Terminal',
 }
 
 export const themeToClassName = {
@@ -30,6 +31,7 @@ export const themeToClassName = {
   [DagsterTheme.Christmas]: 'themeChristmas',
   [DagsterTheme.Frost]: 'themeFrost',
   [DagsterTheme.Doomsday]: 'themeDoomsday',
+  [DagsterTheme.Terminal]: 'themeTerminal',
 };
 
 export const DAGSTER_THEME_KEY = 'dagster-theme';

@@ -1,0 +1,45 @@
+.piece {
+  position: fixed;
+  top: -20px;
+  width: 8px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 30;
+  animation: fall linear both;
+}
+
+@keyframes fall {
+  to {
+    transform: translateY(calc(100vh + 40px)) rotate(720deg);
+  }
+}
+
+.note {
+  position: fixed;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 24px;
+  border-radius: 8px;
+  text-align: center;
+  color: var(--color-text-default);
+  background: var(--color-background-lighter);
+  border: 1px solid var(--color-accent-blue);
+  box-shadow: 0 8px 24px var(--color-shadow-default);
+}
+
+.signature {
+  color: var(--color-text-light);
+  font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piece {
+    display: none;
+  }
+}

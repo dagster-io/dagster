@@ -4,19 +4,20 @@ import clsx from 'clsx';
 import styles from './css/Mobile.module.css';
 import {useDocumentTitle} from '../../hooks/useDocumentTitle';
 import {BuildInfo} from '../../shared/app/UserSettingsDialog/UserPreferences';
-import {THEME_OPTIONS} from '../time/ThemeSelect';
+import {useThemeOptions} from '../time/ThemeSelect';
 import {useThemeState} from '../useThemeState';
 
 // eslint-disable-next-line import/no-default-export
 export default function MobileSettings() {
   useDocumentTitle('Settings');
   const {theme, setTheme} = useThemeState();
+  const themeOptions = useThemeOptions();
 
   return (
     <div className={styles.runPage}>
       <div className={styles.sectionTitle}>Theme</div>
       <div className={styles.optionList}>
-        {THEME_OPTIONS.map((option) => {
+        {themeOptions.map((option) => {
           const active = option.key === theme;
           return (
             <button

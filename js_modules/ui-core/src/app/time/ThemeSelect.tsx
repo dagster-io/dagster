@@ -8,12 +8,14 @@ import {
   Select,
 } from '@dagster-io/ui-components';
 
+import {useTerminalUnlocked} from '../../hillpointe/KonamiEgg';
+
 interface Props {
   theme: DagsterTheme;
   onChange: (value: DagsterTheme) => void;
 }
 
-export const THEME_OPTIONS: {key: DagsterTheme; label: string; icon: IconName}[] = [
+const THEME_OPTIONS: {key: DagsterTheme; label: string; icon: IconName}[] = [
   {
     key: DagsterTheme.Light,
     label: 'Light',
@@ -69,10 +71,21 @@ export const THEME_OPTIONS: {key: DagsterTheme; label: string; icon: IconName}[]
     label: 'Doomsday',
     icon: 'shield',
   },
+  {
+    key: DagsterTheme.Terminal,
+    label: 'Terminal',
+    icon: 'console',
+  },
 ];
 
+// Terminal is an easter egg: listed only for users who have unlocked it.
+export const useThemeOptions = () => {
+  const {unlocked} = useTerminalUnlocked();
+  return THEME_OPTIONS.filter(({key}) => key !== DagsterTheme.Terminal || unlocked);
+};
+
 export const ThemeSelect = ({theme, onChange}: Props) => {
-  const items = THEME_OPTIONS;
+  const items = useThemeOptions();
   const activeItem = items.find(({key}) => key === theme);
 
   return (

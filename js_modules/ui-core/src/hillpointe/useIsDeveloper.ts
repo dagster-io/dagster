@@ -19,6 +19,18 @@ const sha256 = async (text: string) => {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 };
 
+/** SHA-256 hash of the signed-in user's email, or null if it can't be determined. */
+export const fetchEmailHash = async () => {
+  try {
+    const res = await fetch(USERINFO_URL, {cache: 'no-store'});
+    const email = res.ok ? (await res.json()).email : null;
+    return typeof email === 'string' ? await sha256(email.trim().toLowerCase()) : null;
+  } catch {
+    // Not signed in through the proxy, or it is unreachable.
+    return null;
+  }
+};
+
 /**
  * Whether the signed-in user is on the developer list. Always true in local
  * development, where there is no sign-in. This only hides settings; it is not
@@ -31,21 +43,11 @@ export const useIsDeveloper = () => {
       return;
     }
     let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(USERINFO_URL, {cache: 'no-store'});
-        const email = res.ok ? (await res.json()).email : null;
-        if (typeof email !== 'string') {
-          return;
-        }
-        const allowed = DEVELOPER_EMAIL_HASHES.has(await sha256(email.trim().toLowerCase()));
-        if (!cancelled) {
-          setIsDeveloper(allowed);
-        }
-      } catch {
-        // Not signed in through the proxy, or it is unreachable: stay hidden.
+    fetchEmailHash().then((hash) => {
+      if (!cancelled && hash) {
+        setIsDeveloper(DEVELOPER_EMAIL_HASHES.has(hash));
       }
-    })();
+    });
     return () => {
       cancelled = true;
     };

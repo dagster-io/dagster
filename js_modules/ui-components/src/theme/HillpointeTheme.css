@@ -1428,3 +1428,138 @@
   background: linear-gradient(90deg, transparent, hsl(130 80% 55%), transparent);
   box-shadow: 0 0 12px hsl(130 80% 55% / 0.6);
 }
+
+/* Terminal: a hidden theme unlocked by the Konami code (see KonamiEgg.tsx).
+   Black pages, phosphor-green text and faint scanlines. */
+.themeTerminal {
+  --browser-color-scheme: dark;
+
+  --color-background-default: hsl(120 30% 3%);
+  --color-background-default-hover: hsl(120 28% 5%);
+  --color-background-light: hsl(120 28% 5%);
+  --color-background-light-hover: hsl(120 25% 8%);
+  --color-background-lighter: hsl(120 25% 8%);
+  --color-background-lighter-hover: hsl(120 22% 12%);
+  --color-background-disabled: hsl(120 80% 60% / 0.1);
+
+  --color-text-default: hsl(120 90% 68%);
+  --color-text-light: hsl(120 60% 52%);
+  --color-text-lighter: hsl(120 40% 40%);
+  --color-text-disabled: hsl(120 40% 40%);
+
+  --color-accent-primary: hsl(120 100% 62%);
+  --color-accent-primary-hover: hsl(120 100% 74%);
+  --color-accent-blue: hsl(120 100% 62%);
+  --color-accent-blue-hover: hsl(120 100% 74%);
+  --color-accent-reversed: hsl(120 30% 3%);
+  --color-accent-reversed-hover: hsl(120 28% 5%);
+  --color-accent-gray: hsl(120 40% 40%);
+  --color-accent-gray-hover: hsl(120 60% 52%);
+  --color-link-default: hsl(120 100% 62%);
+  --color-link-hover: hsl(120 100% 74%);
+  --color-link-disabled: hsl(120 40% 40%);
+  --color-text-blue: hsl(120 100% 62%);
+  --color-focus-ring: hsl(120 100% 62% / 0.6);
+  --color-checkbox-checked: hsl(120 100% 62%);
+  --color-checkbox-unchecked: hsl(120 40% 40%);
+  --color-checkbox-disabled: hsl(120 40% 40%);
+
+  --color-border-default: hsl(120 80% 60% / 0.14);
+  --color-border-hover: hsl(120 80% 60% / 0.26);
+  --color-border-disabled: hsl(120 80% 60% / 0.14);
+  --color-keyline-default: hsl(120 80% 60% / 0.14);
+
+  --color-accent-green: hsl(150 90% 55%);
+  --color-accent-green-hover: hsl(140 70% 66%);
+  --color-accent-red: hsl(0 88% 64%);
+  --color-accent-red-hover: hsl(0 90% 71%);
+  --color-accent-yellow: hsl(26 95% 60%);
+  --color-accent-yellow-hover: hsl(28 100% 67%);
+  --color-text-green: hsl(150 90% 55%);
+  --color-text-red: hsl(0 88% 64%);
+  --color-text-yellow: hsl(26 95% 60%);
+  --color-background-green: hsl(150 90% 55% / 0.2);
+  --color-background-green-hover: hsl(150 90% 55% / 0.3);
+  --color-background-red: hsl(0 88% 64% / 0.2);
+  --color-background-red-hover: hsl(0 88% 64% / 0.3);
+  --color-background-yellow: hsl(26 95% 60% / 0.2);
+  --color-background-yellow-hover: hsl(26 95% 60% / 0.3);
+  --color-background-blue: hsl(120 100% 62% / 0.2);
+  --color-background-blue-hover: hsl(120 100% 62% / 0.3);
+  --color-background-gray: hsl(120 80% 60% / 0.2);
+  --color-background-gray-hover: hsl(120 80% 60% / 0.3);
+
+  --color-nav-background: hsl(120 30% 3%);
+  --color-nav-text: hsl(120 60% 52%);
+  --color-nav-text-hover: hsl(120 90% 68%);
+  --color-nav-text-selected: hsl(120 90% 68%);
+  --color-nav-button: hsl(120 25% 8%);
+  --color-nav-button-hover: hsl(120 22% 12%);
+
+  --color-popover-background: hsl(120 25% 8%);
+  --color-popover-background-hover: hsl(120 22% 12%);
+  --color-dialog-background: hsl(120 40% 2% / 0.75);
+  --color-tooltip-background: hsl(120 22% 12%);
+  --color-tooltip-text: hsl(120 90% 68%);
+  --color-shadow-default: hsl(0 0% 0% / 0.5);
+
+  --color-lineage-edge: hsl(120 80% 60% / 0.26);
+  --color-lineage-edge-highlighted: hsl(120 100% 62%);
+  --color-lineage-node-background: hsl(120 25% 8%);
+  --color-lineage-node-background-hover: hsl(120 22% 12%);
+  --color-lineage-node-border: hsl(120 80% 60% / 0.14);
+  --color-lineage-node-border-hover: hsl(120 80% 60% / 0.26);
+  --color-lineage-node-border-selected: hsl(120 100% 62%);
+  --color-lineage-group-node-background: hsl(120 28% 5%);
+  --color-lineage-group-node-background-hover: hsl(120 25% 8%);
+  --color-lineage-group-node-border: hsl(120 80% 60% / 0.14);
+  --color-lineage-group-node-border-hover: hsl(120 80% 60% / 0.26);
+
+  --color-data-viz-green: hsl(150 90% 55%);
+  --color-data-viz-green-alt: hsl(140 70% 66%);
+  --color-data-viz-red: hsl(0 88% 64%);
+  --color-data-viz-red-alt: hsl(0 90% 71%);
+  --color-data-viz-blue: hsl(120 100% 62%);
+  --color-data-viz-blue-alt: hsl(175 80% 50%);
+  --color-data-viz-yellow: hsl(26 95% 60%);
+  --color-data-viz-yellow-alt: hsl(28 100% 67%);
+  --color-data-viz-gray: hsl(120 40% 40%);
+  --color-data-viz-gray-alt: hsl(120 60% 52%);
+}
+
+/* Nav: black, with the same green text as the page. */
+.themeTerminal .hp-nav {
+  background: linear-gradient(180deg, hsl(120 30% 5%) 0%, hsl(120 30% 2%) 100%);
+  box-shadow: inset -1px 0 0 hsl(120 100% 62% / 0.25);
+  --color-text-default: hsl(120 100% 62%);
+  --color-text-light: hsl(120 100% 62% / 0.9);
+  --color-text-lighter: hsl(120 100% 62% / 0.78);
+  --color-accent-gray: hsl(120 100% 62% / 0.78);
+  --color-accent-primary: hsl(120 100% 62%);
+  --color-accent-blue: hsl(120 100% 62%);
+  --color-link-default: hsl(120 100% 62%);
+  --color-link-hover: hsl(120 100% 62%);
+  --color-background-light: hsl(120 100% 62% / 0.1);
+  --color-background-lighter: hsl(120 100% 62% / 0.12);
+  --color-background-lighter-hover: hsl(120 100% 62% / 0.18);
+  --color-background-blue: hsl(120 100% 62% / 0.22);
+  --color-background-blue-hover: hsl(120 100% 62% / 0.3);
+  --color-keyline-default: hsl(120 100% 62% / 0.18);
+  --color-border-default: hsl(120 100% 62% / 0.18);
+  --color-focus-ring: hsl(120 100% 62% / 0.6);
+}
+
+/* Main area: a faint phosphor glow behind the page content. */
+.themeTerminal .hp-main {
+  background: radial-gradient(90% 40% at 50% 0%, hsl(120 40% 6%) 0%, hsl(120 30% 3%) 100%);
+}
+
+/* Scanlines over the whole screen, click-through. */
+.themeTerminal .hp-main::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 21;
+  background: repeating-linear-gradient(0deg, hsl(0 0% 0% / 0.18) 0 1px, transparent 1px 3px);
+}
