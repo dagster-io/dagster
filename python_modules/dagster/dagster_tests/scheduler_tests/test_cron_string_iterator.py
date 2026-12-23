@@ -1,5 +1,7 @@
 import calendar
 import datetime
+from weakref import ref
+from zoneinfo import ZoneInfo
 
 import pytest
 from dagster import HourlyPartitionsDefinition
@@ -11,7 +13,19 @@ from dagster._utils.schedules import (
     is_valid_cron_string,
     reverse_cron_string_iterator,
 )
+from dagster._vendored.croniter import croniter
 from dagster_shared.check import CheckError
+
+
+def test_vendored_croniter_does_not_retain_timezone() -> None:
+    # An uncached timezone should be collectible after the iterator and its results are gone.
+    timezone = ZoneInfo.no_cache("America/New_York")
+    timezone_ref = ref(timezone)
+    iterator = croniter("0 6,12 * * *", datetime.datetime(2026, 1, 1, tzinfo=timezone))
+    assert iterator.get_next(datetime.datetime) == datetime.datetime(2026, 1, 1, 6, tzinfo=timezone)
+
+    del iterator, timezone
+    assert timezone_ref() is None
 
 
 def test_cron_iterator_always_advances():
