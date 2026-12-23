@@ -126,9 +126,9 @@ def test_not_a_number():
 @pytest.mark.parametrize(
     "bounds", [{"min_value": 0}, {"max_value": 1}, {"min_value": 0, "max_value": 1}]
 )
-def test_nan(bounds: dict[str, int]):
+def test_nan(bounds: dict[str, int]) -> None:
     @dg.asset
-    def nan_asset():
+    def nan_asset() -> dg.MaterializeResult:
         return dg.MaterializeResult(metadata={"my_metadata": float("nan")})
 
     checks = dg.build_metadata_bounds_checks(
