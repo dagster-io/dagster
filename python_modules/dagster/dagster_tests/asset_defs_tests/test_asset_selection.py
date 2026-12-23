@@ -807,6 +807,57 @@ def test_to_string_binary_operators():
     )
 
 
+def _keys(name: str) -> AssetSelection:
+    return AssetSelection.assets(name)
+
+
+@pytest.mark.parametrize(
+    "selection,expected_str",
+    [
+        (AssetSelection.all() - AssetSelection.assets("a", "b"), 'not (key:"a" or key:"b")'),
+        (
+            AssetSelection.all() - AssetSelection.groups("g1", "g2"),
+            'not (group:"g1" or group:"g2")',
+        ),
+        (AssetSelection.all() - (_keys("a") - _keys("b")), 'not (key:"a" and not key:"b")'),
+        (
+            AssetSelection.assets("a", "b") - _keys("b").downstream(include_self=False),
+            '(key:"a" or key:"b") and not (key:"b"+ and not key:"b")',
+        ),
+        (
+            AssetSelection.all() - _keys("b").downstream(include_self=False),
+            'not (key:"b"+ and not key:"b")',
+        ),
+        (
+            AssetSelection.assets("a", "b") - _keys("b").upstream(include_self=False),
+            '(key:"a" or key:"b") and not (+key:"b" and not key:"b")',
+        ),
+        (_keys("b").downstream(include_self=False).upstream(), '+(key:"b"+ and not key:"b")'),
+        (_keys("b").upstream(1).downstream(), '(1+key:"b")+'),
+        (_keys("b").downstream(1).upstream(1), '1+(key:"b"+1)'),
+        (_keys("b").upstream(1).downstream(0).downstream(), '(1+key:"b")+'),
+        (_keys("b").downstream(0).downstream(1), 'key:"b"+1'),
+        (AssetSelection.all().downstream(), "(*)+"),
+        (AssetSelection.all().upstream(), "+(*)"),
+    ],
+)
+def test_to_string_round_trip(selection: AssetSelection, expected_str: str):
+    def _asset(name: str, deps: list[str], group_name: str = "default") -> dg.AssetsDefinition:
+        return dg.asset(name=name, deps=deps, group_name=group_name)(lambda: None)
+
+    assets = [
+        _asset("a", [], "g1"),
+        _asset("b", ["a"], "g2"),
+        _asset("c", ["b"]),
+        _asset("d", ["b"]),
+        _asset("e", ["a"]),
+        _asset("f", ["c"]),
+    ]
+
+    assert str(selection) == expected_str
+    assert AssetSelection.from_string(expected_str).resolve(assets) == selection.resolve(assets)
+
+
 def test_empty_namedtuple_truthy():
     # namedtuples with no fields are still truthy
     assert bool(AllAssetCheckSelection.all())
