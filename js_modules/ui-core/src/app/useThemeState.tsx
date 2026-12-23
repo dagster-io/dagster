@@ -11,11 +11,8 @@ export const themeSet = new Set([
   DagsterTheme.Custom1,
   DagsterTheme.AlinosLight,
   DagsterTheme.AlinosDark,
-  DagsterTheme.Halloween,
-  DagsterTheme.Fall,
   DagsterTheme.Christmas,
   DagsterTheme.Frost,
-  DagsterTheme.Doomsday,
   DagsterTheme.Terminal,
 ]);
 

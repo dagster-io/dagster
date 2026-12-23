@@ -5,7 +5,6 @@ import {ReactNode, useContext} from 'react';
 import {NavCollapseContext} from './NavCollapseProvider';
 import styles from './css/AppContainer.module.css';
 import {NavigationGroup} from './types';
-import {FallLeaves} from '../../hillpointe/FallLeaves';
 import {KonamiEgg} from '../../hillpointe/KonamiEgg';
 import {Snowfall} from '../../hillpointe/Snowfall';
 import {useReloadOnNewBuild, useReloadOnRemoteRefresh} from '../useReloadOnNewBuild';
@@ -41,7 +40,6 @@ export const AppContainer = (props: Props) => {
         <div>{banner}</div>
         <div className={styles.child}>{children}</div>
       </div>
-      <FallLeaves />
       <Snowfall />
       <KonamiEgg />
     </div>

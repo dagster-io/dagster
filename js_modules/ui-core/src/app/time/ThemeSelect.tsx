@@ -47,16 +47,6 @@ const THEME_OPTIONS: {key: DagsterTheme; label: string; icon: IconName}[] = [
     icon: 'nightlight',
   },
   {
-    key: DagsterTheme.Halloween,
-    label: 'Halloween',
-    icon: 'nightlight',
-  },
-  {
-    key: DagsterTheme.Fall,
-    label: 'Fall',
-    icon: 'eco',
-  },
-  {
     key: DagsterTheme.Christmas,
     label: 'Christmas',
     icon: 'star',
@@ -65,11 +55,6 @@ const THEME_OPTIONS: {key: DagsterTheme; label: string; icon: IconName}[] = [
     key: DagsterTheme.Frost,
     label: 'Frost',
     icon: 'water',
-  },
-  {
-    key: DagsterTheme.Doomsday,
-    label: 'Doomsday',
-    icon: 'shield',
   },
   {
     key: DagsterTheme.Terminal,

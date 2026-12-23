@@ -8,11 +8,8 @@ export enum DagsterTheme {
   Custom1 = 'Custom1',
   AlinosLight = 'AlinosLight',
   AlinosDark = 'AlinosDark',
-  Halloween = 'Halloween',
-  Fall = 'Fall',
   Christmas = 'Christmas',
   Frost = 'Frost',
-  Doomsday = 'Doomsday',
   Terminal = 'Terminal',
 }
 
@@ -26,11 +23,8 @@ export const themeToClassName = {
   [DagsterTheme.Custom1]: 'themeCustom1',
   [DagsterTheme.AlinosLight]: 'themeAlinosLight',
   [DagsterTheme.AlinosDark]: 'themeAlinosDark',
-  [DagsterTheme.Halloween]: 'themeHalloween',
-  [DagsterTheme.Fall]: 'themeFall',
   [DagsterTheme.Christmas]: 'themeChristmas',
   [DagsterTheme.Frost]: 'themeFrost',
-  [DagsterTheme.Doomsday]: 'themeDoomsday',
   [DagsterTheme.Terminal]: 'themeTerminal',
 };
 
