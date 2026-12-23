@@ -211,6 +211,59 @@ def test_build_defs_with_pdts(
 
 
 @responses.activate
+def test_build_defs_with_multiple_pdts(
+    looker_resource: LookerResource, looker_instance_data_mocks: responses.RequestsMock
+) -> None:
+    resource_key = "looker"
+
+    pdts = build_looker_pdt_assets_definitions(
+        resource_key=resource_key,
+        request_start_pdt_builds=[
+            RequestStartPdtBuild(model_name="my_model", view_name="my_view"),
+            RequestStartPdtBuild(model_name="my_model", view_name="my_other_view"),
+        ],
+    )
+
+    # One definition per request, not one per pair of requests.
+    assert [sorted(asset.keys) for asset in pdts] == [
+        [AssetKey(["view", "my_view"])],
+        [AssetKey(["view", "my_other_view"])],
+    ]
+
+    defs = Definitions(
+        assets=[*pdts, *load_looker_asset_specs(looker_resource)],
+        resources={resource_key: looker_resource},
+    )
+    sdk = looker_resource.get_sdk()
+
+    for view_name in ("my_view", "my_other_view"):
+        responses.add(
+            method=responses.GET,
+            url=f"{TEST_BASE_URL}/api/4.0/derived_table/my_model/{view_name}/start",
+            body=sdk.serialize(api_model=mock_start_pdt_build),  # type: ignore
+        )
+    responses.add(
+        method=responses.GET,
+        url=f"{TEST_BASE_URL}/api/4.0/derived_table/{mock_start_pdt_build.materialization_id}/status",
+        body=sdk.serialize(api_model=mock_check_pdt_build),  # type: ignore
+    )
+
+    assets_defs_by_key = defs.get_repository_def().assets_defs_by_key
+    for view_name in ("my_view", "my_other_view"):
+        responses.calls.reset()
+        pdt = assets_defs_by_key[AssetKey(["view", view_name])]
+        assert materialize([pdt]).success
+        started = [
+            call.request.url
+            for call in responses.calls
+            if call.request.url and "/start" in call.request.url
+        ]
+        # Each asset starts the build for its own view.
+        assert len(started) == 1
+        assert f"/my_model/{view_name}/start" in started[0]
+
+
+@responses.activate
 def test_custom_asset_specs(
     looker_resource: LookerResource, looker_instance_data_mocks: responses.RequestsMock
 ) -> None:
