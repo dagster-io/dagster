@@ -71,7 +71,8 @@ export const useThemeOptions = () => {
 
 export const ThemeSelect = ({theme, onChange}: Props) => {
   const items = useThemeOptions();
-  const activeItem = items.find(({key}) => key === theme);
+  // From the full list: Terminal is missing from `items` until the user is known.
+  const activeItem = THEME_OPTIONS.find(({key}) => key === theme);
 
   return (
     <Select<(typeof items)[0]>
