@@ -2004,6 +2004,7 @@ class SqlEventLogStorage(EventLogStorage):
         asset_partitions: Sequence[str] | None = None,
         before_cursor: int | None = None,
         after_cursor: int | None = None,
+        include_partition_subset_plans: bool = False,
     ):
         """Subquery for locating the latest event ids by partition for a given asset key and set
         of event types.
@@ -2017,12 +2018,27 @@ class SqlEventLogStorage(EventLogStorage):
         ).where(
             db.and_(
                 SqlEventLogStorageTable.c.asset_key == asset_key.to_string(),
-                SqlEventLogStorageTable.c.partition != None,  # noqa: E711
                 SqlEventLogStorageTable.c.dagster_event_type.in_(
                     [event_type.value for event_type in event_types]
                 ),
             )
         )
+        if include_partition_subset_plans:
+            # A NULL partition can represent any subset. Keep each such plan so that a later
+            # plan for a different range doesn't hide the earlier one.
+            query = query.where(
+                db.or_(
+                    SqlEventLogStorageTable.c.partition.isnot(None),
+                    SqlEventLogStorageTable.c.dagster_event_type
+                    == DagsterEventType.ASSET_MATERIALIZATION_PLANNED.value,
+                )
+            ).group_by(
+                db_case(
+                    [(SqlEventLogStorageTable.c.partition.is_(None), SqlEventLogStorageTable.c.id)]
+                )
+            )
+        else:
+            query = query.where(SqlEventLogStorageTable.c.partition.isnot(None))
         if asset_partitions is not None:
             query = query.where(SqlEventLogStorageTable.c.partition.in_(asset_partitions))
         if before_cursor is not None:
@@ -2144,12 +2160,10 @@ class SqlEventLogStorage(EventLogStorage):
     def get_latest_asset_partition_materialization_attempts_without_materializations(
         self, asset_key: AssetKey, after_storage_id: int | None = None
     ) -> Mapping[str, tuple[str, int]]:
-        """Fetch the latest materialzation and materialization planned events for each partition of the given asset.
-        Return the partitions that have a materialization planned event but no matching (same run) materialization event.
-        These materializations could be in progress, or they could have failed. A separate query checking the run status
-        is required to know.
+        """Return the latest (run ID, planned event ID) for each partition with no later materialization.
 
-        Returns a mapping of partition to [run id, event id].
+        Plans may name one partition or a subset of partitions. Check the run status separately
+        to distinguish in-progress attempts from failures.
         """
         check.inst_param(asset_key, "asset_key", AssetKey)
 
@@ -2160,67 +2174,56 @@ class SqlEventLogStorage(EventLogStorage):
                 DagsterEventType.ASSET_MATERIALIZATION_PLANNED,
             ],
             after_cursor=after_storage_id,
+            include_partition_subset_plans=True,
         )
 
-        latest_events_subquery = db_subquery(
+        latest_events = (
             db_select(
                 [
                     SqlEventLogStorageTable.c.dagster_event_type,
                     SqlEventLogStorageTable.c.partition,
                     SqlEventLogStorageTable.c.run_id,
                     SqlEventLogStorageTable.c.id,
+                    # Only subset plans need the serialized event to recover their keys.
+                    db_case(
+                        [
+                            (
+                                SqlEventLogStorageTable.c.partition.is_(None),
+                                SqlEventLogStorageTable.c.event,
+                            )
+                        ]
+                    ),
                 ]
-            ).select_from(
+            )
+            .select_from(
                 latest_event_ids_subquery.join(
                     SqlEventLogStorageTable,
                     SqlEventLogStorageTable.c.id == latest_event_ids_subquery.c.id,
-                ),
-            ),
-            "latest_events_subquery",
+                )
+            )
+            .order_by(SqlEventLogStorageTable.c.id)
         )
 
-        materialization_planned_events = db_select(
-            [
-                latest_events_subquery.c.dagster_event_type,
-                latest_events_subquery.c.partition,
-                latest_events_subquery.c.run_id,
-                latest_events_subquery.c.id,
-            ]
-        ).where(
-            latest_events_subquery.c.dagster_event_type
-            == DagsterEventType.ASSET_MATERIALIZATION_PLANNED.value
-        )
+        # Replay in storage order so overlapping subsets and single-partition retries agree.
+        attempts: dict[str, tuple[str, int]] = {}
+        with self.index_connection() as conn, db_result(conn, latest_events) as result:
+            for event_type, partition, run_id, event_id, serialized_event in result:
+                if event_type == DagsterEventType.ASSET_MATERIALIZATION.value:
+                    attempts.pop(partition, None)
+                    continue
 
-        materialization_events = db_select(
-            [
-                latest_events_subquery.c.dagster_event_type,
-                latest_events_subquery.c.partition,
-                latest_events_subquery.c.run_id,
-                latest_events_subquery.c.id,
-            ]
-        ).where(
-            latest_events_subquery.c.dagster_event_type
-            == DagsterEventType.ASSET_MATERIALIZATION.value
-        )
+                attempt = (run_id, event_id)
+                if partition is not None:
+                    attempts[partition] = attempt
+                    continue
 
-        with self.index_connection() as conn:
-            materialization_planned_rows = db_fetch_mappings(conn, materialization_planned_events)
-            materialization_rows = db_fetch_mappings(conn, materialization_events)
+                entry = deserialize_value(serialized_event, EventLogEntry)
+                subset = entry.get_dagster_event().partitions_subset
+                if subset is not None:
+                    for key in subset.get_partition_keys():
+                        attempts[key] = attempt
 
-        materialization_planned_rows_by_partition = {
-            row["partition"]: (row["run_id"], row["id"]) for row in materialization_planned_rows
-        }
-        for mat_row in materialization_rows:
-            mat_partition = mat_row["partition"]
-            mat_event_id = mat_row["id"]
-            if mat_partition not in materialization_planned_rows_by_partition:
-                continue
-            _, planned_event_id = materialization_planned_rows_by_partition[mat_partition]
-            if planned_event_id < mat_event_id:
-                # this planned materialization event was followed by a materialization event
-                materialization_planned_rows_by_partition.pop(mat_partition)
-
-        return materialization_planned_rows_by_partition
+        return attempts
 
     def _check_partitions_table(self) -> None:
         # Guards against cases where the user is not running the latest migration for
