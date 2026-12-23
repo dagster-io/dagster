@@ -379,10 +379,10 @@ def test_policy_delay_calc():
         assert 0 < one_full.calculate_delay(100) < 1
         assert 0 < one_pm.calculate_delay(100) < 2
 
-    with pytest.raises(dg.DagsterInvalidDefinitionError):
+    with pytest.raises(dg.DagsterInvalidDefinitionError, match="Can not set jitter"):
         dg.RetryPolicy(jitter=Jitter.PLUS_MINUS)
 
-    with pytest.raises(dg.DagsterInvalidDefinitionError):
+    with pytest.raises(dg.DagsterInvalidDefinitionError, match="Can not set backoff"):
         dg.RetryPolicy(backoff=Backoff.EXPONENTIAL)
 
 
