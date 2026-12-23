@@ -86,12 +86,12 @@ def test_simple_queries():
     not hasattr(bigquery.QueryJobConfig, "reservation"),
     reason="Requires google-cloud-bigquery >= 3.33",
 )
-def test_query_reservation():
+def test_query_reservation() -> None:
     client = mock.Mock(spec=bigquery.Client)
     client.query.return_value.to_dataframe.return_value = pd.DataFrame()
 
     @job(resource_defs={"bigquery": client})
-    def query_job():
+    def query_job() -> None:
         bq_op_for_queries(["SELECT 1"]).alias("query")()
 
     reservation = "projects/my-project/locations/us/reservations/analytics"
