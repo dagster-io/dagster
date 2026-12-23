@@ -123,6 +123,26 @@ def test_not_a_number():
     assert check_eval.description == "Value `foo` is not a number"
 
 
+@pytest.mark.parametrize(
+    "bounds", [{"min_value": 0}, {"max_value": 1}, {"min_value": 0, "max_value": 1}]
+)
+def test_nan(bounds: dict[str, int]) -> None:
+    @dg.asset
+    def nan_asset() -> dg.MaterializeResult:
+        return dg.MaterializeResult(metadata={"my_metadata": float("nan")})
+
+    checks = dg.build_metadata_bounds_checks(
+        assets=[nan_asset], metadata_key="my_metadata", **bounds
+    )
+
+    result = dg.materialize([nan_asset, *checks])
+    check_evals = result.get_asset_check_evaluations()
+    assert len(check_evals) == 1
+    check_eval = check_evals[0]
+    assert not check_eval.passed
+    assert check_eval.description == "Value `nan` is not a number"
+
+
 def test_float():
     @dg.asset
     def float_asset():
