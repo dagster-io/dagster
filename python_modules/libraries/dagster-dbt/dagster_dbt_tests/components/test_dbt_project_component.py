@@ -1352,3 +1352,43 @@ def _assets_defs(defs: dg.Definitions) -> list[dg.AssetsDefinition]:
 
 def _all_check_specs(defs: dg.Definitions) -> list[dg.AssetCheckSpec]:
     return [check_spec for a in _assets_defs(defs) for check_spec in a.check_specs]
+
+
+def test_execution_validates_the_mapped_specs_not_the_build_time_specs(dbt_path: Path) -> None:
+    """A definition whose partitions defs are unified after build time must still run.
+
+    The component builds specs with two distinct partitions defs, and a Definitions-level
+    mapping then gives every spec the same partitions def. The final definition is valid, so
+    selecting both models must execute rather than be rejected by the execution-time check.
+    """
+    daily = dg.DailyPartitionsDefinition(start_date="2024-01-01")
+    monthly = dg.MonthlyPartitionsDefinition(start_date="2024-01-01")
+    partitions_by_model = {"stg_customers": daily, "stg_orders": monthly}
+    executed: list[list[str]] = []
+
+    @dataclass
+    class RecordingComponent(DbtProjectComponent):
+        def get_asset_spec(self, manifest, unique_id, project):
+            spec = super().get_asset_spec(manifest, unique_id, project)
+            partitions_def = partitions_by_model.get(manifest["nodes"][unique_id]["name"])
+            if partitions_def is not None:
+                return spec.replace_attributes(partitions_def=partitions_def)
+            return spec
+
+        def execute(self, context, dbt):
+            executed.append(sorted(key.path[-1] for key in context.selected_asset_keys))
+            return iter(())
+
+    defs = build_component_defs_for_test(RecordingComponent, {"project": str(dbt_path)})
+    defs = defs.map_resolved_asset_specs(
+        func=lambda spec: spec.replace_attributes(partitions_def=daily)
+    )
+
+    job = defs.get_implicit_global_asset_job_def()
+    result = job.execute_in_process(
+        asset_selection=[dg.AssetKey("stg_customers"), dg.AssetKey("stg_orders")],
+        partition_key="2024-01-01",
+    )
+
+    assert result.success
+    assert executed == [["stg_customers", "stg_orders"]]

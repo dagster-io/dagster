@@ -1,7 +1,7 @@
 import copy
 import multiprocessing
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -24,11 +24,15 @@ from dagster import (
     RetryPolicy,
     TimeWindowPartitionMapping,
     asset,
+    define_asset_job,
     materialize,
 )
+from dagster._check import CheckError
 from dagster._core.definitions.dependency import BlockingAssetChecksDependencyDefinition
 from dagster._core.definitions.partitions.definition import (
     DailyPartitionsDefinition,
+    MonthlyPartitionsDefinition,
+    MultiPartitionsDefinition,
     StaticPartitionsDefinition,
 )
 from dagster._core.definitions.partitions.mapping import (
@@ -849,37 +853,207 @@ def test_with_varying_partitions_defs(test_jaffle_shop_manifest: dict[str, Any])
             assert partitions_def is None, spec.key
 
 
-def test_with_mixed_distinct_partitions_defs_raises(
-    test_jaffle_shop_manifest: dict[str, Any],
-) -> None:
-    """Two distinct non-None partitions defs in the same @dbt_assets must raise a clear error.
+def _make_daily_monthly_manifest() -> dict[str, Any]:
+    def _model_node(name: str) -> dict[str, Any]:
+        return {
+            "resource_type": "model",
+            "name": name,
+            "unique_id": f"model.p.{name}",
+            "fqn": ["p", name],
+            "package_name": "p",
+            "schema": "s",
+            "tags": [],
+            "meta": {},
+            "description": "",
+            "columns": {},
+            "original_file_path": f"models/{name}.sql",
+            "config": {"enabled": True, "materialized": "incremental"},
+            "depends_on": {"nodes": []},
+        }
 
-    dbt's execution model uses a single op context with a single partition_key and cannot
-    simultaneously satisfy incompatible partition key formats.
-    """
-    daily_partitions = DailyPartitionsDefinition(start_date="2023-01-01")
-    static_partitions = StaticPartitionsDefinition(partition_keys=["a", "b"])
-    keys_with_daily = {AssetKey("customers"), AssetKey("orders")}
-    keys_with_static = {AssetKey("stg_orders")}
+    nodes = {
+        "model.p.daily_model": _model_node("daily_model"),
+        "model.p.monthly_model": _model_node("monthly_model"),
+    }
+    return {
+        "metadata": {"adapter_type": "duckdb", "project_name": "p"},
+        "nodes": nodes,
+        "sources": {},
+        "metrics": {},
+        "exposures": {},
+        "semantic_models": {},
+        "saved_queries": {},
+        "unit_tests": {},
+        "macros": {},
+        "selectors": {},
+        "groups": {},
+        "docs": {},
+        "parent_map": {k: [] for k in nodes},
+        "child_map": {k: [] for k in nodes},
+    }
+
+
+def test_with_mixed_distinct_partitions_defs_loads_single_partition_jobs(tmp_path: Path) -> None:
+    """A @dbt_assets with one daily and one monthly model must load when each job selects one."""
+    (tmp_path / "dbt_project.yml").write_text("name: p\n")
+    daily_partitions = DailyPartitionsDefinition(start_date="2026-01-01")
+    monthly_partitions = MonthlyPartitionsDefinition(start_date="2026-01-01")
+    partitions_by_model = {
+        "daily_model": daily_partitions,
+        "monthly_model": monthly_partitions,
+    }
 
     class MixedPartitionsTranslator(DagsterDbtTranslator):
         def get_partitions_def(
             self, dbt_resource_props: Mapping[str, Any]
         ) -> PartitionsDefinition | None:
-            asset_key = super().get_asset_key(dbt_resource_props)
-            if asset_key in keys_with_daily:
-                return daily_partitions
-            if asset_key in keys_with_static:
-                return static_partitions
-            return None
+            return partitions_by_model[dbt_resource_props["name"]]
 
-    with pytest.raises(DagsterInvalidDefinitionError):
+    @dbt_assets(
+        manifest=_make_daily_monthly_manifest(),
+        dagster_dbt_translator=MixedPartitionsTranslator(),
+    )
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        yield from dbt.cli(["build"], context=context).stream()
+
+    defs = Definitions(
+        assets=[my_dbt_assets],
+        jobs=[
+            define_asset_job("daily_job", selection=["daily_model"]),
+            define_asset_job("monthly_job", selection=["monthly_model"]),
+        ],
+        resources={"dbt": DbtCliResource(project_dir=tmp_path)},
+    )
+
+    assert defs.resolve_job_def("daily_job").partitions_def == daily_partitions
+    assert defs.resolve_job_def("monthly_job").partitions_def == monthly_partitions
+
+
+def test_with_mixed_distinct_partitions_defs_executes_single_model_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Executing a single-model selection of a mixed definition must reach the dbt call.
+
+    The definition holds one daily and one monthly model. Selecting one model with its own
+    partition key must run, rather than being rejected by the execution-time partitions check.
+    """
+    (tmp_path / "dbt_project.yml").write_text("name: p\n")
+    daily_partitions = DailyPartitionsDefinition(start_date="2026-01-01")
+    monthly_partitions = MonthlyPartitionsDefinition(start_date="2026-01-01")
+    partitions_by_model = {
+        "daily_model": daily_partitions,
+        "monthly_model": monthly_partitions,
+    }
+
+    class MixedPartitionsTranslator(DagsterDbtTranslator):
+        def get_partitions_def(
+            self, dbt_resource_props: Mapping[str, Any]
+        ) -> PartitionsDefinition | None:
+            return partitions_by_model[dbt_resource_props["name"]]
+
+    @dbt_assets(
+        manifest=_make_daily_monthly_manifest(),
+        dagster_dbt_translator=MixedPartitionsTranslator(),
+    )
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+        yield from dbt.cli(["build"], context=context).stream()
+
+    invocations: list[list[str]] = []
+
+    class _StubInvocation:
+        def __init__(self, args: list[str]) -> None:
+            self._args = args
+
+        def stream(self) -> Iterator:
+            invocations.append(self._args)
+            return iter(())
+
+    monkeypatch.setattr(
+        DbtCliResource, "cli", lambda self, args, **kwargs: _StubInvocation(list(args))
+    )
+
+    defs = Definitions(
+        assets=[my_dbt_assets],
+        jobs=[
+            define_asset_job("daily_job", selection=["daily_model"]),
+            define_asset_job("monthly_job", selection=["monthly_model"]),
+        ],
+        resources={"dbt": DbtCliResource(project_dir=tmp_path)},
+    )
+
+    for job_name in ["daily_job", "monthly_job"]:
+        invocations.clear()
+        result = defs.resolve_job_def(job_name).execute_in_process(partition_key="2026-01-01")
+        assert result.success
+        assert invocations, f"{job_name} never reached the dbt call"
+
+
+def test_with_mixed_distinct_partitions_defs_selecting_both_raises(tmp_path: Path) -> None:
+    """Selecting assets with distinct partitions defs together must still fail.
+
+    Covers:
+    - explicit define_asset_job (rejected by core with DagsterInvalidDefinitionError)
+    - implicit global asset job with partition_key (rejected by core with CheckError)
+    - implicit global asset job without partition_key calling dbt.cli (rejected by
+      _validate_no_mixed_partitions_defs with DagsterInvalidDefinitionError)
+    """
+    (tmp_path / "dbt_project.yml").write_text("name: p\n")
+    daily_partitions = DailyPartitionsDefinition(start_date="2026-01-01")
+    monthly_partitions = MonthlyPartitionsDefinition(start_date="2026-01-01")
+    multi_partitions = MultiPartitionsDefinition(
+        {"date": daily_partitions, "symbol": StaticPartitionsDefinition(["XRP/USDT"])}
+    )
+
+    for other_partitions, other_key in [
+        (monthly_partitions, "2026-01-01"),
+        (multi_partitions, "2026-01-01|XRP/USDT"),
+    ]:
+        partitions_by_model = {
+            "daily_model": daily_partitions,
+            "monthly_model": other_partitions,
+        }
+
+        class MixedPartitionsTranslator(DagsterDbtTranslator):
+            def get_partitions_def(
+                self, dbt_resource_props: Mapping[str, Any]
+            ) -> PartitionsDefinition | None:
+                return partitions_by_model[dbt_resource_props["name"]]
 
         @dbt_assets(
-            manifest=test_jaffle_shop_manifest,
+            manifest=_make_daily_monthly_manifest(),
             dagster_dbt_translator=MixedPartitionsTranslator(),
         )
-        def my_dbt_assets(): ...
+        def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource):
+            yield from dbt.cli(["build"], context=context).stream()
+
+        defs = Definitions(
+            assets=[my_dbt_assets],
+            jobs=[
+                define_asset_job("mixed_job", selection=["daily_model", "monthly_model"]),
+            ],
+            resources={"dbt": DbtCliResource(project_dir=tmp_path)},
+        )
+
+        with pytest.raises(DagsterInvalidDefinitionError) as exc_info:
+            defs.resolve_job_def("mixed_job")
+        assert "different partitions definitions" in str(exc_info.value.__cause__)
+
+        implicit_job = defs.resolve_implicit_global_asset_job_def()
+        with pytest.raises(
+            CheckError, match="There is no PartitionsDefinition shared by all the provided assets"
+        ):
+            implicit_job.execute_in_process(
+                asset_selection=[AssetKey("daily_model"), AssetKey("monthly_model")],
+                partition_key=other_key,
+            )
+
+        with pytest.raises(
+            DagsterInvalidDefinitionError,
+            match="more than one distinct partitions definition",
+        ):
+            implicit_job.execute_in_process(
+                asset_selection=[AssetKey("daily_model"), AssetKey("monthly_model")],
+            )
 
 
 def test_dbt_meta_auto_materialize_policy(test_meta_config_manifest: dict[str, Any]) -> None:
