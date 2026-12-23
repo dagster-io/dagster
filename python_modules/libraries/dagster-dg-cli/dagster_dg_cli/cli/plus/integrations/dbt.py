@@ -86,6 +86,7 @@ def manage_manifest_command(
     from dagster_cloud_cli.commands.ci import state
     from dagster_cloud_cli.core.artifacts import (
         download_organization_artifact,
+        normalize_artifact_key_path,
         upload_organization_artifact,
     )
 
@@ -115,7 +116,7 @@ def manage_manifest_command(
             continue
 
         download_path = project.state_path.joinpath("manifest.json")
-        key = f"{key_prefix}{os.fspath(download_path)}"
+        key = normalize_artifact_key_path(download_path, key_prefix=key_prefix)
 
         if is_branch:
             click.echo(f"Downloading {source_deployment} manifest for branch deployment.")
@@ -189,7 +190,10 @@ def download_manifest_command(
     to discover DbtProject instances from a dg project, or --file to point at a
     Python file containing DbtProject definitions.
     """
-    from dagster_cloud_cli.core.artifacts import download_organization_artifact
+    from dagster_cloud_cli.core.artifacts import (
+        download_organization_artifact,
+        normalize_artifact_key_path,
+    )
 
     projects = _discover_dbt_projects(components_path, file_path)
 
@@ -205,7 +209,7 @@ def download_manifest_command(
     for project in projects_with_state:
         assert project.state_path is not None
         download_path = project.state_path.joinpath("manifest.json")
-        key = f"{key_prefix}{os.fspath(download_path)}"
+        key = normalize_artifact_key_path(download_path, key_prefix=key_prefix)
         dest = output_path if output_path else download_path
 
         dest.parent.mkdir(parents=True, exist_ok=True)
