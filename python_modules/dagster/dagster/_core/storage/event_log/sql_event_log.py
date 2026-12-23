@@ -2940,7 +2940,14 @@ class SqlEventLogStorage(EventLogStorage):
             if not conn.execute(
                 ConcurrencySlotsTable.update()
                 .values(run_id=run_id, step_key=step_key)
-                .where(ConcurrencySlotsTable.c.id == result[0])
+                .where(
+                    db.and_(
+                        ConcurrencySlotsTable.c.id == result[0],
+                        # the row lock from the select does not outlive the statement, so only
+                        # take the slot if no other step claimed it in the meantime
+                        ConcurrencySlotsTable.c.step_key == None,  # noqa: E711
+                    )
+                )
             ).rowcount:
                 return ConcurrencySlotStatus.BLOCKED
 
