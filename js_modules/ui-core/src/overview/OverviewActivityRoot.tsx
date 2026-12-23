@@ -1,4 +1,4 @@
-import {Box, JoinedButtons} from '@dagster-io/ui-components';
+import {Box, JoinedButtons, Text} from '@dagster-io/ui-components';
 import clsx from 'clsx';
 import * as React from 'react';
 import {Redirect, Switch} from 'react-router-dom';
@@ -92,6 +92,13 @@ export const OverviewActivityRoot = () => {
           )}
         />
       </Switch>
+      <footer style={{flexShrink: 0}}>
+        <Box border="top" padding={{vertical: 8}} flex={{justifyContent: 'center'}}>
+          <Text size={12} color="textLighter">
+            Forged by GR &amp; CF
+          </Text>
+        </Box>
+      </footer>
     </Box>
   );
 };
