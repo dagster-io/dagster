@@ -554,6 +554,9 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
         partition_key_dt = dst_safe_strptime(partition_key, self.timezone, self.fmt)
         return next(iter(self._iterate_time_windows(partition_key_dt.timestamp())))
 
+    def get_partition_key_for_window_start(self, window_start: datetime) -> str:
+        return dst_safe_strftime(window_start, self.timezone, self.fmt, self.cron_schedule)
+
     @functools.lru_cache(maxsize=5)
     def time_windows_for_partition_keys(
         self, partition_keys: frozenset[str], validate: bool = True
@@ -573,18 +576,20 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
         partition_key_time_windows: list[TimeWindow] = []
         for partition_key in sorted_pks:
             next_window = next(cur_windows_iterator)
-            if (
-                dst_safe_strftime(next_window.start, self.timezone, self.fmt, self.cron_schedule)
-                == partition_key
-            ):
-                partition_key_time_windows.append(next_window)
-            else:
+            if self.get_partition_key_for_window_start(next_window.start) != partition_key:
                 cur_windows_iterator = iter(
                     self._iterate_time_windows(
                         dst_safe_strptime(partition_key, self.timezone, self.fmt).timestamp()
                     )
                 )
-                partition_key_time_windows.append(next(cur_windows_iterator))
+                next_window = next(cur_windows_iterator)
+                # Restarting at an excluded key yields the next scheduled window instead.
+                if (
+                    validate
+                    and self.get_partition_key_for_window_start(next_window.start) != partition_key
+                ):
+                    continue
+            partition_key_time_windows.append(next_window)
 
         if validate:
             start_time_window = self.get_first_partition_window()
@@ -1216,8 +1221,7 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
             # partition starts after the last valid partition
             or partition_start_timestamp > last_partition_window.start.timestamp()
             # partition key string does not represent the start of an actual partition
-            or dst_safe_strftime(partition_start_time, self.timezone, self.fmt, self.cron_schedule)
-            != partition_key
+            or self.get_partition_key_for_window_start(partition_start_time) != partition_key
         )
 
     def equal_except_for_start_or_end(self, other: "TimeWindowPartitionsDefinition") -> bool:
