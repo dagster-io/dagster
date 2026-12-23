@@ -1,3 +1,4 @@
+import math
 import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, cast
@@ -94,7 +95,7 @@ def build_metadata_bounds_checks(
             return False, f"Metadata key `{metadata_key}` not found"
 
         value = metadata[metadata_key].value
-        if not isinstance(value, (int, float)):
+        if not isinstance(value, (int, float)) or (isinstance(value, float) and math.isnan(value)):
             return False, f"Value `{value}` is not a number"
 
         if min_value is not None and (value <= min_value if exclusive_min else value < min_value):
