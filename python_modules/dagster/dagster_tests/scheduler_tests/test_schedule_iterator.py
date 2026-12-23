@@ -108,6 +108,26 @@ def test_union_of_cron_strings_schedule():
     assert next_timestamps == expected_next_timestamps
 
 
+def test_union_of_cron_strings_keeps_both_occurrences_of_a_repeated_hour():
+    # On 2024-11-03 New York falls back from EDT to EST, so 01:00 happens twice.
+    # "0 * * * *" fires at both 01:00s and "0 1 * * *" at the second one; the union
+    # must still give each instant exactly once.
+    cron_schedule = ["0 1 * * *", "0 * * * *"]
+    expected_timestamps = [
+        create_datetime(2024, 11, 3, hour, tz="UTC").timestamp() for hour in (4, 5, 6, 7, 8)
+    ]
+
+    time_iter = schedule_execution_time_iterator(
+        expected_timestamps[0], cron_schedule, "America/New_York"
+    )
+    assert [next(time_iter).timestamp() for _ in range(5)] == expected_timestamps
+
+    time_iter = schedule_execution_time_iterator(
+        expected_timestamps[-1], cron_schedule, "America/New_York", ascending=False
+    )
+    assert [next(time_iter).timestamp() for _ in range(5)] == expected_timestamps[::-1]
+
+
 def test_invalid_cron_string():
     start_time = create_datetime(
         year=2022, month=2, day=21, hour=1, minute=30, second=1, tz="US/Pacific"
