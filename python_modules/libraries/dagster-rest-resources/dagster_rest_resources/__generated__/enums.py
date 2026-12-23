@@ -655,6 +655,10 @@ class DagsterCloudApiTokenType(str, Enum):
     SCIM = "SCIM"
 
 
+class DagsterCloudUserTokenSource(str, Enum):
+    CLI_LOGIN = "CLI_LOGIN"
+
+
 class AgentStatus(str, Enum):
     RUNNING = "RUNNING"
     NOT_RUNNING = "NOT_RUNNING"
