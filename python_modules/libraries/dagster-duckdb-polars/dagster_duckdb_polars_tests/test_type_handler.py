@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 from unittest.mock import MagicMock
 
 import duckdb
@@ -129,6 +130,55 @@ def test_duckdb_io_manager_with_assets(tmp_path, io_managers):
             assert out_df["a"].to_list() == [2, 3, 4]
 
             duckdb_conn.close()
+
+
+@pytest.mark.parametrize("schema", ["public", "Invoice.public"])
+def test_failed_refresh_preserves_previous_rows(tmp_path, schema):
+    database = str(tmp_path / "invoice.duckdb")
+    manager = DuckDBPolarsIOManager(database=database, schema=schema)
+
+    def refresh(amount, precision):
+        @asset
+        def invoices() -> pl.DataFrame:
+            return pl.DataFrame(
+                {
+                    "amount": pl.Series([Decimal(amount)], dtype=pl.Decimal(precision, 2)),
+                }
+            )
+
+        return materialize([invoices], resources={"io_manager": manager}, raise_on_error=False)
+
+    assert refresh("12.31", 12).success
+    assert not refresh("1234567890123.45", 20).success
+
+    with duckdb.connect(database, config={"custom_user_agent": "dagster"}) as connection:
+        assert connection.execute("SELECT amount FROM public.invoices").fetchall() == [
+            (Decimal("12.31"),)
+        ]
+
+    assert refresh("22.30", 12).success
+    with duckdb.connect(database, config={"custom_user_agent": "dagster"}) as connection:
+        assert connection.execute("SELECT amount FROM public.invoices").fetchall() == [
+            (Decimal("22.30"),)
+        ]
+
+
+def test_first_write_with_distinct_unicode_schema(tmp_path):
+    database = str(tmp_path / "invoice.duckdb")
+    with duckdb.connect(database) as connection:
+        connection.execute("CREATE SCHEMA École")
+        connection.execute("CREATE TABLE École.invoices AS SELECT 1 AS amount")
+
+    @asset
+    def invoices() -> pl.DataFrame:
+        return pl.DataFrame({"amount": [2]})
+
+    manager = DuckDBPolarsIOManager(database=database, schema="école")
+    assert materialize([invoices], resources={"io_manager": manager}).success
+
+    with duckdb.connect(database) as connection:
+        assert connection.execute("SELECT amount FROM École.invoices").fetchall() == [(1,)]
+        assert connection.execute("SELECT amount FROM école.invoices").fetchall() == [(2,)]
 
 
 def test_duckdb_io_manager_with_schema(tmp_path):
