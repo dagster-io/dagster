@@ -204,8 +204,14 @@ class TypecheckAllowPartialResourceInitParams:
         self._assigned_name = name
 
     def __get__(self: Self, obj: Any, owner: Any) -> Self:
-        # no-op implementation (only used to affect type signature)
-        return cast("Self", getattr(obj, self._assigned_name))
+        if obj is None:
+            return self
+        # Read from the instance dict directly. A resource used as a class level default is a
+        # data descriptor itself, so going through getattr would call this method again.
+        try:
+            return cast("Self", obj.__dict__[self._assigned_name])
+        except KeyError:
+            raise AttributeError(self._assigned_name) from None
 
     # The annotation her has been temporarily changed from:
     #     value: Union[Self, "PartialResource[Self]"]
