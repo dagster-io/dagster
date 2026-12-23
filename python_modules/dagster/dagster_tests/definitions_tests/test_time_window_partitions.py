@@ -2381,6 +2381,50 @@ def test_reverse_pagination_negative_end_offset():
     ) == list(reversed(all_keys))
 
 
+@pytest.mark.parametrize("ascending", [True, False])
+@pytest.mark.parametrize("end_offset", [-2, 0, 2])
+@pytest.mark.parametrize(
+    "end_date",
+    [None, "2021-05-20", "2021-06-06"],
+    ids=["no_end_date", "past_end_date", "future_end_date"],
+)
+@pytest.mark.parametrize(
+    "current_date", ["2021-06-05", "2021-05-04"], ids=["after_start", "before_start"]
+)
+def test_pagination_matches_partition_keys(
+    current_date: str, end_date: str | None, end_offset: int, ascending: bool
+):
+    partitions_def = dg.DailyPartitionsDefinition(
+        start_date="2021-05-05", end_date=end_date, end_offset=end_offset
+    )
+    current_time = datetime.strptime(current_date, DATE_FORMAT)
+    partition_context = PartitionLoadingContext(
+        temporal_context=TemporalContext(
+            effective_dt=current_time,
+            last_event_id=None,
+        ),
+        dynamic_partitions_store=None,
+    )
+    all_keys = partitions_def.get_partition_keys(current_time)
+    expected_keys = all_keys if ascending else list(reversed(all_keys))
+
+    limit = 4
+    cursor = None
+    for i in range(0, len(expected_keys), limit):
+        paginated_results = partitions_def.get_paginated_partition_keys(
+            context=partition_context, limit=limit, ascending=ascending, cursor=cursor
+        )
+        assert paginated_results.results == expected_keys[i : i + limit]
+        assert paginated_results.has_more == (i + limit < len(expected_keys))
+        cursor = paginated_results.cursor
+
+    paginated_results = partitions_def.get_paginated_partition_keys(
+        context=partition_context, limit=limit, ascending=ascending, cursor=cursor
+    )
+    assert paginated_results.results == []
+    assert not paginated_results.has_more
+
+
 def test_exclusions():
     company_holidays = [
         create_datetime(2025, 1, 1),
