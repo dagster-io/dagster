@@ -217,15 +217,14 @@ class CensusResource(ConfigurableResource):
                 self._log.debug(
                     f"Sync {sync_id} still running after {datetime.datetime.now() - poll_start}."
                 )
+                if poll_timeout and datetime.datetime.now() > poll_start + datetime.timedelta(
+                    seconds=poll_timeout
+                ):
+                    raise Failure(
+                        f"Sync for sync '{sync_id}' timed out after"
+                        f" {datetime.datetime.now() - poll_start}."
+                    )
                 continue
-
-            if poll_timeout and datetime.datetime.now() > poll_start + datetime.timedelta(
-                seconds=poll_timeout
-            ):
-                raise Failure(
-                    f"Sync for sync '{sync_id}' timed out after"
-                    f" {datetime.datetime.now() - poll_start}."
-                )
 
             break
 
