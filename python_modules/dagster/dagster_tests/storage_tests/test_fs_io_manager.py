@@ -14,6 +14,7 @@ from dagster._core.instance import DynamicPartitionsStore
 from dagster._core.storage.fs_io_manager import fs_io_manager
 from dagster._core.storage.io_manager import IOManagerDefinition
 from dagster_shared import seven
+from upath import UPath
 
 
 def define_job(io_manager: IOManagerDefinition):
@@ -625,3 +626,154 @@ def test_backcompat_multipartitions_fs_io_manager():
         materializations = result.asset_materializations_for_node("downstream_of_multipartitioned")
         assert len(materializations) == 1
         assert "c/2020-04-22" in get_path_metadata_entry(materializations[0]).path
+
+
+# ':' cannot appear in an NTFS file name: it either selects an alternate data stream or is
+# rejected outright. Time-window partition keys with a time component contain it.
+windows_only = pytest.mark.skipif(os.name != "nt", reason="Windows file naming rules")
+
+hourly = dg.HourlyPartitionsDefinition(start_date="2024-01-01-00:00", end_date="2024-01-01-03:00")
+
+
+@windows_only
+def test_fs_io_manager_time_partition_key_is_stored_in_a_regular_file(tmp_path):
+    io_manager = dg.FilesystemIOManager(base_dir=str(tmp_path))
+
+    @dg.asset(partitions_def=hourly)
+    def upstream(context):
+        return context.partition_key
+
+    @dg.asset(partitions_def=hourly)
+    def downstream(upstream):
+        return upstream
+
+    result = dg.materialize(
+        [upstream, downstream],
+        partition_key="2024-01-01-01:00",
+        resources={"io_manager": io_manager},
+    )
+
+    assert result.success
+    assert result.output_for_node("downstream") == "2024-01-01-01:00"
+    assert os.listdir(tmp_path / "upstream") == ["2024-01-01-01%3A00"]
+    assert (tmp_path / "upstream" / "2024-01-01-01%3A00").stat().st_size > 0
+
+
+@windows_only
+def test_fs_io_manager_multipartition_with_time_dimension_directory(tmp_path):
+    # "hour" sorts before "region", so the time key becomes a directory name.
+    partitions_def = dg.MultiPartitionsDefinition(
+        {"hour": hourly, "region": dg.StaticPartitionsDefinition(["us"])}
+    )
+    io_manager = dg.FilesystemIOManager(base_dir=str(tmp_path))
+
+    @dg.asset(partitions_def=partitions_def)
+    def upstream():
+        return 1
+
+    @dg.asset(partitions_def=partitions_def)
+    def downstream(upstream):
+        return upstream + 1
+
+    result = dg.materialize(
+        [upstream, downstream],
+        partition_key=dg.MultiPartitionKey({"hour": "2024-01-01-01:00", "region": "us"}),
+        resources={"io_manager": io_manager},
+    )
+
+    assert result.success
+    assert result.output_for_node("downstream") == 2
+    assert (tmp_path / "upstream" / "2024-01-01-01%3A00" / "us").stat().st_size > 0
+
+
+@windows_only
+def test_fs_io_manager_loads_partition_written_to_alternate_data_stream(tmp_path):
+    # Earlier releases passed the key through unchanged, which on NTFS wrote the value to the
+    # "00" stream of a file named "2024-01-01-01". That data must remain loadable.
+    (tmp_path / "upstream").mkdir()
+    with open(tmp_path / "upstream" / "2024-01-01-01:00", "wb") as file:
+        pickle.dump("written by an earlier release", file)
+
+    @dg.asset(partitions_def=hourly)
+    def upstream():
+        return "unused"
+
+    @dg.asset(partitions_def=hourly)
+    def downstream(upstream):
+        return upstream
+
+    result = dg.materialize(
+        [upstream.to_source_asset(), downstream],
+        partition_key="2024-01-01-01:00",
+        resources={"io_manager": dg.FilesystemIOManager(base_dir=str(tmp_path))},
+    )
+
+    assert result.success
+    assert result.output_for_node("downstream") == "written by an earlier release"
+
+
+@pytest.mark.parametrize(
+    "base_dir",
+    ["memory://fs_io_manager_colon"] + ([] if os.name == "nt" else [tempfile.gettempdir()]),
+)
+def test_fs_io_manager_keeps_colon_where_the_filesystem_allows_it(base_dir):
+    io_manager = dg.FilesystemIOManager(base_dir=base_dir).create_io_manager(None)
+    path = io_manager.make_safe_partition_path(UPath(base_dir) / "a", "2024-01-01-01:00")
+
+    assert path.name == "2024-01-01-01:00"
+
+
+@windows_only
+@pytest.mark.parametrize(
+    "partition_key", ["2024-01-01-01:00", "a:b", "2024-01-01T01:00:00+00:00", "ab:"]
+)
+def test_fs_io_manager_missing_partition_with_colon_can_be_skipped(tmp_path, partition_key):
+    partitions_def = dg.StaticPartitionsDefinition([partition_key])
+
+    @dg.asset(partitions_def=partitions_def)
+    def upstream():
+        return "unused"
+
+    @dg.asset(
+        partitions_def=partitions_def,
+        ins={"upstream": dg.AssetIn(metadata={"allow_missing_partitions": True})},
+    )
+    def downstream(upstream):
+        return upstream
+
+    result = dg.materialize(
+        [upstream.to_source_asset(), downstream],
+        partition_key=partition_key,
+        resources={"io_manager": dg.FilesystemIOManager(base_dir=str(tmp_path))},
+    )
+
+    assert result.success
+    assert result.output_for_node("downstream") is None
+
+
+@windows_only
+def test_fs_io_manager_missing_multipartition_with_colon_can_be_skipped(tmp_path):
+    # "a" sorts first, so the legacy lookup is for a "us|<time>" name, which Windows rejects.
+    partitions_def = dg.MultiPartitionsDefinition(
+        {"a": dg.StaticPartitionsDefinition(["us"]), "hour": hourly}
+    )
+
+    @dg.asset(partitions_def=partitions_def)
+    def upstream():
+        return "unused"
+
+    @dg.asset(
+        partitions_def=partitions_def,
+        ins={"upstream": dg.AssetIn(metadata={"allow_missing_partitions": True})},
+    )
+    def downstream(upstream):
+        return upstream
+
+    result = dg.materialize(
+        [upstream.to_source_asset(), downstream],
+        partition_key=dg.MultiPartitionKey({"a": "us", "hour": "2024-01-01-01:00"}),
+        resources={"io_manager": dg.FilesystemIOManager(base_dir=str(tmp_path))},
+    )
+
+    assert result.success
+    assert result.output_for_node("downstream") is None

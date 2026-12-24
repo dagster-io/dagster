@@ -1,5 +1,6 @@
 import os
 import pickle
+from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
@@ -266,7 +267,17 @@ class PickledObjectFilesystemIOManager(UPathIOManager):
         # write time, and pathlib's '/' operator drops the base when its right
         # side is absolute. Escape both so the partition joins as a literal
         # subpath under base_path.
-        return base_path / escape_dotdot_segments(escape_leading_slash(partition))
+        segment = escape_dotdot_segments(escape_leading_slash(partition))
+        if self._is_windows_local_filesystem():
+            # NTFS reads ':' as an alternate data stream separator in a file name
+            # and rejects it in a directory name.
+            segment = segment.replace(":", "%3A")
+        return base_path / segment
+
+    def _is_windows_local_filesystem(self) -> bool:
+        from fsspec.implementations.local import LocalFileSystem
+
+        return os.name == "nt" and isinstance(self.fs, LocalFileSystem)
 
     def dump_to_path(self, context: OutputContext, obj: Any, path: "UPath"):
         try:
@@ -294,8 +305,27 @@ class PickledObjectFilesystemIOManager(UPathIOManager):
             ) from e
 
     def load_from_path(self, context: InputContext, path: "UPath") -> Any:
-        with path.open("rb") as file:
-            return pickle.load(file)
+        try:
+            with path.open("rb") as file:
+                return pickle.load(file)
+        except FileNotFoundError as error:
+            legacy_name = path.name.replace("%3A", ":")
+            # A name such as "a:b" parses as a drive-relative path, so it was never
+            # stored inside this directory.
+            if (
+                legacy_name == path.name
+                or PureWindowsPath(legacy_name).drive
+                or not self._is_windows_local_filesystem()
+            ):
+                raise
+            # Earlier releases left ':' unescaped, which stored the value in an
+            # alternate data stream. Read it from there if it exists.
+            try:
+                with path.with_name(legacy_name).open("rb") as file:
+                    return pickle.load(file)
+            except OSError:
+                # Nothing was stored under the old name, or Windows rejects it outright.
+                raise error
 
 
 class CustomPathPickledObjectFilesystemIOManager(IOManager):
