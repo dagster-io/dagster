@@ -101,3 +101,13 @@ class TestCreateRemoteConfig:
             ),
         ):
             mock_step_launcher_factory(azure_creds={"azure_client_id": "abc123"})
+        with pytest.raises(
+            ValueError,
+            match=(
+                "If using azure service principal auth, azure_client_id, azure_client_secret, and"
+                " azure_tenant_id must be provided"
+            ),
+        ):
+            mock_step_launcher_factory(
+                azure_creds={"azure_client_id": "abc123", "azure_client_secret": "def456"}
+            )
