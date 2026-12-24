@@ -1,4 +1,5 @@
 import sys
+from types import UnionType
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -152,7 +153,10 @@ class BaseResourceMeta(BaseConfigMeta):
                     # If so, we treat it as a Union of a PartialResource and a Resource
                     # for Pydantic's sake.
                     # An optional dependency stays optional, so that it can still be omitted.
-                    is_optional = type(None) in get_args(get_args(annotations[field])[0])
+                    inner_type = get_args(annotations[field])[0]
+                    is_optional = get_origin(inner_type) in (Union, UnionType) and type(
+                        None
+                    ) in get_args(inner_type)
                     annotations[field] = (
                         Annotated[Any | None, "resource_dependency"]
                         if is_optional

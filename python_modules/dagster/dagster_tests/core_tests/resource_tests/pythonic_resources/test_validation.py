@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any, Callable, Optional  # noqa: UP035
 
 import dagster as dg
 import pytest
@@ -88,6 +88,18 @@ def test_missing_resource_dependency() -> None:
         match="ClientIOManager is missing required resource dependencies: 'client', 'aliased_client'",
     ):
         ClientIOManager()
+
+
+def test_missing_callable_resource_dependency() -> None:
+    # typing.Callable has NoneType in its arguments, but the dependency itself is not optional
+    class CallbackResource(dg.ConfigurableResource):
+        callback: dg.ResourceDependency[Callable[[str], None]]
+
+    with pytest.raises(
+        dg.DagsterInvalidDefinitionError,
+        match="CallbackResource is missing required resource dependencies: 'callback'",
+    ):
+        CallbackResource()
 
 
 def test_missing_resource_dependency_configure_at_launch() -> None:
