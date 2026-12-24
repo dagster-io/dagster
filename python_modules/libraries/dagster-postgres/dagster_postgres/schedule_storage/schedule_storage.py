@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, ContextManager  # noqa: UP035
 
 import dagster._check as check
@@ -9,7 +10,12 @@ from dagster._core.definitions.asset_key import EntityKey
 from dagster._core.definitions.declarative_automation.serialized_objects import (
     AutomationConditionEvaluationWithRunIds,
 )
-from dagster._core.scheduler.instigation import InstigatorState
+from dagster._core.scheduler.instigation import (
+    InstigatorState,
+    InstigatorTick,
+    TickData,
+    TickStatus,
+)
 from dagster._core.storage.config import PostgresStorageConfig, pg_config
 from dagster._core.storage.schedules import ScheduleStorageSqlMetadata, SqlScheduleStorage
 from dagster._core.storage.schedules.schema import (
@@ -23,7 +29,12 @@ from dagster._core.storage.sql import (
     run_alembic_upgrade,
     stamp_alembic_rev,
 )
-from dagster._serdes import ConfigurableClass, ConfigurableClassData, serialize_value
+from dagster._serdes import (
+    ConfigurableClass,
+    ConfigurableClassData,
+    deserialize_value,
+    serialize_value,
+)
 from dagster._time import get_current_datetime
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
@@ -173,6 +184,40 @@ class PostgresScheduleStorage(SqlScheduleStorage, ConfigurableClass):
         alembic_config = pg_alembic_config(__file__)
         with self.connect() as conn:
             run_alembic_upgrade(alembic_config, conn)
+
+    def get_batch_ticks(
+        self,
+        selector_ids: Sequence[str],
+        limit: int | None = None,
+        statuses: Sequence[TickStatus] | None = None,
+    ) -> Mapping[str, Sequence[InstigatorTick]]:
+        server_version = self._engine.dialect.server_version_info
+        if limit != 1 or statuses or not server_version or server_version < (13,):
+            return super().get_batch_ticks(selector_ids, limit, statuses)
+
+        check.sequence_param(selector_ids, "selector_ids", of_type=str)
+        check.opt_int_param(limit, "limit")
+        check.opt_sequence_param(statuses, "statuses", of_type=TickStatus)
+
+        # Bound each lookup using idx_tick_selector_timestamp. WITH TIES preserves
+        # the previous rank() behavior when multiple ticks have the newest timestamp.
+        query = db.text("""
+            SELECT tick.id, selectors.selector_id, tick.tick_body
+            FROM unnest(CAST(:selector_ids AS varchar[])) AS selectors(selector_id)
+            CROSS JOIN LATERAL (
+                SELECT id, tick_body
+                FROM job_ticks
+                WHERE job_ticks.selector_id = selectors.selector_id
+                ORDER BY timestamp DESC
+                FETCH FIRST 1 ROW WITH TIES
+            ) AS tick
+        """).bindparams(selector_ids=list(dict.fromkeys(selector_ids)))
+        results: dict[str, list[InstigatorTick]] = defaultdict(list)
+        for tick_id, selector_id, tick_body in self.execute(query):
+            results[selector_id].append(
+                InstigatorTick(tick_id, deserialize_value(tick_body, TickData))
+            )
+        return results
 
     def _add_or_update_instigators_table(self, conn: Connection, state: InstigatorState) -> None:
         selector_id = state.selector_id
