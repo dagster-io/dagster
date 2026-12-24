@@ -17,7 +17,7 @@ def parse_sync_run_details(sync_run_details) -> SyncRunParsedOutput:
         finished_at = parser.parse(sync_run_details["finishedAt"])
 
     if finished_at and started_at:
-        elapsed_seconds = (finished_at - started_at).seconds
+        elapsed_seconds = int((finished_at - started_at).total_seconds())
 
     planned_add = sync_run_details["plannedRows"].get("addedCount")
     planned_change = sync_run_details["plannedRows"].get("changedCount")
