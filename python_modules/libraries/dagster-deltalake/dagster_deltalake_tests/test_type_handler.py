@@ -19,6 +19,7 @@ from dagster._check import CheckError
 from dagster._core.definitions.partitions.definition import (
     DailyPartitionsDefinition,
     DynamicPartitionsDefinition,
+    HourlyPartitionsDefinition,
     MultiPartitionsDefinition,
     StaticPartitionsDefinition,
 )
@@ -258,6 +259,62 @@ def test_load_partitioned_asset(tmp_path, io_manager):
     assert res.success
     table = res.asset_value(["my_schema", "load_partitioned"])
     assert table.shape[0] == 3
+
+
+@pytest.mark.parametrize("partitions_tz", ["UTC", "America/New_York"])
+@pytest.mark.parametrize("delta_type", ["timestamp_ntz", "timestamp"])
+def test_time_window_partitioned_asset_with_timestamp_column(
+    tmp_path, io_manager, partitions_tz, delta_type
+):
+    hourly = HourlyPartitionsDefinition(start_date="2022-01-01-00:00", timezone=partitions_tz)
+
+    @asset(
+        partitions_def=hourly,
+        key_prefix=["my_schema"],
+        metadata={"partition_expr": "time"},
+        config_schema={"value": str},
+    )
+    def hourly_partitioned(context: AssetExecutionContext) -> pa.Table:
+        start = context.partition_time_window.start
+        if delta_type == "timestamp_ntz":
+            # a naive datetime is stored as timestamp_ntz and holds the wall-clock time
+            start = start.replace(tzinfo=None)
+        value = context.op_execution_context.op_config["value"]
+        return pa.Table.from_pydict({"time": [start] * 3, "a": [value] * 3})
+
+    @asset(partitions_def=hourly, key_prefix=["my_schema"], metadata={"partition_expr": "time"})
+    def load_hourly_partitioned(hourly_partitioned: pa.Table) -> pa.Table:
+        return hourly_partitioned
+
+    resource_defs = {"io_manager": io_manager}
+
+    def write(partition_key: str, value: str) -> None:
+        materialize(
+            [hourly_partitioned],
+            partition_key=partition_key,
+            resources=resource_defs,
+            run_config={"ops": {"my_schema__hourly_partitioned": {"config": {"value": value}}}},
+        )
+
+    write("2022-01-01-00:00", "1")
+    write("2022-01-01-01:00", "2")
+
+    dt = DeltaTable(os.path.join(tmp_path, "my_schema/hourly_partitioned"))
+    assert dt.schema().fields[0].type.type == delta_type
+    assert sorted(dt.to_pyarrow_table()["a"].to_pylist()) == ["1", "1", "1", "2", "2", "2"]
+
+    write("2022-01-01-00:00", "3")
+
+    dt.update_incremental()
+    assert sorted(dt.to_pyarrow_table()["a"].to_pylist()) == ["2", "2", "2", "3", "3", "3"]
+
+    res = materialize(
+        [hourly_partitioned, load_hourly_partitioned],
+        selection=[load_hourly_partitioned],
+        partition_key="2022-01-01-01:00",
+        resources=resource_defs,
+    )
+    assert res.asset_value(["my_schema", "load_hourly_partitioned"])["a"].to_pylist() == ["2"] * 3
 
 
 @asset(
