@@ -1,5 +1,15 @@
 import sys
-from typing import TYPE_CHECKING, Annotated, Any, Generic, TypeVar, Union, cast, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Generic,
+    TypeVar,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+)
 
 from pydantic import Field
 from typing_extensions import Self, dataclass_transform
@@ -141,7 +151,13 @@ class BaseResourceMeta(BaseConfigMeta):
                     # arg = get_args(annotations[field])[0]
                     # If so, we treat it as a Union of a PartialResource and a Resource
                     # for Pydantic's sake.
-                    annotations[field] = Annotated[Any, "resource_dependency"]
+                    # An optional dependency stays optional, so that it can still be omitted.
+                    is_optional = type(None) in get_args(get_args(annotations[field])[0])
+                    annotations[field] = (
+                        Annotated[Any | None, "resource_dependency"]
+                        if is_optional
+                        else Annotated[Any, "resource_dependency"]
+                    )
                 elif safe_is_subclass(
                     annotations[field], LateBoundTypesForResourceTypeChecking.get_resource_type()
                 ):

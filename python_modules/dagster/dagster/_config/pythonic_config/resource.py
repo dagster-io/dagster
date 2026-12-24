@@ -225,6 +225,14 @@ class ConfigurableResourceFactory(  # ty: ignore[conflicting-metaclass]
         # Populate config values
         super().__init__(**data_without_resources, **resource_pointers)
 
+        missing_dependencies = _get_missing_resource_dependencies(self, data)
+        if missing_dependencies:
+            raise DagsterInvalidDefinitionError(
+                f"{self.__class__.__name__} is missing required resource dependencies: "
+                f"{', '.join(repr(name) for name in missing_dependencies)}. "
+                "Provide a value for each of them when constructing the resource."
+            )
+
         # We pull the values from the Pydantic config object, which may cast values
         # to the correct type under the hood - useful in particular for enums
         casted_data_without_resources = {
@@ -880,6 +888,25 @@ def _get_resource_param_fields(cls: type[BaseModel]) -> set[str]:
             fields_by_resolved_field_name[field_name].metadata,
         )
     }
+
+
+def _get_missing_resource_dependencies(
+    resource: ConfigurableResourceFactory, data: Mapping[str, Any]
+) -> list[str]:
+    """Returns the names of the required resource dependencies which were neither provided in the
+    input data nor populated by a validator. Config sets these to None, which Pydantic accepts
+    since fields annotated with ResourceDependency are typed as Any.
+    """
+    return [
+        field.alias or key
+        for key, field in model_fields(resource.__class__).items()
+        if field.is_required()
+        and _is_annotated_as_resource_type(field.annotation, field.metadata)
+        and type(None) not in get_args(field.annotation)
+        and key not in data
+        and field.alias not in data
+        and getattr(resource, key) is None
+    ]
 
 
 def separate_resource_params(cls: type[BaseModel], data: dict[str, Any]) -> SeparatedResourceParams:
