@@ -2922,29 +2922,39 @@ class SqlEventLogStorage(EventLogStorage):
             step_key (str): The step key to claim a slot for.
         """
         with self.index_connection() as conn:
-            result = conn.execute(
-                db_select([ConcurrencySlotsTable.c.id])
-                .select_from(ConcurrencySlotsTable)
-                .where(
-                    db.and_(
-                        ConcurrencySlotsTable.c.concurrency_key == concurrency_key,
-                        ConcurrencySlotsTable.c.step_key == None,  # noqa: E711
-                        ConcurrencySlotsTable.c.deleted == False,  # noqa: E712
+            for _ in range(5):
+                result = conn.execute(
+                    db_select([ConcurrencySlotsTable.c.id])
+                    .select_from(ConcurrencySlotsTable)
+                    .where(
+                        db.and_(
+                            ConcurrencySlotsTable.c.concurrency_key == concurrency_key,
+                            ConcurrencySlotsTable.c.step_key == None,  # noqa: E711
+                            ConcurrencySlotsTable.c.deleted == False,  # noqa: E712
+                        )
                     )
-                )
-                .with_for_update(skip_locked=True)
-                .limit(1)
-            ).fetchone()
-            if not result or not result[0]:
-                return ConcurrencySlotStatus.BLOCKED
-            if not conn.execute(
-                ConcurrencySlotsTable.update()
-                .values(run_id=run_id, step_key=step_key)
-                .where(ConcurrencySlotsTable.c.id == result[0])
-            ).rowcount:
-                return ConcurrencySlotStatus.BLOCKED
+                    .with_for_update(skip_locked=True)
+                    .limit(1)
+                ).fetchone()
+                if not result or not result[0]:
+                    return ConcurrencySlotStatus.BLOCKED
+                # Guard the UPDATE on step_key IS NULL and deleted == False so that
+                # two concurrent claimants cannot both claim the same slot row when
+                # row locks are absent (SQLite) or released under AUTOCOMMIT.
+                if conn.execute(
+                    ConcurrencySlotsTable.update()
+                    .values(run_id=run_id, step_key=step_key)
+                    .where(
+                        db.and_(
+                            ConcurrencySlotsTable.c.id == result[0],
+                            ConcurrencySlotsTable.c.step_key == None,  # noqa: E711
+                            ConcurrencySlotsTable.c.deleted == False,  # noqa: E712
+                        )
+                    )
+                ).rowcount:
+                    return ConcurrencySlotStatus.CLAIMED
 
-            return ConcurrencySlotStatus.CLAIMED
+            return ConcurrencySlotStatus.BLOCKED
 
     def get_pool_limits(self) -> Sequence[PoolLimit]:
         self._reconcile_concurrency_limits_from_slots()
