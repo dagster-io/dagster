@@ -1,4 +1,9 @@
+import datetime
+from unittest import mock
+
+import pytest
 import responses
+from dagster import Failure
 from dagster_census import CensusOutput, CensusResource
 
 from dagster_census_tests.utils import (
@@ -99,6 +104,51 @@ def test_trigger_sync_and_poll():
             source=get_source_data()["data"],
             destination=get_destination_data()["data"],
         )
+
+
+def _sync_run_response(status):
+    return {"data": {"id": 94, "sync_id": 52, "status": status}}
+
+
+def _advance_clock(seconds_per_poll):
+    """Patch the clock so that each poll takes the given number of seconds."""
+    now = datetime.datetime(2024, 1, 1)
+
+    def _sleep(_):
+        nonlocal now
+        now += datetime.timedelta(seconds=seconds_per_poll)
+
+    mock_datetime = mock.Mock(wraps=datetime)
+    mock_datetime.datetime.now.side_effect = lambda: now
+    return mock.patch.multiple(
+        "dagster_census.resources",
+        datetime=mock_datetime,
+        time=mock.Mock(sleep=mock.Mock(side_effect=_sleep)),
+    )
+
+
+def test_poll_sync_run_times_out_while_running():
+    census = CensusResource(api_key="foo")
+    # The sync would finish on the fifth poll, after the timeout has passed.
+    polls = [_sync_run_response("working")] * 4 + [_sync_run_response("completed")]
+    with (
+        _advance_clock(seconds_per_poll=10),
+        mock.patch.object(CensusResource, "get_sync_run", side_effect=polls) as get_sync_run,
+        pytest.raises(Failure, match="timed out"),
+    ):
+        census.poll_sync_run(94, poll_timeout=25)
+    assert get_sync_run.call_count == 3
+
+
+def test_poll_sync_run_returns_run_that_finished():
+    census = CensusResource(api_key="foo")
+    polls = [_sync_run_response("working"), _sync_run_response("completed")]
+    with (
+        _advance_clock(seconds_per_poll=20),
+        mock.patch.object(CensusResource, "get_sync_run", side_effect=polls),
+    ):
+        # The sync has already finished when the poll after the timeout sees it.
+        assert census.poll_sync_run(94, poll_timeout=30) == _sync_run_response("completed")
 
 
 def test_resource_init():
