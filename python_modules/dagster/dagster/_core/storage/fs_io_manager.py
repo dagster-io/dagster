@@ -1,3 +1,4 @@
+import errno
 import os
 import pickle
 from pathlib import PureWindowsPath
@@ -321,11 +322,18 @@ class PickledObjectFilesystemIOManager(UPathIOManager):
             # Earlier releases left ':' unescaped, which stored the value in an
             # alternate data stream. Read it from there if it exists.
             try:
-                with path.with_name(legacy_name).open("rb") as file:
-                    return pickle.load(file)
-            except OSError:
-                # Nothing was stored under the old name, or Windows rejects it outright.
-                raise error
+                legacy_file = path.with_name(legacy_name).open("rb")
+            except (FileNotFoundError, NotADirectoryError):
+                raise error from None
+            except OSError as legacy_error:
+                # Windows raises EINVAL / WinError 123 / WinError 267 for invalid ':' paths.
+                if legacy_error.errno == errno.EINVAL or getattr(
+                    legacy_error, "winerror", None
+                ) in (123, 267):
+                    raise error from None
+                raise
+            with legacy_file as file:
+                return pickle.load(file)
 
 
 class CustomPathPickledObjectFilesystemIOManager(IOManager):

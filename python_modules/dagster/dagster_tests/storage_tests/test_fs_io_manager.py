@@ -777,3 +777,39 @@ def test_fs_io_manager_missing_multipartition_with_colon_can_be_skipped(tmp_path
 
     assert result.success
     assert result.output_for_node("downstream") is None
+
+
+@windows_only
+def test_fs_io_manager_legacy_permission_error_propagates(tmp_path, monkeypatch):
+    from upath import UPath
+
+    partitions_def = dg.StaticPartitionsDefinition(["2024-01-01-01:00"])
+
+    @dg.asset(partitions_def=partitions_def)
+    def upstream():
+        return "unused"
+
+    @dg.asset(
+        partitions_def=partitions_def,
+        ins={"upstream": dg.AssetIn(metadata={"allow_missing_partitions": True})},
+    )
+    def downstream(upstream):
+        return upstream
+
+    io_manager = dg.FilesystemIOManager(base_dir=str(tmp_path))
+    path_cls = type(UPath(str(tmp_path)))
+    original_open = path_cls.open
+
+    def fake_open(self, mode="r", *args, **kwargs):
+        if self.name == "2024-01-01-01:00" and mode == "rb":
+            raise PermissionError("access denied on legacy ADS stream")
+        return original_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(path_cls, "open", fake_open)
+
+    with pytest.raises(PermissionError, match="access denied on legacy ADS stream"):
+        dg.materialize(
+            [upstream.to_source_asset(), downstream],
+            partition_key="2024-01-01-01:00",
+            resources={"io_manager": io_manager},
+        )
