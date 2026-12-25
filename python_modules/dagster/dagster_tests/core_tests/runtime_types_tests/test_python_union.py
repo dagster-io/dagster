@@ -98,3 +98,21 @@ def test_union_of_outputs_not_allowed() -> None:
             return dg.Output(1)
 
     assert "Output can not be a member of a Union" in str(exc_info.value.__cause__)
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        dg.MaterializeResult | str,
+        dg.MaterializeResult | str | None,
+        dg.MaterializeResult | dg.ObserveResult,
+        dg.ObserveResult | int,
+    ],
+)
+def test_union_of_asset_results_not_allowed(annotation: typing.Any) -> None:
+    with pytest.raises(dg.DagsterInvalidDefinitionError, match="Problem using type") as exc_info:
+
+        @dg.asset
+        def my_asset() -> annotation: ...
+
+    assert "can not be members of a Union" in str(exc_info.value.__cause__)

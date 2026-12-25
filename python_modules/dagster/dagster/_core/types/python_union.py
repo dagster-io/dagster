@@ -2,9 +2,11 @@ import typing
 from collections.abc import Sequence
 
 from dagster._core.definitions.events import TypeCheck
+from dagster._core.definitions.result import ObserveResult
 from dagster._core.errors import DagsterInvalidDefinitionError
 from dagster._core.types.dagster_type import (
     DagsterType,
+    is_generic_materialize_result_annotation,
     is_generic_output_annotation,
     resolve_dagster_type,
 )
@@ -62,6 +64,13 @@ def create_typed_union(*dagster_type_args: object) -> DagsterType:
     if any(is_generic_output_annotation(arg) for arg in dagster_type_args):
         raise DagsterInvalidDefinitionError(
             "Output can not be a member of a Union. Use Output[Union[...]] instead."
+        )
+    if any(
+        is_generic_materialize_result_annotation(arg) or arg == ObserveResult
+        for arg in dagster_type_args
+    ):
+        raise DagsterInvalidDefinitionError(
+            "MaterializeResult and ObserveResult can not be members of a Union."
         )
 
     return _TypedPythonUnion(list(map(resolve_dagster_type, dagster_type_args)))
