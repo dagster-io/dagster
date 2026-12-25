@@ -145,10 +145,14 @@ class SinceCondition(BuiltinAutomationCondition[T_EntityKey]):
         # Step 3: Use TimingMetadata to re-add partitions where trigger fired after reset
         both = trigger_result.true_subset.compute_intersection(reset_result.true_subset)
         if not both.is_empty and trigger_timing and reset_timing:
-            trigger_wins = trigger_timing.subset_with_later_timestamps_than(
-                reset_timing, empty=context.get_empty_subset()
-            ).compute_intersection(both)
-            true_subset = true_subset.compute_union(trigger_wins)
+            empty = context.get_empty_subset()
+            untimed_reset = reset_timing.get_untimed_subset(reset_result.true_subset, empty=empty)
+            comparable = both.compute_difference(untimed_reset)
+            if not comparable.is_empty:
+                trigger_wins = trigger_timing.subset_with_later_timestamps_than(
+                    reset_timing, empty=empty
+                ).compute_intersection(comparable)
+                true_subset = true_subset.compute_union(trigger_wins)
 
         # if anything changed since the previous evaluation, update the metadata
         condition_data = SinceConditionData.from_metadata(context.previous_metadata).update(
@@ -158,11 +162,17 @@ class SinceCondition(BuiltinAutomationCondition[T_EntityKey]):
             reset_result=reset_result,
         )
 
+        result_timing = (
+            trigger_timing.restrict_to_subset(true_subset)
+            if trigger_timing and not true_subset.is_empty
+            else None
+        )
+
         return AutomationResult(
             context=context,
             true_subset=true_subset,
             child_results=[trigger_result, reset_result],
-            timing_metadata=trigger_timing,
+            timing_metadata=result_timing,
             metadata=condition_data.to_metadata(),
         )
 
