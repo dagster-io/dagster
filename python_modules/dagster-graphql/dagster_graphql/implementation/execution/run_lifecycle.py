@@ -76,7 +76,9 @@ def create_valid_pipeline_run(
         step_keys_to_execute=step_keys_to_execute,
         known_state=known_state,
     )
-    tags = merge_dicts(remote_job.tags, execution_params.execution_metadata.tags)
+    tags = merge_dicts(
+        remote_job.tags, remote_job.run_tags, execution_params.execution_metadata.tags
+    )
 
     dagster_run = graphql_context.instance.create_run(
         job_snapshot=remote_job.job_snapshot,
