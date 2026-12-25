@@ -605,3 +605,18 @@ def test_multi_partition_subset_to_range_conversion_time_partition():
             multi_partitions_def.get_partition_keys_in_range(partition_key_range)
         )
     assert sorted(partition_keys_from_ranges) == sorted(group_by_color_target_partitions)
+
+
+def test_empty_default_subset_key_ranges_does_not_load_partition_keys():
+    partitions_def = dg.DynamicPartitionsDefinition(name="foo")
+    store = MagicMock(spec=DynamicPartitionsStore)
+    store.get_dynamic_partitions.return_value = ["a", "b", "c"]
+
+    with partition_loading_context(dynamic_partitions_store=store):
+        assert partitions_def.empty_subset().get_partition_key_ranges(partitions_def) == []
+        store.get_dynamic_partitions.assert_not_called()
+
+        assert DefaultPartitionsSubset({"a", "b"}).get_partition_key_ranges(partitions_def) == [
+            dg.PartitionKeyRange("a", "b")
+        ]
+        store.get_dynamic_partitions.assert_called_once()

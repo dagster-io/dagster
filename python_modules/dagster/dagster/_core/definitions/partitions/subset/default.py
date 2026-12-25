@@ -99,6 +99,10 @@ class DefaultPartitionsSubset(
     ) -> Sequence[PartitionKeyRange]:
         from dagster._core.definitions.partitions.definition.multi import MultiPartitionsDefinition
 
+        if self.is_empty:
+            # avoid loading and scanning every partition key just to find no ranges
+            return []
+
         if isinstance(partitions_def, MultiPartitionsDefinition):
             # For multi-partitions, we construct the ranges by holding one dimension constant
             # and constructing the range for the other dimension
