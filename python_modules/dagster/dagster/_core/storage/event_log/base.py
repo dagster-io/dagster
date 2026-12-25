@@ -976,12 +976,15 @@ class EventLogStorage(ABC, MayHaveInstanceWeakref[T_DagsterInstance]):
         context: LoadingContext,
     ) -> Sequence[Optional["AssetStatusCacheValue"]]:
         """Get the cached status information for each asset."""
+        from dagster._core.asset_graph_view.asset_graph_view import AssetGraphView
         from dagster._core.workspace.context import BaseWorkspaceRequestContext
 
         values = []
 
         if isinstance(context, BaseWorkspaceRequestContext):
             dynamic_partitions_loader = context.dynamic_partitions_loader
+        elif isinstance(context, AssetGraphView):
+            dynamic_partitions_loader = context.get_inner_queryer_for_back_compat()
         else:
             dynamic_partitions_loader = None
 
