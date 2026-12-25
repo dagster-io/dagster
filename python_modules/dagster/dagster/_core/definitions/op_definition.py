@@ -439,8 +439,9 @@ class OpDefinition(NodeDefinition, IHasInternalInit):
                     root_input=False,
                 )
             elif asset_layer and handle:
-                input_asset_key = asset_layer.get_asset_key_for_node_input(handle, input_def.name)
-                if input_asset_key:
+                for input_asset_key in sorted(
+                    asset_layer.get_asset_keys_for_node_input(handle, input_def.name)
+                ):
                     io_manager_key = (
                         asset_layer.get(input_asset_key).io_manager_key
                         if asset_layer.has(input_asset_key)

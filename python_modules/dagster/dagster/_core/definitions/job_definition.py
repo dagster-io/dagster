@@ -1,6 +1,7 @@
 import importlib
 import os
 import warnings
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from functools import cached_property, update_wrapper
@@ -1443,7 +1444,7 @@ def _infer_asset_layer_from_source_asset_deps(job_graph_def: GraphDefinition) ->
     """
     from dagster._core.definitions.assets.graph.asset_graph import AssetGraph
 
-    keys_by_input_handle: dict[NodeInputHandle, AssetKey] = {}
+    keys_by_input_handle: dict[NodeInputHandle, list[AssetKey]] = defaultdict(list)
     assets_defs_by_key: dict[AssetKey, AssetsDefinition] = {}
 
     # each entry is a graph definition and its handle relative to the job root
@@ -1465,12 +1466,12 @@ def _infer_asset_layer_from_source_asset_deps(job_graph_def: GraphDefinition) ->
                 # store that in the mapping and then calculate which inner input handles
                 # this outer input handle is connected to, storing those as well
                 outer_input_handle = NodeInputHandle(node_handle=node_handle, input_name=input_name)
-                keys_by_input_handle[outer_input_handle] = key
+                keys_by_input_handle[outer_input_handle].append(key)
                 inner_node_def = graph_def.node_dict[node_name].definition
                 for inner_input_handle in inner_node_def.resolve_input_to_destinations(
                     outer_input_handle
                 ):
-                    keys_by_input_handle[inner_input_handle] = key
+                    keys_by_input_handle[inner_input_handle].append(key)
 
         # add all subgraphs to the stack
         stack.extend(

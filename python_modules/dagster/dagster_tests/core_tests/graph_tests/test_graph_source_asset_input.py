@@ -209,6 +209,38 @@ def test_nested_input_mapped_source_asset_input_value():
     assert io_manager.loaded_input
 
 
+@pytest.mark.parametrize("nested", [True, False])
+def test_fan_in_source_assets_with_different_io_managers(nested: bool):
+    asset1 = dg.SourceAsset("asset1", io_manager_key="iomanager1")
+    asset2 = dg.SourceAsset("asset2", io_manager_key="iomanager2")
+
+    @dg.op
+    def op1(inputs):
+        assert inputs == [5, 7]
+
+    @dg.graph
+    def inner_graph(input1, input2):
+        op1([input1, input2])
+
+    @dg.graph
+    def middle_graph(input1, input2):
+        inner_graph(input1, input2)
+
+    @dg.job(
+        resource_defs={
+            "iomanager1": IOManagerDefinition.hardcoded_io_manager(make_io_manager(asset1, 5)),
+            "iomanager2": IOManagerDefinition.hardcoded_io_manager(make_io_manager(asset2, 7)),
+        }
+    )
+    def job1():
+        if nested:
+            middle_graph(asset1, asset2)
+        else:
+            inner_graph(asset1, asset2)
+
+    assert job1.execute_in_process().success
+
+
 def test_source_assets_list_input_value():
     asset1 = dg.SourceAsset("asset1")
     asset2 = dg.SourceAsset("asset2")

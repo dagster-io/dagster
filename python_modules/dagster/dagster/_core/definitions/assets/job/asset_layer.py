@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, AbstractSet, Optional, Sequence  # noqa: UP035
@@ -41,7 +42,7 @@ class AssetLayer:
     # information from asset keys to input handles that is not captured by
     # the set of AssetsDefinitions that we have available to us. this can
     # happen when a source asset is used as input to a regular graph.
-    mapped_source_asset_keys_by_input_handle: Mapping[NodeInputHandle, AssetKey] = {}
+    mapped_source_asset_keys_by_input_handle: Mapping[NodeInputHandle, Sequence[AssetKey]] = {}
 
     @property
     def executable_asset_keys(self) -> Iterable[AssetKey]:
@@ -67,9 +68,9 @@ class AssetLayer:
         return mapping
 
     @cached_property
-    def _asset_keys_by_inner_input_handle(self) -> Mapping[NodeInputHandle, AssetKey]:
-        """A mapping from the inner (op) input handles to the asset key that they
-        correspond to.
+    def _asset_keys_by_inner_input_handle(self) -> Mapping[NodeInputHandle, Sequence[AssetKey]]:
+        """A mapping from the inner (op) input handles to the asset keys that they
+        correspond to. An input has multiple asset keys if it fans in multiple assets.
 
         This is done with a cached property because there is no way of mapping from
         an inner node handle to the outer graph input handle that it came from, so
@@ -77,9 +78,9 @@ class AssetLayer:
         """
         # seed the dictionary with any additional node inputs that were provided.
         # this is provided when source assets are used as inputs to a regular graph.
-        mapping: dict[NodeInputHandle, AssetKey] = dict(
-            self.mapped_source_asset_keys_by_input_handle
-        )
+        mapping: dict[NodeInputHandle, list[AssetKey]] = defaultdict(list)
+        for input_handle, keys in self.mapped_source_asset_keys_by_input_handle.items():
+            mapping[input_handle].extend(keys)
 
         for data in self.data:
             assets_def = data.assets_def
@@ -91,10 +92,10 @@ class AssetLayer:
                 outer_input_handle = NodeInputHandle(
                     node_handle=outer_node_handle, input_name=outer_input_name
                 )
-                mapping[outer_input_handle] = key
+                mapping[outer_input_handle].append(key)
                 inner_input_handles = node_def.resolve_input_to_destinations(outer_input_handle)
                 for inner_input_handle in inner_input_handles:
-                    mapping[inner_input_handle] = key
+                    mapping[inner_input_handle].append(key)
 
             # OUTPUTS: record mapping from outer outputs to all inputs that consume them
             for outer_output_name, key in assets_def.node_keys_by_output_name.items():
@@ -103,7 +104,7 @@ class AssetLayer:
                     output_name=outer_output_name, handle=outer_node_handle
                 )
                 for outer_input_handle in input_handles:
-                    mapping[outer_input_handle] = key
+                    mapping[outer_input_handle].append(key)
                     # ensure that we map from connected graph inputs to the inner inputs they connect to
                     if isinstance(node_def, GraphDefinition):
                         inner_node = node_def.get_node(outer_input_handle.node_handle.pop())
@@ -111,7 +112,7 @@ class AssetLayer:
                             outer_input_handle
                         )
                         for inner_input_handle in inner_input_handles:
-                            mapping[inner_input_handle] = key
+                            mapping[inner_input_handle].append(key)
 
         return mapping
 
@@ -212,8 +213,16 @@ class AssetLayer:
     def get_asset_key_for_node_input(
         self, inner_node_handle: NodeHandle, input_name: str
     ) -> AssetKey | None:
+        """If the input fans in multiple assets, only the last one is returned."""
         node_input_handle = NodeInputHandle(node_handle=inner_node_handle, input_name=input_name)
-        return self._asset_keys_by_inner_input_handle.get(node_input_handle)
+        keys = self._asset_keys_by_inner_input_handle.get(node_input_handle)
+        return keys[-1] if keys else None
+
+    def get_asset_keys_for_node_input(
+        self, inner_node_handle: NodeHandle, input_name: str
+    ) -> AbstractSet[AssetKey]:
+        node_input_handle = NodeInputHandle(node_handle=inner_node_handle, input_name=input_name)
+        return set(self._asset_keys_by_inner_input_handle.get(node_input_handle, []))
 
     def downstream_dep_assets_and_checks(
         self, node_handle: NodeHandle, output_name: str
