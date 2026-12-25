@@ -299,6 +299,10 @@ def _build_status_cache(
     if not partitions_def or not is_cacheable_partition_type(partitions_def):
         return AssetStatusCacheValue(latest_storage_id=latest_storage_id)
 
+    # Compute the id before the subsets. If dynamic partitions change in between, the stored id is
+    # then outdated and the next read rebuilds the value, instead of trusting outdated subsets.
+    partitions_def_id = partitions_def.get_serializable_unique_identifier()
+
     failed_subset = (
         partitions_def.deserialize_subset(stored_cache_value.serialized_failed_partition_subset)
         if stored_cache_value and stored_cache_value.serialized_failed_partition_subset
@@ -369,7 +373,7 @@ def _build_status_cache(
 
     return AssetStatusCacheValue(
         latest_storage_id=latest_storage_id,
-        partitions_def_id=partitions_def.get_serializable_unique_identifier(),
+        partitions_def_id=partitions_def_id,
         serialized_materialized_partition_subset=materialized_subset.serialize(),
         serialized_failed_partition_subset=failed_subset.serialize(),
         serialized_in_progress_partition_subset=in_progress_subset.serialize(),

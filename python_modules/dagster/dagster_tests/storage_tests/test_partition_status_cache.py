@@ -104,6 +104,47 @@ def test_asset_graph_view_loads_dynamic_partition_keys_once_for_all_assets(monke
         assert full_fetches == ["foo"]
 
 
+@pytest.mark.parametrize("change", ["add", "delete"])
+def test_status_cache_recovers_from_dynamic_partition_change_within_asset_graph_view(change):
+    partitions_def = dg.DynamicPartitionsDefinition(name="foo")
+
+    @dg.asset(partitions_def=partitions_def)
+    def the_asset(): ...
+
+    defs = dg.Definitions(assets=[the_asset])
+
+    with dg.instance_for_test() as instance:
+
+        def _materialized_partition_keys(view):
+            [value] = instance.event_log_storage.get_asset_status_cache_values(
+                [(the_asset.key, partitions_def)], view
+            )
+            assert value
+            return set(
+                value.deserialize_materialized_partition_subsets(
+                    partitions_def
+                ).get_partition_keys()
+            )
+
+        instance.add_dynamic_partitions("foo", ["a"] if change == "add" else ["a", "b"])
+        for partition_key in ["a", "b"]:
+            instance.report_runless_asset_event(
+                dg.AssetMaterialization(the_asset.key, partition=partition_key)
+            )
+
+        # the view remembers whether "b" exists, and "b" changes before the first status is stored
+        view = AssetGraphView.for_test(defs, instance)
+        view.get_inner_queryer_for_back_compat().has_dynamic_partition("foo", "b")
+        if change == "add":
+            instance.add_dynamic_partitions("foo", ["b"])
+        else:
+            instance.delete_dynamic_partition("foo", "b")
+        _materialized_partition_keys(view)
+
+        expected = {"a", "b"} if change == "add" else {"a"}
+        assert _materialized_partition_keys(AssetGraphView.for_test(defs, instance)) == expected
+
+
 def test_validating_partition_fn_keys_calls_the_function_once():
     calls = []
 
