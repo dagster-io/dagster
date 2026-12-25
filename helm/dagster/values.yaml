@@ -121,7 +121,7 @@ dagsterWebserver:
   envConfigMaps: []
 
   # Additional environment variables can be retrieved and set from Secrets. See:
-  # https://kubernetes.io/docs/concepts/configuration/secret/#use-case-as-container-environment-variables
+  # https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-environment-variables
   #
   # Example:
   #
@@ -399,7 +399,7 @@ dagster-user-deployments:
       envConfigMaps: []
 
       # Additional environment variables can be retrieved and set from Secrets. See:
-      # https://kubernetes.io/docs/concepts/configuration/secret/#use-case-as-container-environment-variables
+      # https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-environment-variables
       #
       # Example:
       #
@@ -558,7 +558,7 @@ runLauncher:
       envConfigMaps: []
 
       # Additional environment variables can be retrieved and set from Secrets for the Job. See:
-      # https://kubernetes.io/docs/concepts/configuration/secret/#use-case-as-container-environment-variables
+      # https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-environment-variables
       #
       # Example:
       #
@@ -713,7 +713,7 @@ runLauncher:
       envConfigMaps: []
 
       # Additional environment variables can be retrieved and set from Secrets. See:
-      # https://kubernetes.io/docs/concepts/configuration/secret/#use-case-as-container-environment-variables
+      # https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-environment-variables
       #
       # Example:
       #
@@ -1282,7 +1282,7 @@ dagsterDaemon:
   envConfigMaps: []
 
   # Additional environment variables can be retrieved and set from Secrets. See:
-  # https://kubernetes.io/docs/concepts/configuration/secret/#use-case-as-container-environment-variables
+  # https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-environment-variables
   #
   # Example:
   #
