@@ -607,7 +607,7 @@ def test_multi_partition_subset_to_range_conversion_time_partition():
     assert sorted(partition_keys_from_ranges) == sorted(group_by_color_target_partitions)
 
 
-def test_empty_default_subset_key_ranges_does_not_load_partition_keys():
+def test_empty_default_subset_key_ranges_does_not_load_partition_keys() -> None:
     partitions_def = dg.DynamicPartitionsDefinition(name="foo")
     store = MagicMock(spec=DynamicPartitionsStore)
     store.get_dynamic_partitions.return_value = ["a", "b", "c"]

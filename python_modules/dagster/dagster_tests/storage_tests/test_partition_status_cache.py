@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import dagster as dg
 import pytest
 from dagster._core.asset_graph_view.asset_graph_view import AssetGraphView
@@ -52,12 +54,14 @@ def test_validating_dynamic_partition_keys_does_not_load_full_partition_set(monk
         assert len(membership_lookups) == 2
 
 
-def test_asset_graph_view_loads_dynamic_partition_keys_once_for_all_assets(monkeypatch):
+def test_asset_graph_view_loads_dynamic_partition_keys_once_for_all_assets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     partitions_def = dg.DynamicPartitionsDefinition(name="foo")
 
-    def _asset(name):
+    def _asset(name: str) -> dg.AssetsDefinition:
         @dg.asset(name=name, partitions_def=partitions_def)
-        def _the_asset(): ...
+        def _the_asset() -> None: ...
 
         return _the_asset
 
@@ -72,13 +76,13 @@ def test_asset_graph_view_loads_dynamic_partition_keys_once_for_all_assets(monke
         full_fetches: list[str] = []
         original_get = instance.get_dynamic_partitions
 
-        def _spy_get(partitions_def_name):
+        def _spy_get(partitions_def_name: str) -> Sequence[str]:
             full_fetches.append(partitions_def_name)
             return original_get(partitions_def_name)
 
         monkeypatch.setattr(instance, "get_dynamic_partitions", _spy_get)
 
-        def _materialized_partition_keys():
+        def _materialized_partition_keys() -> list[set[str]]:
             values = instance.event_log_storage.get_asset_status_cache_values(
                 [(asset_key, partitions_def) for asset_key in asset_keys],
                 AssetGraphView.for_test(defs, instance),
@@ -105,17 +109,19 @@ def test_asset_graph_view_loads_dynamic_partition_keys_once_for_all_assets(monke
 
 
 @pytest.mark.parametrize("change", ["add", "delete"])
-def test_status_cache_recovers_from_dynamic_partition_change_within_asset_graph_view(change):
+def test_status_cache_recovers_from_dynamic_partition_change_within_asset_graph_view(
+    change: str,
+) -> None:
     partitions_def = dg.DynamicPartitionsDefinition(name="foo")
 
     @dg.asset(partitions_def=partitions_def)
-    def the_asset(): ...
+    def the_asset() -> None: ...
 
     defs = dg.Definitions(assets=[the_asset])
 
     with dg.instance_for_test() as instance:
 
-        def _materialized_partition_keys(view):
+        def _materialized_partition_keys(view: AssetGraphView) -> set[str]:
             [value] = instance.event_log_storage.get_asset_status_cache_values(
                 [(the_asset.key, partitions_def)], view
             )
