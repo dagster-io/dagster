@@ -46,14 +46,12 @@ from dagster._core.remote_representation.external import RemoteJob, RemoteReposi
 from dagster._core.remote_representation.external_data import AssetNodeSnap
 from dagster._core.remote_representation.handle import RepositoryHandle
 from dagster._core.snap.node import GraphDefSnap, OpDefSnap
-from dagster._core.storage.asset_check_execution_record import AssetCheckInstanceSupport
 from dagster._core.storage.event_log.base import AssetRecord
 from dagster._core.storage.tags import KIND_PREFIX
 from dagster._core.utils import is_valid_email
 from dagster._core.workspace.context import BaseWorkspaceRequestContext
 from dagster._core.workspace.permissions import Permissions
 from dagster._time import get_current_datetime
-from packaging import version
 
 from dagster_graphql.implementation.events import iterate_metadata_entries
 from dagster_graphql.implementation.fetch_asset_checks import check_asset_checks_support
@@ -71,9 +69,6 @@ from dagster_graphql.schema import external
 from dagster_graphql.schema.asset_checks import (
     AssetChecksOrErrorUnion,
     GrapheneAssetCheck,
-    GrapheneAssetCheckNeedsAgentUpgradeError,
-    GrapheneAssetCheckNeedsMigrationError,
-    GrapheneAssetCheckNeedsUserCodeUpgrade,
     GrapheneAssetCheckNotFoundError,
     GrapheneAssetCheckOrError,
     GrapheneAssetChecks,
@@ -1585,32 +1580,6 @@ class GrapheneAssetNode(graphene.ObjectType):
         if validation_error:
             return validation_error
 
-        asset_check_support = graphene_info.context.instance.get_asset_check_support()
-        if asset_check_support == AssetCheckInstanceSupport.NEEDS_MIGRATION:
-            return GrapheneAssetCheckNeedsMigrationError(
-                message="Asset checks require an instance migration. Run `dagster instance migrate`."
-            )
-        elif asset_check_support == AssetCheckInstanceSupport.NEEDS_AGENT_UPGRADE:
-            return GrapheneAssetCheckNeedsAgentUpgradeError(
-                "Asset checks require an agent upgrade to 1.5.0 or greater."  # ty: ignore[too-many-positional-arguments]
-            )
-        else:
-            check.invariant(
-                asset_check_support == AssetCheckInstanceSupport.SUPPORTED,
-                f"Unexpected asset check support status {asset_check_support}",
-            )
-
-        library_versions = graphene_info.context.get_dagster_library_versions(
-            self._repository_handle.location_name
-        )
-        code_location_version = (library_versions or {}).get("dagster")
-        if code_location_version and version.parse(code_location_version) < version.parse("1.5"):
-            return GrapheneAssetCheckNeedsUserCodeUpgrade(
-                message=(
-                    "Asset checks require dagster>=1.5. Upgrade your dagster"
-                    " version for this code location."
-                )
-            )
         if pipeline:
             remote_check_nodes = [
                 node
