@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import dagster as dg
 import pytest
@@ -610,6 +610,109 @@ def test_daily_exclusion_schedule_with_end_offsets():
         "start": "2021-05-07T00:00:00+00:00",
         "end": "2021-05-08T00:00:00+00:00",
     }
+
+
+def _launched_partitions(
+    partitions_def: dg.PartitionsDefinition,
+    set_job_partitions_def: bool,
+    start: datetime,
+    num_ticks: int,
+) -> dict[str, list[str | None]]:
+    @dg.asset(partitions_def=partitions_def)
+    def my_asset() -> None: ...
+
+    asset_job = dg.define_asset_job(
+        "asset_job",
+        selection=[my_asset],
+        # the schedule is only resolved with the repository when the job has no partitions_def
+        partitions_def=partitions_def if set_job_partitions_def else None,
+    )
+    repo = dg.Definitions(
+        assets=[my_asset],
+        jobs=[asset_job],
+        schedules=[dg.build_schedule_from_partitioned_job(asset_job)],
+    ).get_repository_def()
+    my_schedule = repo.get_schedule_def("asset_job_schedule")
+
+    launched: dict[str, list[str | None]] = {}
+    for i in range(num_ticks):
+        tick_time = start + timedelta(days=i)
+        tick = my_schedule.evaluate_tick(
+            dg.build_schedule_context(scheduled_execution_time=tick_time, repository_def=repo)
+        )
+        launched[tick_time.strftime("%Y-%m-%d")] = [
+            run_request.partition_key for run_request in tick.run_requests or []
+        ]
+    return launched
+
+
+@pytest.mark.parametrize("set_job_partitions_def", [False, True])
+def test_asset_job_schedule_skips_excluded_partitions(set_job_partitions_def: bool) -> None:
+    # weekends are excluded, and 2024-01-05 is a Friday
+    weekdays = dg.DailyPartitionsDefinition("2024-01-01", exclusions=["0 0 * * 6", "0 0 * * 0"])
+    start = datetime(2024, 1, 5)
+
+    assert _launched_partitions(weekdays, set_job_partitions_def, start, 5) == {
+        "2024-01-05": ["2024-01-04"],
+        "2024-01-06": ["2024-01-05"],
+        "2024-01-07": [],
+        "2024-01-08": [],
+        "2024-01-09": ["2024-01-08"],
+    }
+
+    multi = dg.MultiPartitionsDefinition(
+        {"date": weekdays, "region": dg.StaticPartitionsDefinition(["eu", "us"])}
+    )
+    assert _launched_partitions(multi, set_job_partitions_def, start, 5) == {
+        "2024-01-05": ["2024-01-04|eu", "2024-01-04|us"],
+        "2024-01-06": ["2024-01-05|eu", "2024-01-05|us"],
+        "2024-01-07": [],
+        "2024-01-08": [],
+        "2024-01-09": ["2024-01-08|eu", "2024-01-08|us"],
+    }
+
+
+@pytest.mark.parametrize("set_job_partitions_def", [False, True])
+@pytest.mark.parametrize("end_offset", [-2, -1, 0, 1, 2, 3])
+def test_asset_job_schedule_with_exclusions_launches_each_partition_once(
+    set_job_partitions_def: bool, end_offset: int
+) -> None:
+    partitions_def = dg.DailyPartitionsDefinition(
+        "2024-01-01",
+        exclusions=["0 0 * * 6", "0 0 * * 0", datetime(2024, 1, 10)],
+        end_offset=end_offset,
+    )
+    launched = _launched_partitions(
+        partitions_def, set_job_partitions_def, datetime(2024, 1, 5), num_ticks=21
+    )
+    launched_keys = [key for keys in launched.values() for key in keys]
+
+    all_keys = partitions_def.get_partition_keys(current_time=datetime(2024, 3, 1))
+    first = all_keys.index(launched_keys[0])
+    assert len(launched_keys) == 14
+    assert launched_keys == all_keys[first : first + len(launched_keys)]
+
+
+@pytest.mark.parametrize("set_job_partitions_def", [False, True])
+@pytest.mark.parametrize("end_offset", [-2, -1, 0, 1, 2])
+def test_asset_job_schedule_with_exclusions_stops_at_end_date(
+    set_job_partitions_def: bool, end_offset: int
+) -> None:
+    # the last window before the end date is excluded, and a negative offset reaches 2024-01-05
+    # only after the end date
+    partitions_def = dg.DailyPartitionsDefinition(
+        "2024-01-01",
+        end_date="2024-01-08",
+        exclusions=["0 0 * * 6", "0 0 * * 0"],
+        end_offset=end_offset,
+    )
+    launched = _launched_partitions(
+        partitions_def, set_job_partitions_def, datetime(2024, 1, 1), num_ticks=21
+    )
+    launched_keys = [key for keys in launched.values() for key in keys]
+    # a positive offset starts out with later partitions already available
+    all_keys = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
+    assert launched_keys == all_keys[max(end_offset - 1, 0) :]
 
 
 def test_owners():
