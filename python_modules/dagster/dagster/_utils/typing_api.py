@@ -38,6 +38,16 @@ def is_closed_python_optional_type(annotation) -> bool:
     return False
 
 
+def is_closed_python_union_type(annotation: object) -> bool:
+    """Returns true if the annotation is a Union that is not just an Optional[T], written as either
+    Union[A, B] or A | B. None may be one of the members of a longer Union.
+    """
+    return get_origin(annotation) in (
+        typing.Union,
+        UnionType,
+    ) and not is_closed_python_optional_type(annotation)
+
+
 def is_python_dict_type(ttype):
     origin = get_origin(ttype)
     return ttype is dict or origin is dict
@@ -102,6 +112,11 @@ def get_optional_inner_type(ttype):
     return get_args(ttype)[0]
 
 
+def get_union_member_types(ttype: object) -> tuple[object, ...]:
+    check.param_invariant(is_closed_python_union_type(ttype), "ttype")
+    return get_args(ttype)
+
+
 def get_list_inner_type(ttype):
     check.param_invariant(is_closed_python_list_type(ttype), "ttype")
     return get_args(ttype)[0]
@@ -150,6 +165,7 @@ def is_typing_type(ttype):
     return (
         is_closed_python_dict_type(ttype)
         or is_closed_python_optional_type(ttype)
+        or is_closed_python_union_type(ttype)
         or is_closed_python_set_type(ttype)
         or is_closed_python_tuple_type(ttype)
         or is_closed_python_list_type(ttype)
