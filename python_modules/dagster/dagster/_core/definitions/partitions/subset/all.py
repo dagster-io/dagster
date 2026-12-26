@@ -85,7 +85,9 @@ class AllPartitionsSubset(PartitionsSubset):
 
     @use_partition_loading_context
     def __len__(self) -> int:
-        return len(self.get_partition_keys())
+        # get_num_partitions() can count without listing every key (e.g. arithmetically for
+        # fixed-interval time window partitions).
+        return self.partitions_def.get_num_partitions()
 
     @use_partition_loading_context
     def __contains__(self, value) -> bool:

@@ -18,6 +18,8 @@ from dagster._core.definitions.data_version import (
 )
 from dagster._core.definitions.events import AssetKey, AssetKeyPartitionKey
 from dagster._core.definitions.observe import observe
+from dagster._core.definitions.partitions.context import partition_loading_context
+from dagster._core.definitions.partitions.subset.all import AllPartitionsSubset
 from dagster._core.events import DagsterEventType
 from dagster._core.execution.context.compute import AssetExecutionContext
 from dagster._core.storage.tags import (
@@ -558,6 +560,53 @@ def test_stale_status_downstream_of_all_partitions_mapping():
 
         # Still fresh b/c of the partition mapping
         assert status_resolver.get_status(asset2.key, None) == StaleStatus.FRESH
+
+
+def test_all_partitions_mapping_over_threshold_does_not_list_upstream_keys():
+    start_date = datetime(2020, 1, 1)
+    end_date = start_date + timedelta(days=SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD + 50)
+    partitions_def = dg.DailyPartitionsDefinition(start_date=start_date, end_date=end_date)
+
+    @dg.asset(partitions_def=partitions_def)
+    def asset1():
+        return 1
+
+    @dg.asset(ins={"asset1": dg.AssetIn(partition_mapping=dg.AllPartitionMapping())})
+    def asset2(asset1):
+        return 2
+
+    all_assets = [asset1, asset2]
+    with dg.instance_for_test() as instance:
+        mat1 = materialize_asset(
+            all_assets, asset1, instance, partition_key=partitions_def.get_last_partition_key()
+        )
+        # Over the threshold, the input is treated as non-partitioned, so the upstream partition
+        # keys should not be listed just to be counted.
+        with mock.patch.object(
+            AllPartitionsSubset,
+            "get_partition_keys",
+            autospec=True,
+            side_effect=AllPartitionsSubset.get_partition_keys,
+        ) as get_partition_keys:
+            mat2 = materialize_asset(all_assets, asset2, instance)
+        assert get_partition_keys.call_count == 0
+        # The input data version comes from the latest upstream materialization, as before.
+        assert mat1.tags
+        assert (
+            get_upstream_version_from_mat_provenance(mat2, asset1.key)
+            == mat1.tags[DATA_VERSION_TAG]
+        )
+
+
+def test_all_partitions_subset_len_does_not_list_keys():
+    partitions_def = dg.DailyPartitionsDefinition(start_date="2020-01-01", end_date="2020-06-01")
+    with DagsterInstance.ephemeral() as instance, partition_loading_context(None, instance) as ctx:
+        subset = AllPartitionsSubset(partitions_def, ctx)
+        expected = len(partitions_def.get_partition_keys())
+        with mock.patch.object(
+            AllPartitionsSubset, "get_partition_keys", side_effect=AssertionError
+        ):
+            assert len(subset) == expected
 
 
 def test_stale_status_many_to_one_partitions() -> None:
