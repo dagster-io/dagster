@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import shutil
 from abc import abstractmethod
 from collections.abc import Mapping
 from pathlib import Path
@@ -477,6 +478,28 @@ class UPathIOManager(IOManager):
             )
             path.unlink(missing_ok=True)
 
+    def _handle_transition_to_non_partitioned_asset(self, context: OutputContext, path: "UPath"):
+        # if the asset was previously partitioned, path will be a directory, when it should
+        # be a file for the non-partitioned asset. Delete the directory, so that it can be
+        # replaced with a file
+
+        # TODO: this might not be the case if the serialization format is already operating with directories
+        # e.g. DeltaLake, zarr
+        if not self.extension and path.exists() and path.is_dir():
+            from upath import UPath
+
+            context.log.warning(
+                f"Found directory at {path} believed to correspond with previously partitioned version"
+                f" of {context.asset_key}. Removing {path} and replacing with file for non-partitioned data."
+            )
+            try:
+                if isinstance(path, UPath):
+                    path.fs.rm(path.path, recursive=True)
+                else:
+                    shutil.rmtree(path)
+            except FileNotFoundError:
+                pass
+
     def handle_output(self, context: OutputContext, obj: Any):
         if context.has_asset_partitions:
             paths = self._get_paths_for_partitions(context)
@@ -494,6 +517,8 @@ class UPathIOManager(IOManager):
             self._handle_transition_to_partitioned_asset(context, path.parent)
         else:
             path = self._get_path(context)
+            if context.has_asset_key:
+                self._handle_transition_to_non_partitioned_asset(context, path)
         self.make_directory(path.parent)
         context.log.debug(self.get_writing_output_log_message(path))
         self.dump_to_path(context=context, obj=obj, path=path)

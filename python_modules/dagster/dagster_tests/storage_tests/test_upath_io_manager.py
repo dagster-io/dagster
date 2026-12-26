@@ -761,6 +761,209 @@ def test_upath_can_transition_from_non_partitioned_to_partitioned(
     ).success
 
 
+def test_upath_can_transition_from_partitioned_to_non_partitioned(
+    tmp_path: Path, daily: DailyPartitionsDefinition, start: datetime
+):
+    my_io_manager = PickleIOManager(UPath(tmp_path))
+
+    @dg.asset(partitions_def=daily)
+    def my_asset(context: AssetExecutionContext):
+        return context.partition_key
+
+    assert dg.materialize(
+        [my_asset], resources={"io_manager": my_io_manager}, partition_key=start.strftime(daily.fmt)
+    ).success
+    assert dg.materialize(
+        [my_asset],
+        resources={"io_manager": my_io_manager},
+        partition_key=(start + timedelta(days=1)).strftime(daily.fmt),
+    ).success
+
+    @dg.asset
+    def my_asset():
+        return "non-partitioned-value"
+
+    @dg.asset
+    def downstream_asset(my_asset):
+        return my_asset
+
+    with dg.instance_for_test() as instance:
+        result = dg.materialize(
+            [my_asset, downstream_asset],
+            resources={"io_manager": my_io_manager},
+            instance=instance,
+        )
+        assert result.success
+        assert result.output_for_node("downstream_asset") == "non-partitioned-value"
+
+        logs = instance.all_logs(result.run_id)
+        assert any(
+            "believed to correspond with previously partitioned version" in log.user_message
+            for log in logs
+            if log.user_message
+        )
+
+
+def test_upath_can_transition_from_multipartitioned_to_non_partitioned(tmp_path: Path):
+    my_io_manager = PickleIOManager(UPath(tmp_path))
+    multipartitions_def = dg.MultiPartitionsDefinition(
+        {
+            "a": dg.StaticPartitionsDefinition(["a", "b"]),
+            "1": dg.StaticPartitionsDefinition(["1", "2"]),
+        }
+    )
+
+    @dg.asset(partitions_def=multipartitions_def)
+    def my_asset(context: AssetExecutionContext):
+        return context.partition_key
+
+    assert dg.materialize(
+        [my_asset],
+        resources={"io_manager": my_io_manager},
+        partition_key=dg.MultiPartitionKey({"a": "a", "1": "1"}),
+    ).success
+    assert dg.materialize(
+        [my_asset],
+        resources={"io_manager": my_io_manager},
+        partition_key=dg.MultiPartitionKey({"a": "b", "1": "2"}),
+    ).success
+
+    @dg.asset
+    def my_asset():
+        return "departitioned-multi"
+
+    @dg.asset
+    def downstream_asset(my_asset):
+        return my_asset
+
+    result = dg.materialize([my_asset, downstream_asset], resources={"io_manager": my_io_manager})
+    assert result.success
+    assert result.output_for_node("downstream_asset") == "departitioned-multi"
+
+
+def test_upath_can_transition_from_empty_partition_dir_to_non_partitioned(tmp_path: Path):
+    my_io_manager = PickleIOManager(UPath(tmp_path))
+    (tmp_path / "my_asset").mkdir()
+
+    @dg.asset
+    def my_asset():
+        return "from-empty-dir"
+
+    @dg.asset
+    def downstream_asset(my_asset):
+        return my_asset
+
+    result = dg.materialize([my_asset, downstream_asset], resources={"io_manager": my_io_manager})
+    assert result.success
+    assert result.output_for_node("downstream_asset") == "from-empty-dir"
+
+
+def test_upath_roundtrip_partitioned_non_partitioned_partitioned(
+    tmp_path: Path, daily: DailyPartitionsDefinition, start: datetime
+):
+    my_io_manager = PickleIOManager(UPath(tmp_path))
+    partition_key = start.strftime(daily.fmt)
+
+    @dg.asset(partitions_def=daily)
+    def my_asset():
+        return "v1-partitioned"
+
+    assert dg.materialize(
+        [my_asset], resources={"io_manager": my_io_manager}, partition_key=partition_key
+    ).success
+
+    @dg.asset
+    def my_asset():
+        return "v2-non-partitioned"
+
+    @dg.asset
+    def downstream_non_partitioned(my_asset):
+        return my_asset
+
+    res2 = dg.materialize(
+        [my_asset, downstream_non_partitioned], resources={"io_manager": my_io_manager}
+    )
+    assert res2.success
+    assert res2.output_for_node("downstream_non_partitioned") == "v2-non-partitioned"
+
+    @dg.asset(partitions_def=daily)
+    def my_asset():
+        return "v3-partitioned"
+
+    @dg.asset(partitions_def=daily)
+    def downstream_partitioned(my_asset):
+        return my_asset
+
+    res3 = dg.materialize(
+        [my_asset, downstream_partitioned],
+        resources={"io_manager": my_io_manager},
+        partition_key=partition_key,
+    )
+    assert res3.success
+    assert res3.output_for_node("downstream_partitioned") == "v3-partitioned"
+
+
+def test_upath_non_partitioned_overwrite_does_not_warn(tmp_path: Path):
+    my_io_manager = PickleIOManager(UPath(tmp_path))
+
+    @dg.asset
+    def my_asset():
+        return "v1"
+
+    assert dg.materialize([my_asset], resources={"io_manager": my_io_manager}).success
+
+    @dg.asset
+    def my_asset():
+        return "v2"
+
+    @dg.asset
+    def downstream_asset(my_asset):
+        return my_asset
+
+    with dg.instance_for_test() as instance:
+        result = dg.materialize(
+            [my_asset, downstream_asset],
+            resources={"io_manager": my_io_manager},
+            instance=instance,
+        )
+        assert result.success
+        assert result.output_for_node("downstream_asset") == "v2"
+
+        logs = instance.all_logs(result.run_id)
+        assert not any(
+            "believed to correspond with previously partitioned version" in log.user_message
+            for log in logs
+            if log.user_message
+        )
+
+
+def test_upath_can_transition_from_partitioned_to_non_partitioned_memory_fs(
+    daily: DailyPartitionsDefinition, start: datetime
+):
+    base_path = UPath("memory://test_upath_departition_memory_fs")
+    my_io_manager = PickleIOManager(base_path)
+
+    @dg.asset(partitions_def=daily)
+    def my_asset():
+        return "partitioned"
+
+    assert dg.materialize(
+        [my_asset], resources={"io_manager": my_io_manager}, partition_key=start.strftime(daily.fmt)
+    ).success
+
+    @dg.asset
+    def my_asset():
+        return "non-partitioned"
+
+    @dg.asset
+    def downstream_asset(my_asset):
+        return my_asset
+
+    result = dg.materialize([my_asset, downstream_asset], resources={"io_manager": my_io_manager})
+    assert result.success
+    assert result.output_for_node("downstream_asset") == "non-partitioned"
+
+
 def test_upath_io_manager_storage_options():
     base_path = UPath("memory://dagster-storage-options/base", some_option="value")
 
