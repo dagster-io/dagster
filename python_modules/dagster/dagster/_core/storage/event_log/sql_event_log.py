@@ -3404,6 +3404,96 @@ class SqlEventLogStorage(EventLogStorage):
 
         return [AssetCheckExecutionRecord.from_db_row(row, key=check_key) for row in rows]
 
+    def purge_asset_check_executions(self, before: float, limit: int | None = None) -> int:
+        check.float_param(before, "before")
+        check.opt_int_param(limit, "limit")
+        if not self.has_table(AssetCheckExecutionsTable.name):
+            return 0
+
+        # create_timestamp is stored as naive UTC
+        cutoff = datetime_from_timestamp(before).replace(tzinfo=None)
+        batch_size = 1000
+        deleted = 0
+        cursor = None
+        # Walk the primary key from the oldest row. Rows are inserted in time order, so the
+        # first row inside the window ends the walk, and no index on create_timestamp is needed.
+        while limit is None or deleted < limit:
+            query = (
+                db_select(
+                    [AssetCheckExecutionsTable.c.id, AssetCheckExecutionsTable.c.create_timestamp]
+                )
+                .order_by(AssetCheckExecutionsTable.c.id.asc())
+                .limit(batch_size)
+            )
+            if cursor is not None:
+                query = query.where(AssetCheckExecutionsTable.c.id > cursor)
+            with self.index_connection() as conn:
+                rows = conn.execute(query).fetchall()
+            if not rows:
+                break
+
+            expired_ids = []
+            reached_window = False
+            for row_id, create_timestamp in rows:
+                if create_timestamp is not None and create_timestamp >= cutoff:
+                    reached_window = True
+                    break
+                expired_ids.append(row_id)
+
+            if expired_ids:
+                remaining = None if limit is None else limit - deleted
+                deleted += self._delete_asset_check_executions(expired_ids, remaining)
+                cursor = expired_ids[-1]
+            if reached_window or len(rows) < batch_size:
+                break
+        return deleted
+
+    def _delete_asset_check_executions(self, ids: Sequence[int], limit: int | None) -> int:
+        """Delete up to `limit` of the given rows.
+
+        The latest execution of each check and partition is kept, and so is its latest completed
+        execution, which the check's summary falls back to while a newer execution is planned.
+        """
+        checks = db_select(
+            [AssetCheckExecutionsTable.c.asset_key, AssetCheckExecutionsTable.c.check_name]
+        ).where(AssetCheckExecutionsTable.c.id.in_(ids))
+        in_checks = db.tuple_(
+            AssetCheckExecutionsTable.c.asset_key, AssetCheckExecutionsTable.c.check_name
+        ).in_(checks)
+        group_by = (
+            AssetCheckExecutionsTable.c.asset_key,
+            AssetCheckExecutionsTable.c.check_name,
+            AssetCheckExecutionsTable.c.partition,
+        )
+        latest_ids = (
+            db_select([db.func.max(AssetCheckExecutionsTable.c.id)])
+            .where(in_checks)
+            .group_by(*group_by)
+        )
+        latest_completed_ids = (
+            db_select([db.func.max(AssetCheckExecutionsTable.c.id)])
+            .where(
+                db.and_(
+                    in_checks,
+                    AssetCheckExecutionsTable.c.execution_status.in_(
+                        [status.value for status in COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES]
+                    ),
+                )
+            )
+            .group_by(*group_by)
+        )
+        with self.index_connection() as conn:
+            kept = {row[0] for row in conn.execute(latest_ids).fetchall()}
+            kept.update(row[0] for row in conn.execute(latest_completed_ids).fetchall())
+            to_delete = [row_id for row_id in ids if row_id not in kept][:limit]
+            if to_delete:
+                conn.execute(
+                    AssetCheckExecutionsTable.delete().where(
+                        AssetCheckExecutionsTable.c.id.in_(to_delete)
+                    )
+                )
+        return len(to_delete)
+
     def get_latest_asset_check_execution_by_key(
         self,
         check_keys: Sequence[AssetCheckKey],

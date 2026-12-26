@@ -873,6 +873,25 @@ class EventLogStorage(ABC, MayHaveInstanceWeakref[T_DagsterInstance]):
         """Get the latest executions for a list of asset checks."""
         pass
 
+    def purge_asset_check_executions(self, before: float, limit: int | None = None) -> int:
+        """Delete asset check execution records created before a given time.
+
+        The latest execution of each asset check (and of each partition of a partitioned
+        check) is kept, and so is its latest completed execution, so checks still show their
+        last result. Call this from a scheduled
+        job to keep the asset check history from growing without bound.
+
+        Args:
+            before (float): Unix timestamp. Records created before this time are deleted.
+            limit (Optional[int]): The most records to delete in this call.
+
+        Returns:
+            int: The number of records deleted.
+        """
+        raise NotImplementedError(
+            "Purging asset check executions is not supported for this event log storage."
+        )
+
     @abstractmethod
     def get_asset_check_partition_info(
         self,
