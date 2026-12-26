@@ -6,6 +6,7 @@ from dagster._core.definitions.result import ObserveResult
 from dagster._core.errors import DagsterInvalidDefinitionError
 from dagster._core.types.dagster_type import (
     DagsterType,
+    is_dynamic_output_annotation,
     is_generic_materialize_result_annotation,
     is_generic_output_annotation,
     resolve_dagster_type,
@@ -72,5 +73,7 @@ def create_typed_union(*dagster_type_args: object) -> DagsterType:
         raise DagsterInvalidDefinitionError(
             "MaterializeResult and ObserveResult can not be members of a Union."
         )
+    if any(is_dynamic_output_annotation(arg) for arg in dagster_type_args):
+        raise DagsterInvalidDefinitionError("DynamicOutput can not be used in a Union.")
 
     return _TypedPythonUnion(list(map(resolve_dagster_type, dagster_type_args)))

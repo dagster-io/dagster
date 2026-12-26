@@ -116,3 +116,19 @@ def test_union_of_asset_results_not_allowed(annotation: typing.Any) -> None:
         def my_asset() -> annotation: ...
 
     assert "can not be members of a Union" in str(exc_info.value.__cause__)
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        list[dg.DynamicOutput] | str,
+        list[dg.DynamicOutput[int]] | list[str] | None,
+    ],
+)
+def test_union_with_dynamic_outputs_not_allowed(annotation: typing.Any) -> None:
+    with pytest.raises(dg.DagsterInvalidDefinitionError, match="Problem using type") as exc_info:
+
+        @dg.op
+        def my_op() -> annotation: ...
+
+    assert "DynamicOutput can not be used in a Union" in str(exc_info.value.__cause__)
