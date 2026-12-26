@@ -635,18 +635,129 @@ def test_fs_io_manager_transition_from_partitioned_to_non_partitioned(tmp_path):
     def my_asset():
         return [1, 2, 3]
 
-    assert dg.materialize(
-        [my_asset], resources={"io_manager": io_manager_def}, partition_key="2025-01-01"
-    ).success
+    with dg.instance_for_test() as instance:
+        assert dg.materialize(
+            [my_asset],
+            resources={"io_manager": io_manager_def},
+            partition_key="2025-01-01",
+            instance=instance,
+        ).success
+
+        @dg.asset
+        def my_asset():
+            return [4, 5, 6]
+
+        @dg.asset
+        def downstream_asset(my_asset):
+            return my_asset
+
+        result = dg.materialize(
+            [my_asset, downstream_asset],
+            resources={"io_manager": io_manager_def},
+            instance=instance,
+        )
+        assert result.success
+        assert result.output_for_node("downstream_asset") == [4, 5, 6]
+
+
+def test_fs_io_manager_transition_from_multipartitioned_to_non_partitioned(tmp_path):
+    io_manager_def = dg.FilesystemIOManager(base_dir=str(tmp_path))
+    multipartitions_def = dg.MultiPartitionsDefinition(
+        {
+            "a": dg.StaticPartitionsDefinition(["a", "b"]),
+            "1": dg.StaticPartitionsDefinition(["1", "2"]),
+        }
+    )
+
+    @dg.asset(partitions_def=multipartitions_def)
+    def my_asset(context):
+        return context.partition_key
+
+    with dg.instance_for_test() as instance:
+        assert dg.materialize(
+            [my_asset],
+            resources={"io_manager": io_manager_def},
+            partition_key=dg.MultiPartitionKey({"a": "a", "1": "1"}),
+            instance=instance,
+        ).success
+        assert dg.materialize(
+            [my_asset],
+            resources={"io_manager": io_manager_def},
+            partition_key=dg.MultiPartitionKey({"a": "b", "1": "2"}),
+            instance=instance,
+        ).success
+
+        @dg.asset
+        def my_asset():
+            return "departitioned"
+
+        @dg.asset
+        def downstream_asset(my_asset):
+            return my_asset
+
+        result = dg.materialize(
+            [my_asset, downstream_asset],
+            resources={"io_manager": io_manager_def},
+            instance=instance,
+        )
+        assert result.success
+        assert result.output_for_node("downstream_asset") == "departitioned"
+
+
+def test_fs_io_manager_preserves_unrelated_dir_and_nested_asset_keys(tmp_path):
+    io_manager_def = dg.FilesystemIOManager(base_dir=str(tmp_path))
+    daily = dg.DailyPartitionsDefinition(start_date="2025-01-01")
+
+    # Unrelated directory without partition history is not deleted.
+    unrelated_dir = tmp_path / "unrelated"
+    unrelated_dir.mkdir()
+    (unrelated_dir / "keep.txt").write_text("keep")
 
     @dg.asset
-    def my_asset():
-        return [4, 5, 6]
+    def unrelated():
+        return "x"
 
-    @dg.asset
-    def downstream_asset(my_asset):
-        return my_asset
+    @dg.asset(key_prefix=["foo"])
+    def bar():
+        return "bar-data"
 
-    result = dg.materialize([my_asset, downstream_asset], resources={"io_manager": io_manager_def})
-    assert result.success
-    assert result.output_for_node("downstream_asset") == [4, 5, 6]
+    @dg.asset(partitions_def=daily)
+    def foo():
+        return "foo-part"
+
+    @dg.asset(ins={"bar": dg.AssetIn(key=dg.AssetKey(["foo", "bar"]))})
+    def downstream_bar(bar):
+        return bar
+
+    with dg.instance_for_test() as instance:
+        with pytest.raises(IsADirectoryError):
+            dg.materialize([unrelated], resources={"io_manager": io_manager_def}, instance=instance)
+        assert (unrelated_dir / "keep.txt").read_text() == "keep"
+
+        # AssetKey(["foo"]) had prior partitions alongside AssetKey(["foo", "bar"]).
+        assert dg.materialize(
+            [foo],
+            resources={"io_manager": io_manager_def},
+            partition_key="2025-01-01",
+            instance=instance,
+        ).success
+        assert dg.materialize(
+            [bar], resources={"io_manager": io_manager_def}, instance=instance
+        ).success
+
+        @dg.asset
+        def foo():
+            return "foo-non-part"
+
+        with pytest.raises(IsADirectoryError):
+            dg.materialize([foo], resources={"io_manager": io_manager_def}, instance=instance)
+
+        assert (tmp_path / "foo").is_dir()
+        assert (tmp_path / "foo" / "bar").is_file()
+        bar_res = dg.materialize(
+            [bar.to_source_asset(), downstream_bar],
+            resources={"io_manager": io_manager_def},
+            instance=instance,
+        )
+        assert bar_res.success
+        assert bar_res.output_for_node("downstream_bar") == "bar-data"

@@ -1,6 +1,5 @@
 import asyncio
 import inspect
-import shutil
 from abc import abstractmethod
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,6 +12,7 @@ from dagster import (
     _check as check,
 )
 from dagster._core.definitions.partitions.utils import MultiPartitionKey
+from dagster._core.definitions.partitions.utils.multi import MULTIPARTITION_KEY_DELIMITER
 from dagster._core.storage.io_manager import IOManager
 
 if TYPE_CHECKING:
@@ -478,27 +478,168 @@ class UPathIOManager(IOManager):
             )
             path.unlink(missing_ok=True)
 
+    def _uses_native_upath_ops(self) -> bool:
+        return (
+            type(self).path_exists is UPathIOManager.path_exists
+            and type(self).unlink is UPathIOManager.unlink
+            and type(self).make_directory is UPathIOManager.make_directory
+        )
+
+    def _get_candidate_partition_paths(
+        self,
+        context: OutputContext,
+        asset_path: "UPath",
+        materialized_partitions: set[str],
+    ) -> list[tuple["UPath", tuple[str, ...]]]:
+        resolved_root = asset_path.resolve()
+        candidates: list[tuple[UPath, tuple[str, ...]]] = []
+        seen: set[UPath] = set()
+
+        for partition_key in materialized_partitions:
+            formatted_keys: list[str] = [partition_key]
+            if MULTIPARTITION_KEY_DELIMITER in partition_key:
+                dimension_keys = partition_key.split(MULTIPARTITION_KEY_DELIMITER)
+                if all(dimension_keys):
+                    formatted_keys.append("/".join(dimension_keys))
+
+            raw_candidates: list[UPath] = []
+            for formatted_key in formatted_keys:
+                if (
+                    not formatted_key
+                    or formatted_key.endswith("/")
+                    or "." in formatted_key.split("/")
+                ):
+                    continue
+                raw_candidates.append(
+                    self.get_path_for_partition(context, asset_path, formatted_key)
+                )
+
+            if (
+                MULTIPARTITION_KEY_DELIMITER in partition_key
+                and not partition_key.endswith("/")
+                and "." not in partition_key.split("/")
+            ):
+                raw_candidates.append(self.make_safe_partition_path(asset_path, partition_key))
+
+            for candidate in raw_candidates:
+                if candidate in seen:
+                    continue
+                seen.add(candidate)
+
+                try:
+                    rel_parts = candidate.relative_to(asset_path).parts
+                except ValueError:
+                    continue
+
+                if not rel_parts or any(
+                    part in ("", ".", "..", "/") or part.startswith("/") for part in rel_parts
+                ):
+                    continue
+
+                ancestor = asset_path
+                has_symlink_ancestor = False
+                for segment in rel_parts[:-1]:
+                    ancestor = ancestor / segment
+                    if ancestor.is_symlink():
+                        has_symlink_ancestor = True
+                        break
+                if has_symlink_ancestor:
+                    continue
+
+                try:
+                    candidate.parent.resolve().relative_to(resolved_root)
+                except ValueError:
+                    continue
+
+                candidates.append((candidate, rel_parts))
+
+        return candidates
+
+    def _rmdir_if_empty(self, dir_path: "UPath") -> bool:
+        from upath import UPath
+
+        try:
+            if dir_path.is_symlink() or not dir_path.exists() or not dir_path.is_dir():
+                return False
+            if next(dir_path.iterdir(), None) is not None:
+                return False
+            if isinstance(dir_path, UPath):
+                dir_path.fs.rmdir(dir_path.path)
+            else:
+                dir_path.rmdir()
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return True
+
     def _handle_transition_to_non_partitioned_asset(self, context: OutputContext, path: "UPath"):
         # if the asset was previously partitioned, path will be a directory, when it should
-        # be a file for the non-partitioned asset. Delete the directory, so that it can be
-        # replaced with a file
+        # be a file for the non-partitioned asset. Remove previously materialized partition files
+        # under path and delete the directory only if it becomes empty.
 
         # TODO: this might not be the case if the serialization format is already operating with directories
         # e.g. DeltaLake, zarr
-        if not self.extension and path.exists() and path.is_dir():
-            from upath import UPath
+        if (
+            not self._uses_native_upath_ops()
+            or self.extension
+            or path.is_symlink()
+            or not path.exists()
+            or not path.is_dir()
+        ):
+            return
 
-            context.log.warning(
-                f"Found directory at {path} believed to correspond with previously partitioned version"
-                f" of {context.asset_key}. Removing {path} and replacing with file for non-partitioned data."
-            )
+        instance = (
+            context._step_context.instance if context._step_context is not None else None  # noqa: SLF001
+        )
+        if instance is None:
+            return
+
+        materialized_partitions = instance.get_materialized_partitions(context.asset_key)
+        if not materialized_partitions:
+            return
+
+        candidates = self._get_candidate_partition_paths(context, path, materialized_partitions)
+        intermediate_dirs: dict[UPath, int] = {}
+
+        for candidate, rel_parts in candidates:
             try:
-                if isinstance(path, UPath):
-                    path.fs.rm(path.path, recursive=True)
-                else:
-                    shutil.rmtree(path)
+                if candidate.is_file() and not candidate.is_dir():
+                    candidate.unlink(missing_ok=True)
             except FileNotFoundError:
                 pass
+
+            ancestor = path
+            for depth, segment in enumerate(rel_parts[:-1], start=1):
+                ancestor = ancestor / segment
+                intermediate_dirs[ancestor] = depth
+
+        for intermediate_dir, _ in sorted(
+            intermediate_dirs.items(), key=lambda item: item[1], reverse=True
+        ):
+            self._rmdir_if_empty(intermediate_dir)
+
+        try:
+            has_remaining_entries = next(path.iterdir(), None) is not None
+        except FileNotFoundError:
+            return
+
+        if has_remaining_entries:
+            context.log.warning(
+                f"Found directory at {path} for {context.asset_key} containing non-partition"
+                f" entries; not removing {path}."
+            )
+            return
+
+        context.log.warning(
+            f"Found directory at {path} believed to correspond with previously partitioned version"
+            f" of {context.asset_key}. Removing {path} and replacing with file for non-partitioned data."
+        )
+        if not self._rmdir_if_empty(path):
+            context.log.warning(
+                f"Could not remove directory at {path} for {context.asset_key} because entries"
+                " remain."
+            )
 
     def handle_output(self, context: OutputContext, obj: Any):
         if context.has_asset_partitions:
