@@ -106,6 +106,7 @@ class UnresolvedPartitionedAssetScheduleDefinition(IHaveNew):
             execution_timezone=time_partitions_def.timezone,
             description=self.description,
             metadata=self.metadata,
+            should_execute=_get_should_execute_fn(time_partitions_def),
             owners=self.owners,
         )(_get_schedule_evaluation_fn(partitions_def, resolved_job, self.tags))
 
@@ -243,23 +244,7 @@ def build_schedule_from_partitioned_job(
                 minute_of_hour, hour_of_day, day_of_week, day_of_month
             )
             execution_timezone = time_partitions_def.timezone
-            if time_partitions_def.exclusions:
-
-                def _should_execute(context: ScheduleEvaluationContext) -> bool:
-                    with partition_loading_context(
-                        effective_dt=context.scheduled_execution_time,
-                        dynamic_partitions_store=context.instance
-                        if context.instance_ref is not None
-                        else None,
-                    ):
-                        window = time_partitions_def.get_last_partition_window_ignoring_exclusions()
-                        if not window:
-                            return True
-                        return not time_partitions_def.is_window_start_excluded(window.start)
-
-                should_execute = _should_execute
-            else:
-                should_execute = None
+            should_execute = _get_should_execute_fn(time_partitions_def)
 
         return schedule(
             cron_schedule=cron_schedule,
@@ -271,6 +256,50 @@ def build_schedule_from_partitioned_job(
             should_execute=should_execute,
             owners=owners,
         )(_get_schedule_evaluation_fn(partitions_def, job, tags))
+
+
+def _get_should_execute_fn(
+    time_partitions_def: TimeWindowPartitionsDefinition,
+) -> Callable[[ScheduleEvaluationContext], bool] | None:
+    """Skips the ticks that would launch the last partition again because of exclusions."""
+    if not time_partitions_def.exclusions:
+        return None
+
+    def _should_execute(context: ScheduleEvaluationContext) -> bool:
+        with partition_loading_context(
+            effective_dt=context._scheduled_execution_time,  # noqa
+            dynamic_partitions_store=context.instance if context.instance_ref is not None else None,
+        ):
+            partition_key = time_partitions_def.get_last_partition_key()
+            ended_window = next(
+                iter(
+                    time_partitions_def._reverse_iterate_time_windows(  # noqa: SLF001
+                        time_partitions_def._get_current_timestamp(),  # noqa: SLF001
+                        ignore_exclusions=True,
+                    )
+                )
+            )
+
+        # Each tick stands for the window that ends at it, or for a positive offset the one that
+        # starts at it. The last partition only advances after a window that is not excluded.
+        starts_at_tick = time_partitions_def.end_offset > 0
+        window_start = ended_window.end if starts_at_tick else ended_window.start
+        if time_partitions_def.is_window_start_excluded(window_start):
+            return False
+
+        # It also stops advancing at the end date, so compare with the previous tick that ran.
+        prev_window = check.not_none(
+            time_partitions_def.get_prev_partition_window(window_start, respect_bounds=False)
+        )
+        with partition_loading_context(
+            effective_dt=prev_window.start if starts_at_tick else prev_window.end
+        ):
+            return (
+                partition_key is None
+                or partition_key != time_partitions_def.get_last_partition_key()
+            )
+
+    return _should_execute
 
 
 def _get_schedule_evaluation_fn(
