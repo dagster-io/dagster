@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     from dagster_shared.serdes.objects.models.defs_state_info import DefsStateInfo
 
     from dagster._core.definitions.assets.graph.remote_asset_graph import RemoteWorkspaceAssetGraph
+    from dagster._core.storage.asset_check_execution_record import AssetCheckInstanceSupport
 
 T = TypeVar("T")
 
@@ -185,6 +186,20 @@ class BaseWorkspaceRequestContext(LoadingContext):
     @cached_property
     def data_time_resolver(self) -> CachingDataTimeResolver:
         return CachingDataTimeResolver(self.instance_queryer)
+
+    def get_asset_check_support(self) -> "AssetCheckInstanceSupport":
+        """Cache instance asset check support for the lifetime of this request context."""
+        cached_support = getattr(self, "_asset_check_support", None)
+        if cached_support is not None:
+            return cached_support
+
+        lock = self.__dict__.setdefault("_asset_check_support_lock", threading.Lock())
+        with lock:
+            cached_support = getattr(self, "_asset_check_support", None)
+            if cached_support is None:
+                cached_support = self.instance.get_asset_check_support()
+                self._asset_check_support = cached_support
+            return cached_support
 
     @property
     @abstractmethod
@@ -802,6 +817,8 @@ class WorkspaceRequestContext(BaseWorkspaceRequestContext):
         )
         self._checked_permissions: set[str] = set()
         self._loaders = {}
+        self._asset_check_support_lock = threading.Lock()
+        self._asset_check_support: AssetCheckInstanceSupport | None = None
 
     def reset_for_test(self) -> "WorkspaceRequestContext":
         return WorkspaceRequestContext(

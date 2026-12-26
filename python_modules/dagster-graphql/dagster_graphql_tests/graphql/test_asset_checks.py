@@ -1,4 +1,5 @@
 import time
+from unittest import mock
 
 import dagster as dg
 from dagster import AssetKey, DagsterEvent, DagsterEventType
@@ -16,6 +17,7 @@ from dagster._core.events import StepMaterializationData
 from dagster._core.events.log import EventLogEntry
 from dagster._core.execution.api import create_execution_plan
 from dagster._core.snap import snapshot_from_execution_plan
+from dagster._core.storage.asset_check_execution_record import AssetCheckInstanceSupport
 from dagster._core.test_utils import create_run_for_test, poll_for_finished_run
 from dagster._core.utils import make_new_run_id
 from dagster._core.workspace.context import WorkspaceRequestContext
@@ -531,6 +533,122 @@ class TestAssetChecks(ExecutingGraphQLContextTestMatrix):
                 },
             ]
         }
+
+    def test_asset_checks_support_cached_per_request(
+        self, graphql_context: WorkspaceRequestContext
+    ):
+        query = """
+        query AssetChecksSupportCachingQuery {
+            assetNodes {
+                assetKey {
+                    path
+                }
+                assetChecksOrError {
+                    __typename
+                    ... on AssetChecks {
+                        checks {
+                            name
+                        }
+                    }
+                    ... on AssetCheckNeedsMigrationError {
+                        message
+                    }
+                    ... on AssetCheckNeedsAgentUpgradeError {
+                        message
+                    }
+                }
+            }
+            assetNodeOrError(assetKey: {path: ["asset_1"]}) {
+                ... on AssetNode {
+                    assetCheckOrError(checkName: "my_check") {
+                        __typename
+                    }
+                }
+            }
+        }
+        """
+
+        with mock.patch.object(
+            graphql_context.instance,
+            "get_asset_check_support",
+            wraps=graphql_context.instance.get_asset_check_support,
+        ) as mock_get_support:
+            res = execute_dagster_graphql(graphql_context, query)
+
+        assert mock_get_support.call_count == 1
+        nodes_with_checks = [
+            node
+            for node in res.data["assetNodes"]
+            if node["assetChecksOrError"]["__typename"] != "AssetChecks"
+            or node["assetChecksOrError"]["checks"]
+        ]
+        assert len(nodes_with_checks) > 1
+        assert all(
+            node["assetChecksOrError"]["__typename"] == "AssetChecks" for node in nodes_with_checks
+        )
+        assert res.data["assetNodeOrError"]["assetCheckOrError"]["__typename"] == "AssetCheck"
+
+        with graphql_context.process_context.create_request_context() as needs_migration_ctx:
+            with mock.patch.object(
+                needs_migration_ctx.instance,
+                "get_asset_check_support",
+                return_value=AssetCheckInstanceSupport.NEEDS_MIGRATION,
+            ) as mock_needs_migration:
+                migration_res = execute_dagster_graphql(needs_migration_ctx, query)
+
+        assert mock_needs_migration.call_count == 1
+        migration_error_nodes = [
+            node
+            for node in migration_res.data["assetNodes"]
+            if node["assetChecksOrError"]["__typename"] == "AssetCheckNeedsMigrationError"
+        ]
+        assert len(migration_error_nodes) == len(nodes_with_checks)
+        assert (
+            migration_res.data["assetNodeOrError"]["assetCheckOrError"]["__typename"]
+            == "AssetCheckNeedsMigrationError"
+        )
+
+        with graphql_context.process_context.create_request_context() as needs_upgrade_ctx:
+            with mock.patch.object(
+                needs_upgrade_ctx.instance,
+                "get_asset_check_support",
+                return_value=AssetCheckInstanceSupport.NEEDS_AGENT_UPGRADE,
+            ) as mock_needs_upgrade:
+                upgrade_res = execute_dagster_graphql(needs_upgrade_ctx, query)
+
+        assert mock_needs_upgrade.call_count == 1
+        upgrade_error_nodes = [
+            node
+            for node in upgrade_res.data["assetNodes"]
+            if node["assetChecksOrError"]["__typename"] == "AssetCheckNeedsAgentUpgradeError"
+        ]
+        assert len(upgrade_error_nodes) == len(nodes_with_checks)
+        assert (
+            upgrade_res.data["assetNodeOrError"]["assetCheckOrError"]["__typename"]
+            == "AssetCheckNeedsAgentUpgradeError"
+        )
+
+        # A subsequent fresh request context re-queries instance support (picking up migrations).
+        with graphql_context.process_context.create_request_context() as post_migration_ctx:
+            with mock.patch.object(
+                post_migration_ctx.instance,
+                "get_asset_check_support",
+                wraps=post_migration_ctx.instance.get_asset_check_support,
+            ) as mock_post_migration:
+                post_migration_res = execute_dagster_graphql(post_migration_ctx, query)
+
+        assert mock_post_migration.call_count == 1
+        post_migration_nodes = [
+            node
+            for node in post_migration_res.data["assetNodes"]
+            if node["assetChecksOrError"]["__typename"] == "AssetChecks"
+            and node["assetChecksOrError"]["checks"]
+        ]
+        assert len(post_migration_nodes) == len(nodes_with_checks)
+        assert (
+            post_migration_res.data["assetNodeOrError"]["assetCheckOrError"]["__typename"]
+            == "AssetCheck"
+        )
 
     def test_asset_check_execution_cursoring(self, graphql_context: WorkspaceRequestContext):
         run_ids = [create_run_for_test(graphql_context.instance).run_id for _ in range(10)]

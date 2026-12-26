@@ -1,5 +1,7 @@
+import threading
 import time
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import pytest
@@ -10,7 +12,8 @@ from dagster._core.remote_representation.feature_flags import (
     CodeLocationFeatureFlags,
     get_feature_flags_for_location,
 )
-from dagster._core.workspace.context import WorkspaceRequestContext
+from dagster._core.storage.asset_check_execution_record import AssetCheckInstanceSupport
+from dagster._core.workspace.context import BaseWorkspaceRequestContext, WorkspaceRequestContext
 from dagster._core.workspace.workspace import (
     CodeLocationEntry,
     CodeLocationLoadStatus,
@@ -164,3 +167,115 @@ def test_feature_flags(workspace_request_context):
     assert get_feature_flags_for_location(dev_version) == {
         CodeLocationFeatureFlags.SHOW_SINGLE_RUN_BACKFILL_TOGGLE: False
     }
+
+
+def test_get_asset_check_support_cached_per_request(
+    workspace_request_context: WorkspaceRequestContext,
+):
+    workspace_request_context.instance.get_asset_check_support.side_effect = [
+        AssetCheckInstanceSupport.NEEDS_MIGRATION,
+        AssetCheckInstanceSupport.SUPPORTED,
+    ]
+
+    assert (
+        workspace_request_context.get_asset_check_support()
+        == AssetCheckInstanceSupport.NEEDS_MIGRATION
+    )
+    assert (
+        workspace_request_context.get_asset_check_support()
+        == AssetCheckInstanceSupport.NEEDS_MIGRATION
+    )
+    assert workspace_request_context.instance.get_asset_check_support.call_count == 1
+
+    # A fresh request context queries the instance again so DB migrations between requests take effect.
+    fresh_context = workspace_request_context.reset_for_test()
+    assert fresh_context.get_asset_check_support() == AssetCheckInstanceSupport.SUPPORTED
+    assert workspace_request_context.instance.get_asset_check_support.call_count == 2
+
+
+def test_get_asset_check_support_thread_safe(workspace_request_context: WorkspaceRequestContext):
+    barrier = threading.Barrier(4)
+
+    def _slow_get_support():
+        time.sleep(0.02)
+        return AssetCheckInstanceSupport.SUPPORTED
+
+    workspace_request_context.instance.get_asset_check_support.side_effect = _slow_get_support
+
+    def _call():
+        barrier.wait()
+        return workspace_request_context.get_asset_check_support()
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(executor.map(lambda _: _call(), range(4)))
+
+    assert results == [AssetCheckInstanceSupport.SUPPORTED] * 4
+    assert workspace_request_context.instance.get_asset_check_support.call_count == 1
+
+
+def test_base_workspace_request_context_get_asset_check_support_without_init():
+    mock_instance = mock.MagicMock()
+    mock_instance.get_asset_check_support.return_value = AssetCheckInstanceSupport.SUPPORTED
+
+    class MinimalRequestContext(BaseWorkspaceRequestContext):
+        @property
+        def instance(self):
+            return mock_instance
+
+        def get_current_workspace(self):
+            raise NotImplementedError
+
+        def get_location_entry(self, name: str):
+            raise NotImplementedError
+
+        def get_code_location_statuses(self):
+            raise NotImplementedError
+
+        @property
+        def process_context(self):
+            raise NotImplementedError
+
+        @property
+        def version(self):
+            return None
+
+        @property
+        def permissions(self):
+            return {}
+
+        def permissions_for_location(self, *, location_name: str):
+            return {}
+
+        def permissions_for_owner(self, *, owner: str):
+            return {}
+
+        def has_permission(self, permission: str) -> bool:
+            return True
+
+        def was_permission_checked(self, permission: str) -> bool:
+            return False
+
+        @property
+        def records_for_run_default_limit(self):
+            return None
+
+        @property
+        def loaders(self):
+            return {}
+
+    ctx = MinimalRequestContext()
+    barrier = threading.Barrier(4)
+
+    def _slow_get_support():
+        time.sleep(0.02)
+        return AssetCheckInstanceSupport.SUPPORTED
+
+    mock_instance.get_asset_check_support.side_effect = _slow_get_support
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(
+            executor.map(lambda _: (barrier.wait(), ctx.get_asset_check_support())[1], range(4))
+        )
+
+    assert results == [AssetCheckInstanceSupport.SUPPORTED] * 4
+    assert mock_instance.get_asset_check_support.call_count == 1
