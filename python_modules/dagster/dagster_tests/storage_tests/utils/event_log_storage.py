@@ -43,6 +43,7 @@ from dagster._core.definitions.events import (
     AssetMaterializationFailureReason,
     AssetMaterializationFailureType,
 )
+from dagster._core.definitions.freshness import FreshnessState, FreshnessStateChange
 from dagster._core.definitions.job_base import InMemoryJob
 from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster._core.definitions.partitions.snap import PartitionsSnap
@@ -3168,6 +3169,65 @@ class TestEventLogStorage:
         )
         assert wipe_events[0].event_log_entry.dagster_event_type == DagsterEventType.ASSET_WIPED
         assert wipe_events[0].event_log_entry.dagster_event.asset_wiped_data.partition_keys is None
+
+    def test_freshness_state_change_does_not_register_asset_key(self, storage):
+        # Regression test for https://github.com/dagster-io/dagster/issues/33596 - the freshness
+        # daemon reports a FRESHNESS_STATE_CHANGE for every asset in its (possibly stale) workspace
+        # snapshot. That event says nothing about the asset's data, so it must not make an asset
+        # visible in storage: not one that was never materialized, and not one that was wiped.
+        def _store_freshness_state_change(asset_key: dg.AssetKey) -> None:
+            storage.store_event(
+                dg.EventLogEntry(
+                    error_info=None,
+                    level="debug",
+                    user_message="",
+                    run_id=RUNLESS_RUN_ID,
+                    timestamp=time.time(),
+                    dagster_event=DagsterEvent(
+                        event_type_value=DagsterEventType.FRESHNESS_STATE_CHANGE.value,
+                        job_name=RUNLESS_JOB_NAME,
+                        event_specific_data=FreshnessStateChange(
+                            key=asset_key,
+                            previous_state=FreshnessState.UNKNOWN,
+                            new_state=FreshnessState.NOT_APPLICABLE,
+                            state_change_timestamp=time.time(),
+                        ),
+                    ),
+                )
+            )
+
+        never_materialized_key = dg.AssetKey("never_materialized")
+        _store_freshness_state_change(never_materialized_key)
+        assert never_materialized_key not in storage.all_asset_keys()
+        assert not storage.has_asset_key(never_materialized_key)
+        # the freshness state itself is still recorded and readable
+        records = storage.get_freshness_state_records([never_materialized_key])
+        assert records[never_materialized_key].freshness_state == FreshnessState.NOT_APPLICABLE
+
+        wiped_key = dg.AssetKey("wiped")
+        storage.store_event(
+            dg.EventLogEntry(
+                error_info=None,
+                level="debug",
+                user_message="",
+                run_id=make_new_run_id(),
+                timestamp=time.time(),
+                dagster_event=DagsterEvent(
+                    DagsterEventType.ASSET_MATERIALIZATION.value,
+                    "nonce",
+                    event_specific_data=StepMaterializationData(
+                        dg.AssetMaterialization(asset_key=wiped_key)
+                    ),
+                ),
+            )
+        )
+        assert storage.has_asset_key(wiped_key)
+        storage.wipe_asset(wiped_key)
+        assert not storage.has_asset_key(wiped_key)
+
+        _store_freshness_state_change(wiped_key)
+        assert wiped_key not in storage.all_asset_keys()
+        assert not storage.has_asset_key(wiped_key)
 
     def test_asset_partitioned_wiped_event(self, instance):
         if not self.can_wipe_asset_partitions():

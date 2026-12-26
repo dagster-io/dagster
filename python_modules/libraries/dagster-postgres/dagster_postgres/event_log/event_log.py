@@ -8,7 +8,12 @@ import sqlalchemy.pool as db_pool
 from dagster._config.config_schema import UserConfigSchema
 from dagster._core.errors import DagsterInvariantViolationError
 from dagster._core.event_api import EventHandlerFn
-from dagster._core.events import ASSET_CHECK_EVENTS, ASSET_EVENTS, BATCH_WRITABLE_EVENTS
+from dagster._core.events import (
+    ASSET_CHECK_EVENTS,
+    ASSET_EVENTS,
+    BATCH_WRITABLE_EVENTS,
+    DagsterEventType,
+)
 from dagster._core.events.log import EventLogEntry
 from dagster._core.storage.config import pg_config
 from dagster._core.storage.event_log import (
@@ -302,6 +307,14 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
         # writes to the column upon `ASSET_MATERIALIZATION_PLANNED` events to fetch the last
         # run id for a set of assets in one roundtrip call to event log storage.
         # https://github.com/dagster-io/dagster/pull/7319
+
+        # A freshness state change is the freshness daemon's evaluation of an asset definition, not
+        # an event about the asset's data. It must not register the asset key, otherwise every
+        # asset in the daemon's (possibly stale) workspace snapshot gets a live asset_keys row,
+        # including assets that were never materialized or have since been removed from code.
+        # This matches SqlEventLogStorage, which never writes a row when there are no values.
+        if event.dagster_event_type == DagsterEventType.FRESHNESS_STATE_CHANGE:
+            return
 
         values = self._get_asset_entry_values(
             event, event_id, self.has_secondary_index(ASSET_KEY_INDEX_COLS)
