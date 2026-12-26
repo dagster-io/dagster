@@ -13,6 +13,8 @@ Asset checks are tests that verify specific properties of your data [assets](/gu
 
 Each asset check should test only a single asset property to keep tests uncomplicated, reusable, and easy to track over time.
 
+For a complete example with null, uniqueness, schema, and row count checks, see [implementing data quality checks](/guides/test/data-quality-checks).
+
 :::info Dagster+ credit consumption
 
 Asset checks do not count toward your Dagster+ credit usage.
@@ -75,6 +77,8 @@ Defining multiple checks can also be done using a factory pattern. The example b
 ## Blocking downstream materialization
 
 By default, if a parent's asset check fails during a run, the run will continue and downstream assets will be materialized. To prevent this behavior, set the `blocking` argument to `True` in the `@asset_check` decorator.
+
+A blocking check only stops downstream assets in the same run. It stops them if it fails with `ERROR` severity, which is the default, or if it raises an exception. A failure with `WARN` severity does not stop them. For a full workflow, see [validating data before it reaches dashboards](/examples/best-practices/validate-data-before-dashboards).
 
 In the example below, if the `orders_id_has_no_nulls` check fails, the downstream `augmented_orders` asset won't be materialized.
 

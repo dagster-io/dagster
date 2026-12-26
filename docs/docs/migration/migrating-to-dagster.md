@@ -21,6 +21,7 @@ You don't need to migrate everything at once. A common approach:
 
 - [Airflow to Dagster](/migration/airflow-to-dagster) — Rewrite Airflow DAGs as native Dagster assets
 - [Python to Dagster](/migration/python-to-dagster) — Wrap cron-scheduled scripts as Dagster assets
+- [Oozie, AutoSys, and Control-M to Dagster](/migration/batch-schedulers-to-dagster) — Map batch scheduler jobs to assets, schedules, and sensors
 
 ## Concept mapping reference
 
