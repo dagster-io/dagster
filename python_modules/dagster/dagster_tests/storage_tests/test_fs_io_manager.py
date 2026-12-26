@@ -625,3 +625,28 @@ def test_backcompat_multipartitions_fs_io_manager():
         materializations = result.asset_materializations_for_node("downstream_of_multipartitioned")
         assert len(materializations) == 1
         assert "c/2020-04-22" in get_path_metadata_entry(materializations[0]).path
+
+
+def test_fs_io_manager_transition_from_partitioned_to_non_partitioned(tmp_path):
+    io_manager_def = dg.FilesystemIOManager(base_dir=str(tmp_path))
+    daily = dg.DailyPartitionsDefinition(start_date="2025-01-01")
+
+    @dg.asset(partitions_def=daily)
+    def my_asset():
+        return [1, 2, 3]
+
+    assert dg.materialize(
+        [my_asset], resources={"io_manager": io_manager_def}, partition_key="2025-01-01"
+    ).success
+
+    @dg.asset
+    def my_asset():
+        return [4, 5, 6]
+
+    @dg.asset
+    def downstream_asset(my_asset):
+        return my_asset
+
+    result = dg.materialize([my_asset, downstream_asset], resources={"io_manager": io_manager_def})
+    assert result.success
+    assert result.output_for_node("downstream_asset") == [4, 5, 6]
