@@ -612,9 +612,14 @@ def test_daily_exclusion_schedule_with_end_offsets():
     }
 
 
-def _launched_partitions(partitions_def, set_job_partitions_def, start, num_ticks):
+def _launched_partitions(
+    partitions_def: dg.PartitionsDefinition,
+    set_job_partitions_def: bool,
+    start: datetime,
+    num_ticks: int,
+) -> dict[str, list[str | None]]:
     @dg.asset(partitions_def=partitions_def)
-    def my_asset(): ...
+    def my_asset() -> None: ...
 
     asset_job = dg.define_asset_job(
         "asset_job",
@@ -629,7 +634,7 @@ def _launched_partitions(partitions_def, set_job_partitions_def, start, num_tick
     ).get_repository_def()
     my_schedule = repo.get_schedule_def("asset_job_schedule")
 
-    launched = {}
+    launched: dict[str, list[str | None]] = {}
     for i in range(num_ticks):
         tick_time = start + timedelta(days=i)
         tick = my_schedule.evaluate_tick(
@@ -642,7 +647,7 @@ def _launched_partitions(partitions_def, set_job_partitions_def, start, num_tick
 
 
 @pytest.mark.parametrize("set_job_partitions_def", [False, True])
-def test_asset_job_schedule_skips_excluded_partitions(set_job_partitions_def):
+def test_asset_job_schedule_skips_excluded_partitions(set_job_partitions_def: bool) -> None:
     # weekends are excluded, and 2024-01-05 is a Friday
     weekdays = dg.DailyPartitionsDefinition("2024-01-01", exclusions=["0 0 * * 6", "0 0 * * 0"])
     start = datetime(2024, 1, 5)
@@ -670,8 +675,8 @@ def test_asset_job_schedule_skips_excluded_partitions(set_job_partitions_def):
 @pytest.mark.parametrize("set_job_partitions_def", [False, True])
 @pytest.mark.parametrize("end_offset", [-2, -1, 0, 1, 2, 3])
 def test_asset_job_schedule_with_exclusions_launches_each_partition_once(
-    set_job_partitions_def, end_offset
-):
+    set_job_partitions_def: bool, end_offset: int
+) -> None:
     partitions_def = dg.DailyPartitionsDefinition(
         "2024-01-01",
         exclusions=["0 0 * * 6", "0 0 * * 0", datetime(2024, 1, 10)],
@@ -690,7 +695,9 @@ def test_asset_job_schedule_with_exclusions_launches_each_partition_once(
 
 @pytest.mark.parametrize("set_job_partitions_def", [False, True])
 @pytest.mark.parametrize("end_offset", [-2, -1, 0, 1, 2])
-def test_asset_job_schedule_with_exclusions_stops_at_end_date(set_job_partitions_def, end_offset):
+def test_asset_job_schedule_with_exclusions_stops_at_end_date(
+    set_job_partitions_def: bool, end_offset: int
+) -> None:
     # the last window before the end date is excluded, and a negative offset reaches 2024-01-05
     # only after the end date
     partitions_def = dg.DailyPartitionsDefinition(
