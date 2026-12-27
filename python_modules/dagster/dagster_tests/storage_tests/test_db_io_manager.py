@@ -719,3 +719,45 @@ def test_static_where_clause_multiple_partitions():
         static_where_clause(TablePartitionDimension(partition_expr="col", partitions=["a", "b's"]))
         == "col in ('a', 'b''s')"
     )
+
+
+def test_multi_partitioned_missing_partition_expr():
+    handler = IntHandler()
+    db_client = MagicMock(
+        spec=DbClient,
+        get_select_statement=MagicMock(return_value=""),
+        connect=MagicMock(),
+        get_table_name=mock_table_name,
+    )
+    manager = build_db_io_manager(type_handlers=[handler], db_client=db_client)
+    asset_key = dg.AssetKey(["schema1", "table1"])
+    partitions_def = dg.MultiPartitionsDefinition(
+        {
+            "date": dg.DailyPartitionsDefinition(start_date="2020-01-02"),
+            "color": dg.StaticPartitionsDefinition(["red", "blue"]),
+        }
+    )
+    partition_key = dg.MultiPartitionKey({"date": "2020-01-02", "color": "red"})
+    partition_range = dg.PartitionKeyRange(start=partition_key, end=partition_key)
+
+    output_context = MagicMock(
+        asset_key=asset_key,
+        resource_config=resource_config,
+        asset_partition_key_range=partition_range,
+        definition_metadata={"partition_expr": {"date": "date_col"}},
+        asset_partitions_def=partitions_def,
+    )
+    with pytest.raises(ValueError, match="does not contain a color entry"):
+        manager.handle_output(output_context, 5)
+
+    input_context = MagicMock(
+        asset_key=asset_key,
+        upstream_output=output_context,
+        resource_config=resource_config,
+        dagster_type=resolve_dagster_type(int),
+        asset_partition_key_range=partition_range,
+        definition_metadata=None,
+        asset_partitions_def=partitions_def,
+    )
+    with pytest.raises(ValueError, match="does not contain a color entry"):
+        manager.load_input(input_context)
