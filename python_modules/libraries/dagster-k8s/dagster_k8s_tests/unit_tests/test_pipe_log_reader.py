@@ -264,6 +264,156 @@ def test_happy_path_startup_exception():
     mock_read.assert_has_calls(calls)
 
 
+def _log_response(*streams):
+    """A read_namespaced_pod_log response whose .stream() returns the given streams in order."""
+    response = mock.MagicMock()
+    response.stream.side_effect = list(streams)
+    return response
+
+
+def _running_pod_list(container: str):
+    """A pod list response whose container is still running, so _extract_logs keeps
+    refreshing the stream."""
+    from types import SimpleNamespace
+
+    status = SimpleNamespace(name=container, state=SimpleNamespace(terminated=None))
+    return SimpleNamespace(
+        items=[
+            SimpleNamespace(
+                status=SimpleNamespace(
+                    init_container_statuses=[],
+                    container_statuses=[status],
+                )
+            )
+        ]
+    )
+
+
+@pytest.mark.filterwarnings("ignore::dagster.PreviewWarning")
+@pytest.mark.filterwarnings("ignore::dagster.BetaWarning")
+def test_extract_logs_reconnects_after_stream_error():
+    # Given a first stream that fails mid-consumption
+    stop_it = threading.Event()
+    reader = PipesK8sPodLogsMessageReader()
+    mock_read = mock.MagicMock(
+        side_effect=[_log_response(flaky_log_stream()), _log_response(working_log_stream())]
+    )
+    mock_list = mock.MagicMock(return_value=_running_pod_list("bar"))
+
+    generator = reader._extract_logs(  # noqa: SLF001
+        pod_exit_event=stop_it,
+        read_namespaced_pod_log=mock_read,
+        list_namespaced_pod=mock_list,
+        pod_name="foo",
+        namespace="default",
+        container="bar",
+        sleeper=_noop,
+        logger=logging.getLogger("test"),
+    )
+
+    # The first stream raises mid-consumption; the error is recorded, not raised
+    first_stream = next(generator)
+    assert list(first_stream) == LOG_LINES[:2]
+
+    # The generator reconnects with a buffer window instead of stopping
+    second_stream = next(generator)
+    assert list(second_stream) == LOG_LINES
+
+    stop_it.set()
+    with pytest.raises(StopIteration):
+        next(generator)
+
+    calls = [
+        mock.call(
+            since_seconds=3600,
+            name="foo",
+            namespace="default",
+            container="bar",
+            _preload_content=False,
+            timestamps=True,
+            follow=True,
+        ),
+        mock.call(
+            since_seconds=5,
+            name="foo",
+            namespace="default",
+            container="bar",
+            _preload_content=False,
+            timestamps=True,
+            follow=True,
+        ),
+    ]
+
+    mock_read.assert_has_calls(calls)
+
+
+@pytest.mark.filterwarnings("ignore::dagster.PreviewWarning")
+@pytest.mark.filterwarnings("ignore::dagster.BetaWarning")
+def test_extract_logs_gives_up_after_retries_exhausted():
+    # Given streams that always fail mid-consumption
+    stop_it = threading.Event()
+    reader = PipesK8sPodLogsMessageReader()
+    mock_read = mock.MagicMock(side_effect=lambda **kwargs: _log_response(flaky_log_stream()))
+    mock_list = mock.MagicMock(return_value=_running_pod_list("bar"))
+
+    with mock.patch.dict("os.environ", {"DAGSTER_PIPES_K8S_CONSUME_POD_LOGS_RETRIES": "2"}):
+        generator = reader._extract_logs(  # noqa: SLF001
+            pod_exit_event=stop_it,
+            read_namespaced_pod_log=mock_read,
+            list_namespaced_pod=mock_list,
+            pod_name="foo",
+            namespace="default",
+            container="bar",
+            sleeper=_noop,
+            logger=logging.getLogger("test"),
+        )
+
+        # Two reconnects after the initial failure, then the generator stops
+        for _ in range(3):
+            list(next(generator))
+        with pytest.raises(StopIteration):
+            next(generator)
+
+
+@pytest.mark.filterwarnings("ignore::dagster.PreviewWarning")
+@pytest.mark.filterwarnings("ignore::dagster.BetaWarning")
+def test_merge_streams_recovers_from_stream_error():
+    # A stream error during async log consumption must not kill the merge_streams
+    # worker; it should reconnect and keep forwarding logs.
+    from dagster._core.pipes.merge_streams import merge_streams
+
+    stop_it = threading.Event()
+    reader = PipesK8sPodLogsMessageReader()
+    mock_read = mock.MagicMock(
+        side_effect=[_log_response(flaky_log_stream()), _log_response(working_log_stream())]
+    )
+    mock_list = mock.MagicMock()  # empty container statuses -> stop after the second stream
+
+    generator = reader._extract_logs(  # noqa: SLF001
+        pod_exit_event=stop_it,
+        read_namespaced_pod_log=mock_read,
+        list_namespaced_pod=mock_list,
+        pod_name="foo",
+        namespace="default",
+        container="bar",
+        sleeper=_noop,
+        logger=logging.getLogger("test"),
+    )
+
+    log_lines = []
+    with merge_streams(
+        streams={"foo:bar": generator},
+        log_handler=log_lines.append,
+        stream_processor=_process_log_stream,
+        logger=logging.getLogger("test"),
+    ):
+        pass
+
+    decoded = [line.decode("utf-8").split(" ", 1)[1] for line in LOG_LINES]
+    for expected in decoded:
+        assert any(expected in line for line in log_lines)
+
+
 # Tests for Kube timestamp parsing necessary for proper log ordering
 # Docker only logs RFC3339Nano timestamp: https://docs.docker.com/reference/cli/docker/container/logs/
 # This is not necessarily true for other runtimes such as containerd, etc
