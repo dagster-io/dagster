@@ -554,8 +554,9 @@ def test_auto_materialize_sensor_enforced_minimum_interval():
 
 
 @pytest.mark.parametrize("stale_status", [InstigatorStatus.RUNNING, None])
+@pytest.mark.usefixtures("temporary_logger_registry")
 def test_stale_sensor_states_do_not_tick_a_stopped_sensor(
-    stale_status: InstigatorStatus | None, caplog
+    stale_status: InstigatorStatus | None, capsys
 ):
     with get_daemon_instance(paused=False) as instance:
         result = daemon_sensor_scenario.evaluate_daemon(instance)
@@ -595,7 +596,7 @@ def test_stale_sensor_states_do_not_tick_a_stopped_sensor(
             expected_status=InstigatorStatus.STOPPED,
         )
         _assert_sensor_state(instance, "auto_materialize_sensor_b", expected_num_ticks=1)
-        skipped_missing_state = "its state already exists in storage" in caplog.text
+        skipped_missing_state = "its state already exists in storage" in capsys.readouterr().out
         assert skipped_missing_state == (stale_status is None)
 
 

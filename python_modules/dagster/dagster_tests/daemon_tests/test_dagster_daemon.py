@@ -77,16 +77,7 @@ def test_ephemeral_instance():
         runner.invoke(run_command, env={"DAGSTER_HOME": ""}, catch_exceptions=False)
 
 
-@pytest.fixture
-def isolated_loggers(monkeypatch: pytest.MonkeyPatch) -> None:
-    # configure_loggers() attaches handlers to the stdout stream that capsys closes
-    # after this test. Use a temporary registry of named loggers so later tests
-    # don't write to that closed stream. Keep the root logger so caplog can still
-    # detect records that propagate to it.
-    monkeypatch.setattr(logging.Logger, "manager", logging.Manager(logging.root))
-
-
-@pytest.mark.usefixtures("isolated_loggers")
+@pytest.mark.usefixtures("temporary_logger_registry")
 def test_daemon_json_logs(capsys: pytest.CaptureFixture[str]) -> None:
     with (
         dg.instance_for_test() as instance,
@@ -102,7 +93,7 @@ def test_daemon_json_logs(capsys: pytest.CaptureFixture[str]) -> None:
         assert [json.loads(line) for line in lines]
 
 
-@pytest.mark.usefixtures("isolated_loggers")
+@pytest.mark.usefixtures("temporary_logger_registry")
 @pytest.mark.parametrize("logger_name", ["dagster.daemon", "dagster-webserver"])
 def test_logs_are_emitted_once(
     logger_name: str,
