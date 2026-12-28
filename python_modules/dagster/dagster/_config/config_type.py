@@ -78,6 +78,11 @@ class ConfigType:
             else None
         )
 
+    def __deepcopy__(self, memo: dict[int, typing.Any]) -> "ConfigType":
+        # Config types are immutable and some are memoized. Older Pydantic versions deep copy field
+        # defaults, which include config types if the default is a resource.
+        return self
+
     @property
     def description(self) -> str | None:
         return self._description

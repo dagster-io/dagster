@@ -286,10 +286,14 @@ class Config(MakeConfigCacheable, metaclass=BaseConfigMeta):
         """Returns a dictionary representation of this config object,
         ignoring any private fields, and any defaulted fields which are equal to the default value
         (unless `keep_if_not_none`, in which case any non-`None` defaulted fields are kept).
+        Nested resources are only ignored if they are the default itself, since an initialized
+        resource is equal to the uninitialized default that it was created from.
 
         Inner fields are returned as-is in the dictionary,
         meaning any nested config objects will be returned as config objects, not dictionaries.
         """
+        from dagster._config.pythonic_config.resource import _is_annotated_as_resource_type
+
         output = {}
         for key, value in items.items():
             if _is_field_internal(key):
@@ -297,7 +301,13 @@ class Config(MakeConfigCacheable, metaclass=BaseConfigMeta):
             field = model_fields(cls).get(key)
 
             if field:
-                keep = keep_if_not_none and value is not None
+                keep = value is not None and (
+                    keep_if_not_none
+                    or (
+                        value is not field.default
+                        and _is_annotated_as_resource_type(field.annotation, field.metadata)
+                    )
+                )
                 if (
                     not keep
                     and not is_literal(field.annotation)

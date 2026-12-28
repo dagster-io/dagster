@@ -216,7 +216,17 @@ class ConfigurableResourceFactory(  # ty: ignore[conflicting-metaclass]
     """
 
     def __init__(self, **data: Any):
-        resource_pointers, data_without_resources = separate_resource_params(self.__class__, data)
+        # Pass default resources in explicitly. Pydantic would otherwise deep copy those which are not
+        # hashable, but partial resources are matched to top level resources by identity.
+        default_resources = {
+            field.alias or key: field.default
+            for key, field in model_fields(self.__class__).items()
+            if isinstance(field.default, (ConfigurableResourceFactory, PartialResource))
+            and key not in data
+        }
+        resource_pointers, data_without_resources = separate_resource_params(
+            self.__class__, {**default_resources, **data}
+        )
 
         schema = infer_schema_from_config_class(
             self.__class__, fields_to_omit=set(resource_pointers.keys())
@@ -234,19 +244,36 @@ class ConfigurableResourceFactory(  # ty: ignore[conflicting-metaclass]
         }
         resolved_config_dict = config_dictionary_from_values(casted_data_without_resources, schema)
 
+        # Keep an explicit None, which would otherwise be replaced by the default value when the
+        # resource is recreated from its nested resources
+        nested_resources = {
+            k: v
+            for k, v in self._get_populated_nested_resources().items()
+            if v is not None or k in resource_pointers
+        }
+
         self._state__internal__ = ConfigurableResourceFactoryState(  # ty: ignore[invalid-assignment]
             # We keep track of any resources we depend on which are not fully configured
             # so that we can retrieve them at runtime
             nested_partial_resources={
-                k: v for k, v in resource_pointers.items() if (not _is_fully_configured(v))
+                k: v for k, v in nested_resources.items() if (not _is_fully_configured(v))
             },
             resolved_config_dict=resolved_config_dict,
             # These are unfortunately named very similarily
             config_schema=_curry_config_schema(schema, resolved_config_dict),
             schema=schema,
-            nested_resources={k: v for k, v in resource_pointers.items()},
+            nested_resources=nested_resources,
             resource_context=None,
         )
+
+    def _get_populated_nested_resources(self) -> dict[str, Any]:
+        """Reads nested resources from the fields rather than the input data, to include those which
+        come from a default value or were replaced after initialization.
+        """
+        resources, _ = separate_resource_params(
+            self.__class__, dict(self._get_non_default_public_field_values(keep_if_not_none=True))
+        )
+        return resources
 
     @property
     def _schema(self):
@@ -366,12 +393,11 @@ class ConfigurableResourceFactory(  # ty: ignore[conflicting-metaclass]
 
         # Also evaluate any resources that are not partial
         with contextlib.ExitStack() as stack:
-            resources_to_update, _ = separate_resource_params(self.__class__, self.__dict__)
             resources_to_update = {
                 attr_name: _call_resource_fn_with_default(
                     stack, wrap_resource_for_execution(resource), context
                 )
-                for attr_name, resource in resources_to_update.items()
+                for attr_name, resource in self._get_populated_nested_resources().items()
                 if attr_name not in partial_resources_to_update
             }
 

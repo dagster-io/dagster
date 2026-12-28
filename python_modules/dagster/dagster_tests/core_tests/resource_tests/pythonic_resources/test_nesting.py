@@ -10,6 +10,7 @@ import pytest
 from dagster import Definitions
 from dagster._config.pythonic_config import ConfigurableResourceFactory
 from dagster._core.execution.context.init import InitResourceContext
+from pydantic import ConfigDict, Field
 
 
 def test_nested_resources() -> None:
@@ -1082,6 +1083,171 @@ def test_nested_resources_direct_config_fully_populated() -> None:
     assert result.a == "a"
     assert isinstance(result.inner, Inner)
     assert result.inner.b == "b"
+
+
+class CredentialsResource(dg.ConfigurableResource):
+    username: str = dg.EnvVar("NESTED_DEFAULT_USERNAME")
+    # makes the resource unhashable
+    scopes: list[str] = []
+
+
+class ClientWithDefault(dg.ConfigurableResource):
+    credentials: CredentialsResource = CredentialsResource(scopes=["default"])
+
+
+class ClientWithOptionalDefault(dg.ConfigurableResource):
+    credentials: CredentialsResource | None = CredentialsResource(scopes=["default"])
+
+
+class ClientWithResourceDependencyDefault(dg.ConfigurableResource):
+    credentials: dg.ResourceDependency[CredentialsResource] = CredentialsResource(
+        scopes=["default"]
+    )
+
+
+class ClientWithFieldDefault(dg.ConfigurableResource):
+    credentials: CredentialsResource = Field(default=CredentialsResource(scopes=["default"]))
+
+
+class ClientWithDefaultFactory(dg.ConfigurableResource):
+    credentials: CredentialsResource = Field(
+        default_factory=lambda: CredentialsResource(scopes=["default"])
+    )
+
+
+class ClientWithAliasedDefault(dg.ConfigurableResource):
+    credentials: CredentialsResource = Field(
+        default=CredentialsResource(scopes=["default"]), alias="creds"
+    )
+
+
+@pytest.mark.parametrize(
+    "client_cls, field_name",
+    [
+        (ClientWithDefault, "credentials"),
+        (ClientWithOptionalDefault, "credentials"),
+        (ClientWithResourceDependencyDefault, "credentials"),
+        (ClientWithFieldDefault, "credentials"),
+        (ClientWithDefaultFactory, "credentials"),
+        (ClientWithAliasedDefault, "creds"),
+    ],
+)
+def test_nested_resource_default_value(
+    client_cls: type[Any], field_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NESTED_DEFAULT_USERNAME", "my_username")
+    seen = []
+
+    @dg.asset
+    def my_asset(client: dg.ResourceParam[Any]) -> None:
+        # raises if the nested resource was not initialized
+        client.credentials.get_resource_context()
+        seen.append((client.credentials.username, client.credentials.scopes))
+
+    client = client_cls()
+    assert client.nested_resources == {field_name: client.credentials}
+    assert dg.materialize([my_asset], resources={"client": client}).success
+
+    override = client_cls(**{field_name: CredentialsResource(scopes=["override"])})
+    assert dg.materialize([my_asset], resources={"client": override}).success
+
+    assert seen == [("my_username", ["default"]), ("my_username", ["override"])]
+
+
+def test_nested_resource_default_value_equal_to_initialized_resource() -> None:
+    class InnerResource(dg.ConfigurableResource):
+        value: int = 1
+
+    class OuterResource(dg.ConfigurableResource):
+        inner: InnerResource = InnerResource()
+
+    @dg.asset
+    def my_asset(outer: OuterResource) -> None:
+        # raises if the initialized resource was replaced by the default
+        outer.inner.get_resource_context()
+
+    assert dg.materialize([my_asset], resources={"outer": OuterResource()}).success
+
+
+def test_nested_resource_default_value_configure_at_launch() -> None:
+    class InnerResource(dg.ConfigurableResource):
+        value: str
+
+    partial_inner = InnerResource.configure_at_launch()
+
+    class OuterResource(dg.ConfigurableResource):
+        inner: InnerResource = partial_inner
+
+    seen = []
+
+    @dg.asset
+    def my_asset(outer: OuterResource) -> None:
+        seen.append(outer.inner.value)
+
+    assert dg.materialize(
+        [my_asset],
+        resources={"inner": partial_inner, "outer": OuterResource()},
+        run_config={"resources": {"inner": {"config": {"value": "from run config"}}}},
+    ).success
+    assert seen == ["from run config"]
+
+
+def test_nested_resource_default_value_overridden_by_field_name() -> None:
+    class InnerResource(dg.ConfigurableResource):
+        value: str
+
+    class OuterResource(dg.ConfigurableResource):
+        model_config = ConfigDict(populate_by_name=True)
+
+        inner: InnerResource = Field(default=InnerResource(value="default"), alias="aliased")
+
+    assert OuterResource(inner=InnerResource(value="override")).inner.value == "override"
+
+
+def test_nested_resource_default_value_overridden_by_none() -> None:
+    class InnerResource(dg.ConfigurableResource):
+        value: str
+
+    class OuterResource(dg.ConfigurableResource):
+        inner: InnerResource | None = Field(default=InnerResource(value="default"))
+
+    with OuterResource(inner=None).process_config_and_initialize_cm() as outer:
+        assert outer.inner is None
+
+
+def test_nested_resource_default_value_not_passed_to_custom_init() -> None:
+    class OuterResource(dg.ConfigurableResource):
+        host: str
+        inner: dg.ResourceDependency[str] = "default"  # ty: ignore[invalid-assignment]
+
+        def __init__(self, host: str):
+            super().__init__(host=host)
+
+    with dg.build_resources({"outer": OuterResource("my_host")}) as resources:
+        assert resources.outer.inner == "default"
+
+
+def test_nested_resource_replaced_by_model_copy() -> None:
+    class InnerResource(dg.ConfigurableResource):
+        value: str
+
+    class OuterResource(dg.ConfigurableResource):
+        inner: InnerResource
+
+    outer = OuterResource(inner=InnerResource(value="original"))
+    copied = outer.model_copy(update={"inner": InnerResource(value="replaced")})
+
+    with dg.build_resources({"outer": copied}) as resources:
+        assert resources.outer.inner.value == "replaced"
+
+
+def test_nested_resource_field_attributes_preserved() -> None:
+    class OuterResource(dg.ConfigurableResource):
+        inner: CredentialsResource = Field(description="The credentials to use")
+
+    field = OuterResource.model_fields["inner"]
+    assert field.description == "The credentials to use"
+    assert field.is_required()
 
 
 def test_nested_resources_with_default_set_in_configure_at_launch() -> None:
