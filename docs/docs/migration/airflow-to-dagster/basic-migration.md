@@ -9,7 +9,15 @@ sidebar_position: 10
 This guide covers manually rewriting Airflow DAGs as native Dagster assets. This approach works well for a small number of DAGs and produces first-class Dagster assets with materialization history and staleness tracking.
 
 :::tip Large Airflow migrations
-For larger migrations, the [`dagster-airflow`](/migration/airflow-to-dagster/airflow-component-tutorial) library can convert Airflow operators directly to Dagster assets, letting you run your existing DAG code inside Dagster with minimal changes. The tradeoff: you get Dagster run history and scheduling, but assets produced this way may lack full native features like fine-grained materialization history and staleness tracking compared to a manual rewrite.
+
+For larger migrations, use the [`migrating-airflow-to-dagster` skill](https://github.com/dagster-io/skills) with a coding agent. It inventories your Airflow project, converts DAGs to Dagster code, and helps you compare outputs before you cut over. To install it, see [Dagster skills](/getting-started/ai-tools/skills).
+
+:::
+
+:::warning `dagster-airflow` is superseded
+
+Do not use the `dagster-airflow` library for new migrations. Use the migration skill or the manual approach in this guide.
+
 :::
 
 <Tabs>

@@ -5,7 +5,8 @@ build-backend = "hatchling.build"
 [project]
 name = "dagster-airflow"
 version = "1!0+dev"
-description = "Airflow plugin for Dagster"
+description = "Airflow plugin for Dagster (superseded, not recommended for new migrations)"
+readme = "README.md"
 authors = [{name = "Dagster Labs", email = "hello@dagsterlabs.com"}]
 license = "Apache-2.0"
 requires-python = ">=3.11,<3.15"

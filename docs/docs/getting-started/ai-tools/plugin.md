@@ -4,7 +4,12 @@ description: Access all of Dagster's AI tooling with the Dagster plugin
 sidebar_position: 10
 ---
 
-The `dagster` plugin bundles the [`dagster-expert` skill](/getting-started/ai-tools/skills) and the [Dagster+ MCP server](/getting-started/ai-tools/dagster-mcp). The plugin is compatible with Claude Code, OpenAI Codex, Cursor, GitHub Copilot, OpenCode, Pi, and other Agent Skills-compatible tools.
+The `dagster` plugin bundles:
+
+- The [`dagster-expert`, `dagster-community-components`, and `migrating-airflow-to-dagster` skills](/getting-started/ai-tools/skills#about-dagster-skills)
+- The [Dagster+ MCP server](/getting-started/ai-tools/dagster-mcp)
+
+The plugin is compatible with Claude Code, OpenAI Codex, Cursor, GitHub Copilot, OpenCode, Pi, and other Agent Skills-compatible tools.
 
 ## Installing the Dagster plugin
 

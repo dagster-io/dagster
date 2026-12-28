@@ -2,6 +2,10 @@
 
 Airlift is a toolkit for observing Airflow instances from within Dagster and for accelerating the migration of Airflow DAGs to Dagster assets.
 
+**Airlift supports Airflow 2 only.** It uses the Airflow 2 REST API (`/api/v1`), which Airflow 3 removed. For Airflow 3, see the [Airflow to Dagster migration guide](https://dagster.io/docs/migration/airflow-to-dagster).
+
+To use the `tutorial` extra, install it with Python 3.12 or earlier. On Python 3.13 and later it installs Airflow 3, which Airlift does not support.
+
 ## Goals
 
 - Observe Airflow DAGs and their execution history with no changes to Airflow code

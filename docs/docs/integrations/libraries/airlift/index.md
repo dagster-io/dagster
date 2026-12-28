@@ -18,7 +18,7 @@ import UseAirliftComponent from '@site/docs/partials/\_UseAirliftComponent.md';
 
 <p>{frontMatter.description}</p>
 
-Using [`dagster-airflift`](/integrations/libraries/airlift/dagster-airlift), you can:
+Using [`dagster-airlift`](/integrations/libraries/airlift/dagster-airlift), you can:
 
 - Observe Airflow instances from within Dagster
 - Accelerate the migration of Airflow DAGs to Dagster assets with opinionated tooling
@@ -27,13 +27,13 @@ Using [`dagster-airflift`](/integrations/libraries/airlift/dagster-airlift), you
 
 ### REST API Availability
 
-Airlift depends on the availability of Airflow’s REST API. Airflow’s REST API was made stable in its 2.0 release (Dec 2020) and was introduced experimentally in 1.10 in August 2018. Currently Airflow requires the availability of the REST API.
+Airlift needs access to the Airflow 2 REST API.
 
-- **OSS:** Stable as of 2.00
+- **OSS:** Tested with Airflow 2.11. The REST API is stable as of Airflow 2.0, but Airlift is not tested on versions earlier than 2.11.
 - **MWAA**
-  - Note: only available in Airflow 2.4.3 or later on MWAA.
-- **Cloud Composer:** No limitations as far as we know.
-- **Astronomer:** No limitations as far as we know.
+  - Note: only available in Airflow 2.4.3 or later 2.x versions on MWAA.
+- **Cloud Composer:** No known limitations with Airflow 2.
+- **Astronomer:** No known limitations with Airflow 2.
 
 ## Migrating from Airflow to Dagster
 
