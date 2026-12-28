@@ -498,21 +498,47 @@ class CachingStaleStatusResolver:
         return None
 
     @cached_method
-    def _get_run_partition_versions(
-        self, *, run_id: str
-    ) -> Mapping["AssetKeyPartitionKey", DataVersion | None]:
-        from dagster._core.definitions.events import AssetKeyPartitionKey
+    def _get_range_partition_keys(self, *, run_id: str, asset_key: "AssetKey") -> frozenset[str]:
+        from dagster._core.errors import DagsterInvalidInvocationError
+
+        run = self._instance.get_run_by_id(run_id)
+        if not run:
+            return frozenset()
+        try:
+            subset = run.get_resolved_partitions_subset_for_events(
+                self.asset_graph.get(asset_key).partitions_def
+            )
+        except DagsterInvalidInvocationError:
+            # The saved range may no longer exist in the current partitions definition.
+            return frozenset()
+        if subset is None or len(subset) < 2:
+            return frozenset()
+
+        return frozenset(subset.get_partition_keys())
+
+    @cached_method
+    def _get_range_versions(
+        self, *, run_id: str, asset_key: "AssetKey"
+    ) -> Mapping[str, DataVersion | None]:
         from dagster._core.events import DagsterEventType
 
-        return {
-            AssetKeyPartitionKey(
-                record.asset_key, record.partition_key
-            ): extract_data_version_from_entry(record.event_log_entry)
-            for record in self._instance.get_records_for_run(
-                run_id, of_type=DagsterEventType.ASSET_MATERIALIZATION
-            ).records
-            if record.asset_key is not None and record.partition_key is not None
-        }
+        versions: dict[str, DataVersion | None] = {}
+        cursor = None
+        while True:
+            page = self._instance.get_records_for_run(
+                run_id, cursor=cursor, of_type=DagsterEventType.ASSET_MATERIALIZATION
+            )
+            for record in page.records:
+                partition = record.partition_key
+                if (
+                    record.asset_key == asset_key
+                    and partition is not None
+                    and extract_data_provenance_from_entry(record.event_log_entry) is not None
+                ):
+                    versions[partition] = extract_data_version_from_entry(record.event_log_entry)
+            if not page.has_more:
+                return versions
+            cursor = page.cursor
 
     def _is_dep_updated(
         self,
@@ -538,14 +564,25 @@ class CachingStaleStatusResolver:
                 # A range shares a pre-run input cursor. For a self-dependency within
                 # the range, the baseline is the partition produced by that run.
                 if dep_key.asset_key == materialization.asset_key:
-                    if updated_record.run_id == materialization.run_id:
-                        return False
-                    versions = self._get_run_partition_versions(run_id=materialization.run_id)
-                    if dep_key in versions:
-                        return self._data_versions_differ(
-                            versions[dep_key],
-                            extract_data_version_from_entry(updated_record.event_log_entry),
+                    run_id = materialization.run_id
+                    keys = self._get_range_partition_keys(
+                        run_id=run_id, asset_key=dep_key.asset_key
+                    )
+                    if dep_key.partition_key in keys and materialization.partition_key in keys:
+                        if (
+                            updated_record.run_id == run_id
+                            and extract_data_provenance_from_entry(updated_record.event_log_entry)
+                            == provenance
+                        ):
+                            return False
+                        versions = self._get_range_versions(
+                            run_id=run_id, asset_key=dep_key.asset_key
                         )
+                        if dep_key.partition_key in versions:
+                            return self._data_versions_differ(
+                                versions[dep_key.partition_key],
+                                extract_data_version_from_entry(updated_record.event_log_entry),
+                            )
 
                 previous_record = self._instance.get_latest_data_version_record(
                     dep_key.asset_key,
