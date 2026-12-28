@@ -497,7 +497,29 @@ class CachingStaleStatusResolver:
                 return StaleCause(key, StaleCauseCategory.CODE, "has a new code version")
         return None
 
-    def _is_dep_updated(self, provenance: DataProvenance, dep_key: "AssetKeyPartitionKey") -> bool:
+    @cached_method
+    def _get_run_partition_versions(
+        self, *, run_id: str
+    ) -> Mapping["AssetKeyPartitionKey", DataVersion | None]:
+        from dagster._core.definitions.events import AssetKeyPartitionKey
+        from dagster._core.events import DagsterEventType
+
+        return {
+            AssetKeyPartitionKey(
+                record.asset_key, record.partition_key
+            ): extract_data_version_from_entry(record.event_log_entry)
+            for record in self._instance.get_records_for_run(
+                run_id, of_type=DagsterEventType.ASSET_MATERIALIZATION
+            ).records
+            if record.asset_key is not None and record.partition_key is not None
+        }
+
+    def _is_dep_updated(
+        self,
+        provenance: DataProvenance,
+        dep_key: "AssetKeyPartitionKey",
+        materialization: "EventLogRecord",
+    ) -> bool:
         dep_asset = self.asset_graph.get(dep_key.asset_key)
         if dep_key.partition_key is None:
             current_data_version = self._get_current_data_version(key=dep_key)
@@ -513,6 +535,18 @@ class CachingStaleStatusResolver:
                 after_cursor=cursor,
             )
             if updated_record:
+                # A range shares a pre-run input cursor. For a self-dependency within
+                # the range, the baseline is the partition produced by that run.
+                if dep_key.asset_key == materialization.asset_key:
+                    if updated_record.run_id == materialization.run_id:
+                        return False
+                    versions = self._get_run_partition_versions(run_id=materialization.run_id)
+                    if dep_key in versions:
+                        return self._data_versions_differ(
+                            versions[dep_key],
+                            extract_data_version_from_entry(updated_record.event_log_entry),
+                        )
+
                 previous_record = self._instance.get_latest_data_version_record(
                     dep_key.asset_key,
                     dep_asset.is_external,
@@ -564,7 +598,6 @@ class CachingStaleStatusResolver:
 
         asset_deps = self.asset_graph.get(key.asset_key).parent_keys
 
-        # only used if no provenance available
         materialization = check.not_none(self._get_latest_data_version_record(key=key))
         materialization_time = materialization.timestamp
 
@@ -597,7 +630,7 @@ class CachingStaleStatusResolver:
                         f"has a new dependency on {dep_key.asset_key.to_user_string()}",
                         dep_key,
                     )
-                elif self._is_dep_updated(provenance, dep_key):
+                elif self._is_dep_updated(provenance, dep_key, materialization):
                     report_data_version = (
                         dep_asset.code_version is not None
                         or self._is_current_data_version_user_provided(key=dep_key)
