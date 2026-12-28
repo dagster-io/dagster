@@ -303,6 +303,11 @@ def configure_loggers(
             },
         },
         "loggers": {
+            "dagster.daemon": {
+                "handlers": [handler],
+                "level": log_level,
+                "propagate": False,
+            },
             "dagster": {
                 "handlers": [handler],
                 "level": log_level,
@@ -316,6 +321,7 @@ def configure_loggers(
             "dagster-webserver": {
                 "handlers": [handler],
                 "level": log_level,
+                "propagate": False,
             },
         },
     }

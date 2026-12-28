@@ -1,4 +1,5 @@
 import json
+import logging
 from contextlib import contextmanager
 
 import dagster as dg
@@ -9,7 +10,7 @@ from dagster._daemon.cli import run_command
 from dagster._daemon.controller import daemon_controller_from_instance
 from dagster._daemon.daemon import BackfillDaemon, SchedulerDaemon
 from dagster._daemon.run_coordinator.queued_run_coordinator_daemon import QueuedRunCoordinatorDaemon
-from dagster._utils.log import get_structlog_json_formatter
+from dagster._utils.log import configure_loggers
 
 
 @pytest.mark.parametrize("daemon", ["backfills", "schedules", "sensors"])
@@ -76,19 +77,17 @@ def test_ephemeral_instance():
         runner.invoke(run_command, env={"DAGSTER_HOME": ""}, catch_exceptions=False)
 
 
-def test_daemon_json_logs(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # https://github.com/pytest-dev/pytest/issues/2987#issuecomment-1460509126
-    #
-    # pytest captures log records using their handler. However, as a side-effect, this prevents
-    # Dagster's log formatting from being applied in a unit test.
-    #
-    # To test the formatting, we monkeypatch the handler's formatter to use the same formatter as
-    # the one used by Dagster when enabling JSON log format.
-    monkeypatch.setattr(caplog.handler, "formatter", get_structlog_json_formatter())
+@pytest.fixture
+def isolated_loggers(monkeypatch: pytest.MonkeyPatch) -> None:
+    # configure_loggers() attaches handlers to the stdout stream that capsys closes
+    # after this test. Use a temporary registry of named loggers so later tests
+    # don't write to that closed stream. Keep the root logger so caplog can still
+    # detect records that propagate to it.
+    monkeypatch.setattr(logging.Logger, "manager", logging.Manager(logging.root))
 
+
+@pytest.mark.usefixtures("isolated_loggers")
+def test_daemon_json_logs(capsys: pytest.CaptureFixture[str]) -> None:
     with (
         dg.instance_for_test() as instance,
         daemon_controller_from_instance(
@@ -97,10 +96,24 @@ def test_daemon_json_logs(
             log_format="json",
         ),
     ):
-        lines = [line for line in caplog.text.split("\n") if line]
+        lines = [line for line in capsys.readouterr().out.splitlines() if line]
 
         assert lines
         assert [json.loads(line) for line in lines]
+
+
+@pytest.mark.usefixtures("isolated_loggers")
+@pytest.mark.parametrize("logger_name", ["dagster.daemon", "dagster-webserver"])
+def test_logs_are_emitted_once(
+    logger_name: str,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_loggers()
+    logging.getLogger(logger_name).warning("test message")
+
+    assert capsys.readouterr().out.count("test message") == 1
+    assert "test message" not in caplog.messages
 
 
 def test_daemon_rich_logs() -> None:

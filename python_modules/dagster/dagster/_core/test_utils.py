@@ -585,7 +585,14 @@ def create_test_daemon_workspace_context(
     from dagster._daemon.controller import create_daemon_grpc_server_registry
 
     configure_loggers()
-    with create_daemon_grpc_server_registry(instance) as grpc_server_registry:
+    # configure_loggers() replaces handlers after pytest has started capturing logs.
+    # Let caplog capture daemon records at the root without printing them twice.
+    daemon_logger = logging.getLogger("dagster.daemon")
+    with (
+        unittest.mock.patch.object(daemon_logger, "handlers", []),
+        unittest.mock.patch.object(daemon_logger, "propagate", True),
+        create_daemon_grpc_server_registry(instance) as grpc_server_registry,
+    ):
         with WorkspaceProcessContext(
             instance,
             workspace_load_target,
