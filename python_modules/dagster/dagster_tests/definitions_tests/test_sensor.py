@@ -241,3 +241,23 @@ def test_sensor_metadata_preserved_through_with_definition_metadata_update():
     updated_base_sensor = defs.get_sensor_def("test_base_sensor")
     assert updated_base_sensor.metadata["standard"].value == "sensor"
     assert updated_base_sensor.sensor_type == SensorType.STANDARD
+
+
+def test_run_status_sensor_multiple_statuses():
+    @dg.run_status_sensor(
+        run_status=[
+            dg.DagsterRunStatus.SUCCESS,
+            dg.DagsterRunStatus.FAILURE,
+            dg.DagsterRunStatus.SUCCESS,
+        ]
+    )
+    def multi(_):
+        pass
+
+    assert multi.sensor_type == SensorType.RUN_STATUS
+
+    with pytest.raises(dg.DagsterInvalidDefinitionError, match="empty"):
+
+        @dg.run_status_sensor(run_status=[])
+        def empty(_):
+            pass

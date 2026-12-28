@@ -144,6 +144,9 @@ def test_run_status_sensor(
         started_sensor = remote_repo.get_sensor("my_job_started_sensor")
         instance.start_sensor(started_sensor)
 
+        multi_sensor = remote_repo.get_sensor("my_job_success_or_failure_sensor")
+        instance.start_sensor(multi_sensor)
+
         state = instance.get_instigator_state(
             started_sensor.get_remote_origin_id(), started_sensor.selector_id
         )
@@ -207,6 +210,10 @@ def test_run_status_sensor(
             TickStatus.SUCCESS,
         )
 
+        ticks = instance.get_ticks(multi_sensor.get_remote_origin_id(), multi_sensor.selector_id)
+        assert len(ticks) == 2
+        validate_tick(ticks[0], multi_sensor, freeze_datetime, TickStatus.SUCCESS)
+
     with freeze_time(freeze_datetime):
         remote_job = remote_repo.get_full_job("foo_job")
         run = instance.create_run_for_job(
@@ -250,6 +257,14 @@ def test_run_status_sensor(
 
         assert 'Sensor "my_job_started_sensor" acted on run status STARTED of run' in caplog.text
         assert 'Sensor "my_job_success_sensor" acted on run status SUCCESS of run' in caplog.text
+
+        ticks = instance.get_ticks(multi_sensor.get_remote_origin_id(), multi_sensor.selector_id)
+        assert len(ticks) == 3
+        validate_tick(ticks[0], multi_sensor, freeze_datetime, TickStatus.SUCCESS)
+        assert (
+            'Sensor "my_job_success_or_failure_sensor" acted on run status SUCCESS of run'
+            in caplog.text
+        )
 
 
 def test_run_failure_sensor(
