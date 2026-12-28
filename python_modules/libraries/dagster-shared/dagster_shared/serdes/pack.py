@@ -152,9 +152,11 @@ def _make_hashable(val: Any) -> Any:
             return oid
         # Only bare mapping dicts reach here — @record instances are already
         # replaced with __oid__ refs (fast-pathed above) by the time _make_hashable runs.
-        return tuple(sorted((k, _make_hashable(v)) for k, v in val.items()))
+        # Tag the container type: a mapping and a list flatten to the same tuple otherwise, so
+        # ``{}`` and ``[]`` shared a dedup row, and so did ``{"a": 1}`` and ``[["a", 1]]``.
+        return (dict, tuple(sorted((k, _make_hashable(v)) for k, v in val.items())))
     if isinstance(val, list):
-        return tuple(_make_hashable(v) for v in val)
+        return (list, tuple(_make_hashable(v) for v in val))
     if isinstance(val, bool):
         # ``True == 1 == 1.0`` and they hash alike, so tag bools with their type to keep them from
         # sharing a dedup row with an equal int.
