@@ -163,6 +163,49 @@ def test_failed_refresh_preserves_previous_rows(tmp_path, schema):
         ]
 
 
+def test_failed_partition_refresh_preserves_previous_rows(tmp_path):
+    database = str(tmp_path / "partitioned_invoice.duckdb")
+    manager = DuckDBPolarsIOManager(database=database)
+    partitions = StaticPartitionsDefinition(["east", "west"])
+
+    def refresh(region: str, amount: str, precision: int):
+        @asset(partitions_def=partitions, metadata={"partition_expr": "region"})
+        def invoices(context: AssetExecutionContext) -> pl.DataFrame:
+            return pl.DataFrame(
+                {
+                    "region": [context.partition_key],
+                    "amount": pl.Series([Decimal(amount)], dtype=pl.Decimal(precision, 2)),
+                }
+            )
+
+        return materialize(
+            [invoices],
+            partition_key=region,
+            resources={"io_manager": manager},
+            raise_on_error=False,
+        )
+
+    assert refresh("east", "12.31", 12).success
+    assert refresh("west", "32.15", 12).success
+    assert not refresh("east", "1234567890123.45", 20).success
+    with duckdb.connect(database, config={"custom_user_agent": "dagster"}) as connection:
+        assert connection.execute(
+            "SELECT region, amount FROM public.invoices ORDER BY region"
+        ).fetchall() == [
+            ("east", Decimal("12.31")),
+            ("west", Decimal("32.15")),
+        ]
+
+    assert refresh("east", "22.30", 12).success
+    with duckdb.connect(database, config={"custom_user_agent": "dagster"}) as connection:
+        assert connection.execute(
+            "SELECT region, amount FROM public.invoices ORDER BY region"
+        ).fetchall() == [
+            ("east", Decimal("22.30")),
+            ("west", Decimal("32.15")),
+        ]
+
+
 def test_first_write_with_distinct_unicode_schema(tmp_path):
     database = str(tmp_path / "invoice.duckdb")
     with duckdb.connect(database) as connection:
