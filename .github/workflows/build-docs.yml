@@ -31,22 +31,6 @@ jobs:
     runs-on: ubuntu-latest
     # Deploy to Vercel Previews on pull request, push to master branch
     steps:
-      - name: Get branch preview subdomain
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-          REF_NAME: ${{ github.ref_name }}
-        if: |
-          github.event_name == 'pull_request' || (
-            github.event_name == 'push' && (
-              github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release-')
-            )
-          )
-        run: |
-          BRANCH_PREVIEW_SUBDOMAIN=$(echo "${HEAD_REF:-$REF_NAME}" | sed -e 's/[^a-zA-Z0-9-]/-/g; s/^-*//; s/-*$//' | cut -c1-63)
-          BRANCH_PREVIEW_SUBDOMAIN=$(echo $BRANCH_PREVIEW_SUBDOMAIN | sed 's/--/-/g; s/-$//')
-          echo "$BRANCH_PREVIEW_SUBDOMAIN"
-          echo "BRANCH_PREVIEW_SUBDOMAIN=$BRANCH_PREVIEW_SUBDOMAIN" >> "${GITHUB_ENV}"
-
       - name: Get fetch depth
         run: |
           if [[ ${{ github.event_name }} == 'pull_request' ]]; then
@@ -90,7 +74,8 @@ jobs:
         env:
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
-      # Commits to pull requests result in preview deployments
+      # Commits to pull requests result in preview deployments on their `vercel.app` URL,
+      # which Vercel serves with `noindex`
       - name: Publish Preview to Vercel
         uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
         if: |
@@ -103,7 +88,6 @@ jobs:
           vercel-version: latest
           github-token: ${{ secrets.GITHUB_TOKEN }}
           scope: ${{ secrets.VERCEL_DOCS_ORG_ID }}
-          alias-domains: ${{ env.BRANCH_PREVIEW_SUBDOMAIN }}.archive.dagster-docs.io
 
       # Pushes to `master` result in a preview deployment with the `main.` domain alias
       #

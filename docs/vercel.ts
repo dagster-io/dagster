@@ -2,6 +2,15 @@ import {routes, type VercelConfig} from '@vercel/config/v1';
 
 const oldDocsHost = {has: [{type: 'host' as const, value: 'docs.dagster.io'}]};
 
+const archiveHost = {has: [{type: 'host' as const, value: '.*\\.archive\\.dagster-docs\\.io'}]};
+// The wildcard archive domain serves production for any name without its own deployment.
+// Temporary redirects, since a name can be given its own deployment later.
+const unassignedArchiveRedirect = {
+  ...archiveHost,
+  permanent: false,
+  missing: [{type: 'host' as const, value: '(main|release-\\d+-\\d+-\\d+)\\.archive\\.dagster-docs\\.io'}],
+};
+
 export const config: VercelConfig = {
   buildCommand: "echo 'Starting build...' && yarn build-api-docs && yarn build-kinds-tags && yarn build",
   cleanUrls: true,
@@ -14,12 +23,18 @@ export const config: VercelConfig = {
   bulkRedirectsPath: 'redirects',
   // The site is served under dagster.io/docs, but Docusaurus emits files at the build root.
   rewrites: [routes.rewrite('/docs/:path*', '/:path*')],
+  // A header rather than a meta tag, so it also covers llms.txt and the markdown copies of pages.
+  headers: [routes.header('/(.*)', [{key: 'X-Robots-Tag', value: 'noindex'}], archiveHost)],
   redirects: [
     // `/:path*` doesn't catch `/`, and paths already under `/docs` must not get a second prefix.
     routes.redirect('/', 'https://dagster.io/docs', oldDocsHost),
     routes.redirect('/docs', 'https://dagster.io/docs', oldDocsHost),
     routes.redirect('/docs/:path*', 'https://dagster.io/docs/:path*', oldDocsHost),
     routes.redirect('/:path*', 'https://dagster.io/docs/:path*', oldDocsHost),
+    routes.redirect('/', 'https://dagster.io/docs', unassignedArchiveRedirect),
+    routes.redirect('/docs', 'https://dagster.io/docs', unassignedArchiveRedirect),
+    routes.redirect('/docs/:path*', 'https://dagster.io/docs/:path*', unassignedArchiveRedirect),
+    routes.redirect('/:path*', 'https://dagster.io/docs/:path*', unassignedArchiveRedirect),
     routes.redirect('/', '/docs'),
 
     /**

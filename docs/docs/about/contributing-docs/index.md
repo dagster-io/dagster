@@ -126,6 +126,10 @@ These versions are accessible through the navigation bar as external links. See 
 
 To validate the dropdown menu, you can run `VERCEL_ENV=preview yarn start`.
 
+Every `*.archive.dagster-docs.io` host is served with an `X-Robots-Tag: noindex` header, so that search engines and AI tools use the current docs on `dagster.io/docs`. Any address other than `main` or a release version such as `release-1-9-13` that has no deployment of its own redirects to the same page on `dagster.io/docs`. Both rules are in `vercel.ts`, and only apply to deployments built with them.
+
+Pull request previews use the `vercel.app` URL that is posted as a comment on the pull request. Vercel adds the `noindex` header to those URLs automatically.
+
 ## Production deployment
 
 This site is built and deployed using Vercel.
