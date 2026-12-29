@@ -10,7 +10,7 @@ from dagster_pandas.constraints import (
     UniqueColumnConstraint,
 )
 from dagster_pandas.validation import PandasColumn, validate_constraints
-from pandas import DataFrame, Timestamp
+from pandas import DataFrame, Timestamp, to_datetime
 
 
 def test_validate_constraints_ok():
@@ -220,3 +220,16 @@ def test_datetime_column_with_tz_validation_fails_when_incorrect_tz():
                 PandasColumn.datetime_column("datetime_utc", tz="UTC"),
             ],
         )
+
+
+@pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
+def test_datetime_column_accepts_every_datetime_unit(unit):
+    naive = DataFrame({"t": to_datetime(["2020-01-01", "2020-01-02"]).as_unit(unit)})
+    aware = DataFrame({"t": naive["t"].dt.tz_localize("UTC")})
+
+    assert PandasColumn.datetime_column("t").validate(naive) is None
+    assert PandasColumn.datetime_column("t", tz="UTC").validate(aware) is None
+    with pytest.raises(ConstraintViolationException):
+        PandasColumn.datetime_column("t").validate(aware)
+    with pytest.raises(ConstraintViolationException):
+        PandasColumn.datetime_column("t", tz="Europe/Dublin").validate(aware)
