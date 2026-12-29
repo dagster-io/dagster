@@ -856,10 +856,11 @@ class ColumnRangeConstraintWithMetadata(ColumnConstraintWithMetadata):
         self.columns = columns
 
     def validate(self, data, *args, **kwargs):
-        if self.columns is None:
-            self.columns = list(data.columns)
-        self.columns.extend(args)
-        return super().validate(data, *self.columns, **kwargs)
+        # Build the column list per call: storing it on the constraint would check
+        # the first dataframe's columns on every later one.
+        columns = list(data.columns) if self.columns is None else list(self.columns)
+        columns.extend(args)
+        return super().validate(data, *columns, **kwargs)
 
 
 class ColumnConstraint(Constraint):
