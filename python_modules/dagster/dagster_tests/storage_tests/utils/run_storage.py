@@ -23,7 +23,8 @@ from dagster._core.storage.event_log import InMemoryEventLogStorage
 from dagster._core.storage.noop_compute_log_manager import NoOpComputeLogManager
 from dagster._core.storage.root import LocalArtifactStorage
 from dagster._core.storage.runs.base import RunStorage
-from dagster._core.storage.runs.migration import REQUIRED_DATA_MIGRATIONS
+from dagster._core.storage.runs.migration import REQUIRED_DATA_MIGRATIONS, RUN_PARTITIONS
+from dagster._core.storage.runs.schema import RunsTable
 from dagster._core.storage.runs.sql_run_storage import SqlRunStorage
 from dagster._core.storage.tags import (
     BACKFILL_ID_TAG,
@@ -1367,6 +1368,85 @@ class TestRunStorage:
         )
         storage.add_daemon_heartbeat(added_heartbeat)
         storage.wipe_daemon_heartbeats()
+
+    def test_run_backfill_and_partition_filters(self, storage: RunStorage):
+        def add_run(tags):
+            run = create_dagster_run(tags=tags)
+            storage.add_run(run)
+            return run.run_id
+
+        first = add_run({BACKFILL_ID_TAG: "first", PARTITION_NAME_TAG: "a"})
+        second = add_run({BACKFILL_ID_TAG: "second", PARTITION_NAME_TAG: "a"})
+        other = add_run({BACKFILL_ID_TAG: "first", PARTITION_NAME_TAG: "b"})
+        no_key = add_run({BACKFILL_ID_TAG: "first"})
+        add_run({})
+
+        assert set(storage.get_run_ids(dg.RunsFilter(partitions=["a"]))) == {first, second}
+        assert storage.get_runs_count(dg.RunsFilter(backfill_id="first")) == 3
+        filters = dg.RunsFilter.for_backfill("first", partitions=["a"])
+        assert [record.dagster_run.run_id for record in storage.get_run_records(filters)] == [first]
+        assert {run.run_id for run in storage.get_runs(dg.RunsFilter.for_backfill("first"))} == {
+            first,
+            other,
+            no_key,
+        }
+        assert not storage.get_run_ids(dg.RunsFilter(partitions=[]))
+
+        storage.add_run_tags(other, {BACKFILL_ID_TAG: "second"})
+        assert set(storage.get_run_ids(dg.RunsFilter.for_backfill("second"))) == {second, other}
+
+    def test_run_backfill_filter_before_migration(self, storage, monkeypatch):
+        if not isinstance(storage, SqlRunStorage):
+            return
+
+        run = create_dagster_run(tags={BACKFILL_ID_TAG: "first"})
+        monkeypatch.setattr(storage, "has_backfill_id_column", lambda: False)
+        monkeypatch.setattr(storage, "has_built_index", lambda name: False)
+        storage.add_run(run)
+        storage.add_run(create_dagster_run(tags={BACKFILL_ID_TAG: "second"}))
+        assert storage.get_run_ids(dg.RunsFilter.for_backfill("first")) == [run.run_id]
+
+    def test_run_partition_filter_before_migration(self, storage, monkeypatch):
+        if not isinstance(storage, SqlRunStorage):
+            return
+
+        run = create_dagster_run(tags={BACKFILL_ID_TAG: "first", PARTITION_NAME_TAG: "a"})
+        storage.add_run(run)
+        storage.add_run(
+            create_dagster_run(tags={BACKFILL_ID_TAG: "second", PARTITION_NAME_TAG: "a"})
+        )
+        storage.add_run(
+            create_dagster_run(tags={BACKFILL_ID_TAG: "first", PARTITION_NAME_TAG: "b"})
+        )
+
+        # Before migration the partition key is only available in run_tags.
+        with storage.connect() as conn:
+            conn.execute(RunsTable.update().values(partition=None))
+        monkeypatch.setattr(storage, "has_built_index", lambda name: name != RUN_PARTITIONS)
+
+        filters = dg.RunsFilter.for_backfill("first", partitions=["a"])
+        assert storage.get_run_ids(filters) == [run.run_id]
+        assert storage.get_runs_count(dg.RunsFilter(partitions=["a"])) == 2
+        assert not storage.get_run_ids(dg.RunsFilter(partitions=[]))
+
+    def test_run_filter_tag_fallback_preserves_explicit_tags(self, storage, monkeypatch):
+        if not isinstance(storage, SqlRunStorage):
+            return
+
+        monkeypatch.setattr(storage, "has_built_index", lambda name: False)
+        tags = {BACKFILL_ID_TAG: "first", PARTITION_NAME_TAG: "a"}
+        run = create_dagster_run(tags=tags)
+        storage.add_run(run)
+        storage.add_run(create_dagster_run(tags={**tags, PARTITION_NAME_TAG: "b"}))
+
+        filters = dg.RunsFilter(
+            backfill_id="first", partitions=["a", "b"], tags={PARTITION_NAME_TAG: ["a", "c"]}
+        )
+        assert storage.get_run_ids(filters) == [run.run_id]
+        assert filters.tags == {PARTITION_NAME_TAG: ["a", "c"]}
+        assert not storage.get_run_ids(
+            dg.RunsFilter(backfill_id="first", tags={BACKFILL_ID_TAG: "second"})
+        )
 
     def test_get_runs_not_in_backfills(self, storage: RunStorage):
         origin = self.fake_partition_set_origin("fake_partition_set")

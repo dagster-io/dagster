@@ -385,7 +385,34 @@ class SqlRunStorage(RunStorage):
                 RunsTable.c.create_timestamp < filters.created_before.replace(tzinfo=None)
             )
 
+        if filters.backfill_id is not None:
+            # Dagster 1.9.0 introduced the migration that populates runs.backfill_id.
+            if self.has_built_index(RUN_BACKFILL_ID):
+                query = query.where(RunsTable.c.backfill_id == filters.backfill_id)
+            else:
+                runs_in_backfill = db_select([RunTagsTable.c.run_id]).where(
+                    db.and_(
+                        RunTagsTable.c.key == BACKFILL_ID_TAG,
+                        RunTagsTable.c.value == filters.backfill_id,
+                    )
+                )
+                query = query.where(RunsTable.c.run_id.in_(runs_in_backfill))
+
+        if filters.partitions is not None:
+            # Dagster 0.10.0 introduced the migration that populates runs.partition.
+            if self.has_built_index(RUN_PARTITIONS):
+                query = query.where(RunsTable.c.partition.in_(filters.partitions))
+            else:
+                runs_in_partitions = db_select([RunTagsTable.c.run_id]).where(
+                    db.and_(
+                        RunTagsTable.c.key == PARTITION_NAME_TAG,
+                        RunTagsTable.c.value.in_(filters.partitions),
+                    )
+                )
+                query = query.where(RunsTable.c.run_id.in_(runs_in_partitions))
+
         if filters.exclude_subruns:
+            # Dagster 1.9.0 introduced the migration that populates runs.backfill_id.
             if self.has_built_index(RUN_BACKFILL_ID):
                 query = query.where(RunsTable.c.backfill_id.is_(None))
             else:
@@ -569,17 +596,17 @@ class SqlRunStorage(RunStorage):
         partition = all_tags.get(PARTITION_NAME_TAG)
         partition_set = all_tags.get(PARTITION_SET_TAG)
 
+        values = {
+            "run_body": serialize_value(run.with_tags(all_tags)),
+            "partition": partition,
+            "partition_set": partition_set,
+            "update_timestamp": get_current_datetime(),
+        }
+        if BACKFILL_ID_TAG in new_tags and self.has_backfill_id_column():
+            values["backfill_id"] = new_tags[BACKFILL_ID_TAG]
+
         with self.connect() as conn:
-            conn.execute(
-                RunsTable.update()
-                .where(RunsTable.c.run_id == run_id)
-                .values(
-                    run_body=serialize_value(run.with_tags(merge_dicts(current_tags, new_tags))),
-                    partition=partition,
-                    partition_set=partition_set,
-                    update_timestamp=get_current_datetime(),
-                )
-            )
+            conn.execute(RunsTable.update().where(RunsTable.c.run_id == run_id).values(**values))
 
             current_tags_set = set(current_tags.keys())
             new_tags_set = set(new_tags.keys())

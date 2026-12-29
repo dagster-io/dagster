@@ -242,10 +242,15 @@ def _get_partitions_chunk(
         index = partition_names.index(backfill_job.last_submitted_partition_name)
         partition_names = partition_names[index + 1 :]
 
-    # for idempotence, fetch all runs with the current backfill id
-    backfill_runs = instance.get_runs(
-        RunsFilter(tags=DagsterRun.tags_for_backfill_id(backfill_job.backfill_id))
-    )
+    # A previous attempt may have submitted runs before persisting its checkpoint.
+    partitions_chunk = partition_names[:chunk_size]
+    if backfill_policy and backfill_policy.max_partitions_per_run != 1:
+        # Range boundaries depend on all remaining partitions.
+        filters = RunsFilter.for_backfill(backfill_job.backfill_id)
+    else:
+        filters = RunsFilter.for_backfill(backfill_job.backfill_id, partitions=partitions_chunk)
+    backfill_runs = instance.get_runs(filters)
+
     # fetching the partitions def of a legacy dynamic partitioned op-job will raise an error
     # so guard against it by checking if the partitions def exists first
     partitions_def = (
@@ -309,7 +314,6 @@ def _get_partitions_chunk(
         to_submit = ranges_to_launch
     else:
         has_more = chunk_size < len(partition_names)
-        partitions_chunk = partition_names[:chunk_size]
         next_checkpoint = partitions_chunk[-1]
         to_skip = set(partitions_chunk).intersection(completed_partitions)
         if to_skip:
