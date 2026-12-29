@@ -133,9 +133,8 @@ def execute_job_backfill_iteration(
         if has_more:
             # refetch, in case the backfill was updated in the meantime
             backfill = cast("PartitionBackfill", instance.get_backfill(backfill.backfill_id))
-            instance.update_backfill(
-                backfill.with_partition_checkpoint(checkpoint).with_failure_count(0)
-            )
+            backfill = backfill.with_partition_checkpoint(checkpoint).with_failure_count(0)
+            instance.update_backfill(backfill)
             time.sleep(CHECKPOINT_INTERVAL)
         else:
             unfinished_runs = instance.get_run_ids(
