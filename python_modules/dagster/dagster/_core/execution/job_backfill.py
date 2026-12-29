@@ -29,6 +29,7 @@ from dagster._core.storage.dagster_run import (
 from dagster._core.storage.tags import (
     ASSET_PARTITION_RANGE_END_TAG,
     ASSET_PARTITION_RANGE_START_TAG,
+    MULTIDIMENSIONAL_PARTITION_PREFIX,
     PARENT_RUN_ID_TAG,
     PARTITION_NAME_TAG,
     PARTITION_SET_TAG,
@@ -397,10 +398,12 @@ def submit_backfill_runs(
 
         run_config = partition_set_run_config or backfill_job.run_config or {}
 
+        # The first partition's own key must not end up on the run. For a multi-partitioned job it is
+        # also stored in one tag per dimension, and those take precedence over the range tags.
         tags = {
             k: v
             for k, v in partition_set_execution_data.partition_data[0].tags.items()
-            if k != PARTITION_NAME_TAG
+            if k != PARTITION_NAME_TAG and not k.startswith(MULTIDIMENSIONAL_PARTITION_PREFIX)
         }
         run_config_by_key_or_range = {r: run_config for r in partition_names_or_ranges}
         tags_by_key_or_range = {

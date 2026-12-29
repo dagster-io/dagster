@@ -610,6 +610,10 @@ def the_repo():
             selection=[bp_none],
         ),
         dg.define_asset_job(
+            "multi_partitioned_single_run_asset_job",
+            selection=[multi_partitioned_asset_with_single_run_bp],
+        ),
+        dg.define_asset_job(
             "standard_partitioned_asset_job",
             selection=AssetSelection.assets("foo", "a1", "bar"),
         ),
@@ -3141,6 +3145,40 @@ def test_asset_job_backfill_single_run(
     assert run.tags[ASSET_PARTITION_RANGE_START_TAG] == "a"
     assert run.tags[ASSET_PARTITION_RANGE_END_TAG] == "d"
     assert run.tags["alpha"] == "beta"
+
+
+def test_multi_partitioned_asset_job_backfill_single_run(
+    instance: DagsterInstance,
+    workspace_context: WorkspaceProcessContext,
+    remote_repo: RemoteRepository,
+):
+    partition_set = remote_repo.get_partition_set(
+        "multi_partitioned_single_run_asset_job_partition_set"
+    )
+    partition_names = ["2023-01-01|x", "2023-01-01|y", "2023-01-01|z"]
+    instance.add_backfill(
+        PartitionBackfill(
+            backfill_id="simple",
+            partition_set_origin=partition_set.get_remote_origin(),
+            status=BulkActionStatus.REQUESTED,
+            partition_names=partition_names,
+            from_failure=False,
+            reexecution_steps=None,
+            tags=None,
+            backfill_timestamp=get_current_timestamp(),
+        )
+    )
+    list(execute_backfill_iteration(workspace_context, get_default_daemon_logger("BackfillDaemon")))
+
+    assert instance.get_runs_count() == 1
+    run = instance.get_runs()[0]
+    assert run.tags[ASSET_PARTITION_RANGE_START_TAG] == "2023-01-01|x"
+    assert run.tags[ASSET_PARTITION_RANGE_END_TAG] == "2023-01-01|z"
+
+    wait_for_all_runs_to_finish(instance, timeout=30)
+    assert instance.get_materialized_partitions(
+        multi_partitioned_asset_with_single_run_bp.key
+    ) == set(partition_names)
 
 
 def test_asset_job_backfill_single_run_multiple_iterations(
