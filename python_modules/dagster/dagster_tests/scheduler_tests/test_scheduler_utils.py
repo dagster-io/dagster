@@ -37,7 +37,9 @@ def test_has_nonzero_minute_offset(timezone: str, expected: bool) -> None:
     has_nonzero_minute_offset.cache_clear()
 
 
-def test_has_nonzero_minute_offset_does_not_depend_on_the_current_date(monkeypatch) -> None:
+def test_has_nonzero_minute_offset_does_not_depend_on_the_current_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Australia/Lord_Howe is +11:00 in January and +10:30 in July.
 
     The answer must not depend on today's date. The old implementation read the wall clock,
@@ -46,7 +48,7 @@ def test_has_nonzero_minute_offset_does_not_depend_on_the_current_date(monkeypat
 
     class _JanuaryDatetime(datetime.datetime):
         @classmethod
-        def now(cls, tz=None):
+        def now(cls, tz: datetime.tzinfo | None = None) -> "_JanuaryDatetime":
             return cls(2026, 1, 15, 12, tzinfo=tz)
 
     monkeypatch.setattr(
