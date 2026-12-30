@@ -6,7 +6,7 @@ last_update:
 sidebar_position: 20
 ---
 
-We will be working with the API for the National Renewable Energy Laboratory ([NREL](https://www.nrel.gov)). This API allows us to find nearby alternative fuel stations. To use this API, we need to provide our latitude and longitude and some information about our vehicle. Trying to make this user friendly, we might want to put an AI in front to translate free text into the information we need.
+We will be working with the API for the National Renewable Energy Laboratory ([NREL](https://www.nlr.gov)). This API allows us to find nearby alternative fuel stations. To use this API, we need to provide our latitude and longitude and some information about our vehicle. Trying to make this user friendly, we might want to put an AI in front to translate free text into the information we need.
 
 Using AI models like Claude, we can get coordinates based on an address as well as parse information out on our vehicle. For example if we told it: "I'm near the The Art Institute of Chicago and driving a Kia EV9, what are my coordinates and my vehicle type?", it will provide an answer that may sound like this:
 
