@@ -33,6 +33,32 @@ Jobs are loaded automatically with [`dg`](/api/clis) and there is no need to exp
 
 ## Testing asset jobs
 
+The object returned by `define_asset_job` describes an asset selection. Resolve it against the assets in your `Definitions` before calling `execute_in_process`. For example, this test checks the output of a downstream asset and includes its upstream dependency in the job:
+
+```python
+import dagster as dg
+
+
+@dg.asset
+def prices():
+    return [3, 5]
+
+
+@dg.asset
+def total(prices):
+    return sum(prices)
+
+
+def test_total_job():
+    job = dg.define_asset_job("total_job", selection=[prices, total])
+    defs = dg.Definitions(assets=[prices, total], jobs=[job])
+    result = defs.resolve_job_def("total_job").execute_in_process()
+    assert result.success
+    assert result.output_for_node("total") == 8
+```
+
+If your project already exports a `Definitions` object, resolve the job by name on that object to test the selection your project uses.
+
 Dagster has built-in support for testing, including separating business logic from environments and setting explicit expectations on uncontrollable inputs. For more information, see the [testing documentation](/guides/test).
 
 ## Executing asset jobs
