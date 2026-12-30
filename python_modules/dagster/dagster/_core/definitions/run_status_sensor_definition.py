@@ -808,6 +808,7 @@ class RunStatusSensorDefinition(SensorDefinition, IHasInternalInit):
                 else {}
             )
 
+            has_yielded_run_reaction = False
             num_processed_runs = 0
             for event_record in event_records:
                 event_log_entry = event_record.event_log_entry
@@ -949,14 +950,51 @@ class RunStatusSensorDefinition(SensorDefinition, IHasInternalInit):
                                         " SensorResult with a cursor value. The cursor is managed"
                                         " by the sensor and should not be modified by a user."
                                     )
+                                if has_yielded_run_reaction and _is_skip_only_sensor_result(
+                                    sensor_return
+                                ):
+                                    continue
+                                yield sensor_return
+                            elif isinstance(sensor_return, SkipReason):
+                                if has_yielded_run_reaction:
+                                    continue
                                 yield sensor_return
                             elif isinstance(
                                 sensor_return,
-                                (RunRequest, SkipReason, DagsterRunReaction),
+                                (RunRequest, DagsterRunReaction),
                             ):
                                 yield sensor_return
                             else:
-                                yield from sensor_return
+                                iterator = iter(sensor_return)
+                                try:
+                                    first_item = next(iterator)
+                                except StopIteration:
+                                    return
+
+                                if isinstance(first_item, SensorResult) and first_item.cursor:
+                                    raise DagsterInvariantViolationError(
+                                        f"Error in run status sensor {name}: Sensor returned a"
+                                        " SensorResult with a cursor value. The cursor is managed"
+                                        " by the sensor and should not be modified by a user."
+                                    )
+
+                                if has_yielded_run_reaction and (
+                                    isinstance(first_item, SkipReason)
+                                    or (
+                                        isinstance(first_item, SensorResult)
+                                        and _is_skip_only_sensor_result(first_item)
+                                    )
+                                ):
+                                    try:
+                                        second_item = next(iterator)
+                                    except StopIteration:
+                                        continue
+                                    yield first_item
+                                    yield second_item
+                                    yield from iterator
+                                else:
+                                    yield first_item
+                                    yield from iterator
                             return
                 except RunStatusSensorExecutionError as run_status_sensor_execution_error:
                     # When the user code errors, we report error to the sensor tick not the original run.
@@ -974,6 +1012,7 @@ class RunStatusSensorDefinition(SensorDefinition, IHasInternalInit):
                 # The sensor machinery would
                 # * report back to the original run if success
                 # * update cursor and job state
+                has_yielded_run_reaction = True
                 yield DagsterRunReaction(
                     dagster_run=dagster_run,
                     run_status=run_status,
@@ -1209,6 +1248,16 @@ def run_status_sensor(
         )
 
     return inner
+
+
+def _is_skip_only_sensor_result(sensor_result: SensorResult) -> bool:
+    return (
+        sensor_result.skip_reason is not None
+        and not sensor_result.run_requests
+        and not sensor_result.dynamic_partitions_requests
+        and not sensor_result.asset_events
+        and not sensor_result.automation_condition_evaluations
+    )
 
 
 def _job_names_for_monitored(

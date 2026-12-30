@@ -7,6 +7,7 @@ from unittest import mock
 import dagster as dg
 import pytest
 from dagster import AssetSelection, DagsterInstance, DagsterRunStatus, RunRequest, asset_sensor
+from dagster._check import CheckError
 from dagster._core.definitions.metadata import MetadataValue
 from dagster._core.storage.tags import PARTITION_NAME_TAG
 
@@ -1936,3 +1937,220 @@ def test_run_status_sensor_eval_tick_testing() -> None:
 
     # assert the expected response amongst sensors
     assert requested_jobs == {"job_1", "job_2"}
+
+
+def test_run_status_sensor_mixed_reaction_and_skip_reason() -> None:
+    @dg.op
+    def fail_op():
+        raise Exception("OOPS")
+
+    @dg.job
+    def fail_job():
+        fail_op()
+
+    seen_run_ids: list[str] = []
+
+    @dg.run_failure_sensor(monitored_jobs=[fail_job], request_job=fail_job)
+    def mixed_failure_sensor(context):
+        seen_run_ids.append(context.dagster_run.run_id)
+        if len(seen_run_ids) == 2:
+            return dg.SkipReason("Skipped second failure")
+
+    with dg.instance_for_test() as instance:
+        init_data = mixed_failure_sensor.evaluate_tick(dg.build_sensor_context(instance=instance))
+        assert init_data.cursor is not None
+
+        res1 = fail_job.execute_in_process(instance=instance, raise_on_error=False)
+        res2 = fail_job.execute_in_process(instance=instance, raise_on_error=False)
+        res3 = fail_job.execute_in_process(instance=instance, raise_on_error=False)
+
+        tick_data = mixed_failure_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=init_data.cursor)
+        )
+        assert seen_run_ids == [res1.run_id, res2.run_id, res3.run_id]
+        assert tick_data.skip_message is None
+        assert tick_data.dagster_run_reactions is not None
+        assert [r.dagster_run.run_id for r in tick_data.dagster_run_reactions if r.dagster_run] == [
+            res1.run_id,
+            res3.run_id,
+        ]
+        assert tick_data.cursor != init_data.cursor
+
+        # Next tick should not re-process any of the three runs
+        next_tick_data = mixed_failure_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=tick_data.cursor)
+        )
+        assert seen_run_ids == [res1.run_id, res2.run_id, res3.run_id]
+        assert not next_tick_data.dagster_run_reactions
+
+
+def test_run_status_sensor_skip_first_then_react_next_tick() -> None:
+    @dg.job
+    def ok_job(): ...
+
+    seen_run_ids: list[str] = []
+
+    @dg.run_status_sensor(run_status=DagsterRunStatus.SUCCESS, monitored_jobs=[ok_job])
+    def skip_first_sensor(context):
+        seen_run_ids.append(context.dagster_run.run_id)
+        if len(seen_run_ids) == 1:
+            return dg.SkipReason("Skipped first run")
+
+    with dg.instance_for_test() as instance:
+        init_data = skip_first_sensor.evaluate_tick(dg.build_sensor_context(instance=instance))
+
+        res1 = ok_job.execute_in_process(instance=instance)
+        res2 = ok_job.execute_in_process(instance=instance)
+
+        tick1 = skip_first_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=init_data.cursor)
+        )
+        assert seen_run_ids == [res1.run_id]
+        assert tick1.skip_message == "Skipped first run"
+        assert not tick1.dagster_run_reactions
+
+        tick2 = skip_first_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=tick1.cursor)
+        )
+        assert seen_run_ids == [res1.run_id, res2.run_id]
+        assert tick2.skip_message is None
+        assert tick2.dagster_run_reactions is not None
+        assert [r.dagster_run.run_id for r in tick2.dagster_run_reactions if r.dagster_run] == [
+            res2.run_id
+        ]
+
+
+@pytest.mark.parametrize(
+    "skip_factory",
+    [
+        lambda: dg.SkipReason("Skipped"),
+        lambda: [dg.SkipReason("Skipped")],
+        lambda: (x for x in [dg.SkipReason("Skipped")]),
+        lambda: dg.SensorResult(skip_reason=dg.SkipReason("Skipped")),
+        lambda: (x for x in [dg.SensorResult(skip_reason=dg.SkipReason("Skipped"))]),
+    ],
+)
+def test_run_status_sensor_skip_variants_after_reaction(skip_factory) -> None:
+    @dg.job
+    def ok_job(): ...
+
+    seen_run_ids: list[str] = []
+
+    @dg.run_status_sensor(run_status=DagsterRunStatus.SUCCESS, monitored_jobs=[ok_job])
+    def mixed_sensor(context):
+        seen_run_ids.append(context.dagster_run.run_id)
+        if len(seen_run_ids) == 2:
+            return skip_factory()
+
+    with dg.instance_for_test() as instance:
+        init_data = mixed_sensor.evaluate_tick(dg.build_sensor_context(instance=instance))
+
+        res1 = ok_job.execute_in_process(instance=instance)
+        res2 = ok_job.execute_in_process(instance=instance)
+
+        tick_data = mixed_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=init_data.cursor)
+        )
+        assert seen_run_ids == [res1.run_id, res2.run_id]
+        assert tick_data.skip_message is None
+        assert tick_data.dagster_run_reactions is not None
+        assert [r.dagster_run.run_id for r in tick_data.dagster_run_reactions if r.dagster_run] == [
+            res1.run_id
+        ]
+
+        # Cursor advanced past skipped second run
+        next_tick_data = mixed_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=tick_data.cursor)
+        )
+        assert seen_run_ids == [res1.run_id, res2.run_id]
+        assert not next_tick_data.dagster_run_reactions
+
+
+def test_run_status_sensor_error_reaction_then_skip_reason() -> None:
+    @dg.job
+    def ok_job(): ...
+
+    seen_run_ids: list[str] = []
+
+    @dg.run_status_sensor(run_status=DagsterRunStatus.SUCCESS, monitored_jobs=[ok_job])
+    def error_then_skip_sensor(context):
+        seen_run_ids.append(context.dagster_run.run_id)
+        if len(seen_run_ids) == 1:
+            raise RuntimeError("boom")
+        return dg.SkipReason("Skipped second run")
+
+    with dg.instance_for_test() as instance:
+        init_data = error_then_skip_sensor.evaluate_tick(dg.build_sensor_context(instance=instance))
+
+        res1 = ok_job.execute_in_process(instance=instance)
+        res2 = ok_job.execute_in_process(instance=instance)
+
+        tick_data = error_then_skip_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=init_data.cursor)
+        )
+        assert seen_run_ids == [res1.run_id, res2.run_id]
+        assert tick_data.skip_message is None
+        assert tick_data.dagster_run_reactions is not None
+        assert len(tick_data.dagster_run_reactions) == 1
+        assert tick_data.dagster_run_reactions[0].dagster_run is not None
+        assert tick_data.dagster_run_reactions[0].dagster_run.run_id == res1.run_id
+        assert tick_data.dagster_run_reactions[0].error is not None
+        assert "boom" in tick_data.dagster_run_reactions[0].error.message
+
+
+def test_run_status_sensor_invalid_multiple_skip_reasons_still_raises() -> None:
+    @dg.job
+    def ok_job(): ...
+
+    seen_run_ids: list[str] = []
+
+    @dg.run_status_sensor(run_status=DagsterRunStatus.SUCCESS, monitored_jobs=[ok_job])
+    def invalid_sensor(context):
+        seen_run_ids.append(context.dagster_run.run_id)
+        if len(seen_run_ids) == 2:
+            return [dg.SkipReason("a"), dg.SkipReason("b")]
+
+    with dg.instance_for_test() as instance:
+        init_data = invalid_sensor.evaluate_tick(dg.build_sensor_context(instance=instance))
+
+        ok_job.execute_in_process(instance=instance)
+        ok_job.execute_in_process(instance=instance)
+
+        with pytest.raises(CheckError, match="received both DagsterRunReaction and SkipReason"):
+            invalid_sensor.evaluate_tick(
+                dg.build_sensor_context(instance=instance, cursor=init_data.cursor)
+            )
+
+
+def test_run_status_sensor_generator_yields_request_then_raises() -> None:
+    @dg.job
+    def ok_job(): ...
+
+    @dg.job
+    def target_job(): ...
+
+    @dg.run_status_sensor(
+        run_status=DagsterRunStatus.SUCCESS,
+        monitored_jobs=[ok_job],
+        request_job=target_job,
+    )
+    def yield_then_raise_sensor(context):
+        yield dg.RunRequest(run_key=f"key-{context.dagster_run.run_id}")
+        raise RuntimeError("boom after yield")
+
+    with dg.instance_for_test() as instance:
+        init_data = yield_then_raise_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance)
+        )
+
+        res1 = ok_job.execute_in_process(instance=instance)
+
+        tick_data = yield_then_raise_sensor.evaluate_tick(
+            dg.build_sensor_context(instance=instance, cursor=init_data.cursor)
+        )
+        assert tick_data.run_requests is not None
+        assert [r.run_key for r in tick_data.run_requests] == [f"key-{res1.run_id}"]
+        assert tick_data.dagster_run_reactions is not None
+        assert len(tick_data.dagster_run_reactions) == 1
+        assert tick_data.dagster_run_reactions[0].error is not None
+        assert "boom after yield" in tick_data.dagster_run_reactions[0].error.message
