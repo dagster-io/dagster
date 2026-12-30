@@ -37,8 +37,22 @@ class CroniterShim(_croniter):
 
 @functools.cache
 def has_nonzero_minute_offset(tz_str: str) -> bool:
-    offset = datetime.datetime.now(get_timezone(tz_str)).utcoffset()
-    return offset is not None and (offset.total_seconds() % 3600) != 0
+    """Whether the zone ever uses a UTC offset that is not a whole number of hours.
+
+    This is a property of the zone, not of today's date, so both halves of the year are
+    sampled at fixed dates instead of reading the wall clock. Reading the clock made the
+    cached answer depend on the season the process was started in.
+    """
+    tz = get_timezone(tz_str)
+    for month in (1, 7):
+        offset = (
+            datetime.datetime(2026, month, 1, tzinfo=datetime.timezone.utc)
+            .astimezone(tz)
+            .utcoffset()
+        )
+        if offset is not None and (offset.total_seconds() % 3600) != 0:
+            return True
+    return False
 
 
 def _is_simple_cron(
