@@ -333,13 +333,20 @@ class EmrPySparkStepLauncher(StepLauncher):
         s3 = boto3.resource("s3", region_name=self.region_name)
         try:
             yield from self.wait_for_completion(step_context, s3, run_id, step_key, emr_step_id)
-        except EmrError as emr_error:
-            if self.wait_for_logs:
-                self._log_logs_from_s3(step_context.log, emr_step_id)
-            raise emr_error
+        except EmrError:
+            self._log_step_output_if_enabled(step_context.log, emr_step_id)
+            raise
 
+        self._log_step_output_if_enabled(step_context.log, emr_step_id)
+
+    def _log_step_output_if_enabled(self, log, emr_step_id):
         if self.wait_for_logs:
-            self._log_logs_from_s3(step_context.log, emr_step_id)
+            # The step may already have emitted STEP_SUCCESS. A failure to collect
+            # diagnostics must not change that outcome or mask an EMR error.
+            try:
+                self._log_logs_from_s3(log, emr_step_id)
+            except Exception as exc:
+                log.warning(f"Could not collect logs for EMR step {emr_step_id}: {exc}")
 
     def wait_for_completion(
         self, step_context, s3, run_id, step_key, emr_step_id, check_interval=15
