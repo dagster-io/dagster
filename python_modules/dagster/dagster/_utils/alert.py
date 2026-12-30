@@ -18,6 +18,12 @@ if TYPE_CHECKING:
     )
 
 
+# Seconds to wait for each answer of the mail server. The sensor runs in a worker thread of the
+# code server, and a thread that waits forever is lost. This is shorter than the default timeout
+# of a sensor tick (60 seconds), so that the tick can report the error.
+SMTP_TIMEOUT = 30
+
+
 def _default_failure_email_body(context: "RunFailureSensorContext") -> str:
     from dagster._core.remote_representation.external_data import DEFAULT_MODE_NAME
 
@@ -58,7 +64,7 @@ def send_email_via_ssl(
     smtp_user: str,
 ) -> None:
     context = ssl.create_default_context()
-    with smtplib.SMTP_SSL(smtp_host, smtp_port, context=context) as server:
+    with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=SMTP_TIMEOUT, context=context) as server:
         server.login(smtp_user, email_password)
         server.sendmail(email_from, email_to, message)
 
@@ -73,7 +79,7 @@ def send_email_via_starttls(
     smtp_user: str,
 ) -> None:
     context = ssl.create_default_context()
-    with smtplib.SMTP(smtp_host, smtp_port) as server:
+    with smtplib.SMTP(smtp_host, smtp_port, timeout=SMTP_TIMEOUT) as server:
         server.starttls(context=context)
         server.login(smtp_user, email_password)
         server.sendmail(email_from, email_to, message)
