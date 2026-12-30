@@ -102,6 +102,29 @@ Assets are often objects in systems with hierarchical namespaces, like filesyste
 
 <CodeExample path="docs_snippets/docs_snippets/guides/build/assets/multi_component_asset_key.py" startAfter="start_marker" endBefore="end_marker" title="src/<project_name>/defs/assets.py" />
 
+### Avoid key collisions across code locations
+
+Each materializable asset in a deployment needs a unique asset key. A code location or group name doesn't become part of the key automatically. For example, if two code locations each define an asset named `orders` for different tables, give the assets distinct prefixes:
+
+```python
+import dagster as dg
+
+
+@dg.asset(name="orders", key_prefix=["sales"])
+def sales_orders():
+    return [1, 2]
+
+
+@dg.asset(name="orders", key_prefix=["returns"])
+def returned_orders():
+    return [2]
+
+assert sales_orders.key == dg.AssetKey(["sales", "orders"])
+assert returned_orders.key == dg.AssetKey(["returns", "orders"])
+```
+
+If the second location consumes the same table that the first materializes, reference the existing key as a dependency instead of defining another materialization for it.
+
 ## Next steps
 
 - Learn how to model ETL pipelines and other multi-step processes in [Modeling ETL pipelines with assets](/guides/build/assets/modeling-etl-pipelines)
