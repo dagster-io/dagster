@@ -326,11 +326,15 @@ class PipesECSClient(PipesClient, TreatAsResourceParam):
     ):
         task = wait_response["tasks"][0]
 
+        params: dict[str, Any] = {
+            "task": task["taskArn"],
+            "reason": "Dagster process was interrupted",
+        }
+
+        if cluster:
+            params["cluster"] = cluster
+
         try:
-            self._client.stop_task(
-                cluster=cluster,  # ty: ignore[invalid-argument-type]
-                task=wait_response["tasks"][0]["taskArn"],
-                reason="Dagster process was interrupted",
-            )
+            self._client.stop_task(**params)
         except botocore.exceptions.ClientError as e:
             context.log.warning(f"[pipes] Couldn't stop ECS task {task} in cluster {cluster}:\n{e}")
