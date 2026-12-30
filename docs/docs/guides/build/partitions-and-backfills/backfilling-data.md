@@ -80,16 +80,33 @@ def count_events(events, start, end):
 )
 def event_count(context: dg.AssetExecutionContext) -> None:
     window = context.partition_time_window
-    events = [midnight(1), midnight(2), midnight(3)]
+    events = [
+        datetime(2023, 12, 31, tzinfo=timezone.utc),
+        midnight(1),
+        midnight(2),
+        midnight(3),
+    ]
     context.add_output_metadata(
-        {"event_count": count_events(events, window.start, window.end)}
+        {
+            "window_start": window.start.isoformat(),
+            "window_end": window.end.isoformat(),
+            "event_count": count_events(events, window.start, window.end),
+        }
     )
 
 
-def test_adjacent_windows():
-    events = [midnight(1), midnight(2), midnight(3)]
-    assert count_events(events, midnight(1), midnight(3)) == 2
-    assert count_events(events, midnight(3), midnight(4)) == 1
+def test_backfill_window():
+    result = dg.materialize(
+        [event_count],
+        tags={
+            "dagster/asset_partition_range_start": "2024-01-01",
+            "dagster/asset_partition_range_end": "2024-01-02",
+        },
+    )
+    metadata = result.asset_materializations_for_node("event_count")[0].metadata
+    assert metadata["window_start"].value == midnight(1).isoformat()
+    assert metadata["window_end"].value == midnight(3).isoformat()
+    assert metadata["event_count"].value == 2
 ```
 
 The `-> None` annotation tells Dagster to skip output storage. This matters because the default filesystem I/O manager can’t store one output for multiple partitions. The metadata records one count for the selected range. To write separate results for each day, group the matching events by day before writing them.
