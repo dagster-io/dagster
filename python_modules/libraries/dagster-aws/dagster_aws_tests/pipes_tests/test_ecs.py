@@ -3,7 +3,7 @@ import os
 import re
 import sys
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import boto3
 import botocore
@@ -28,6 +28,8 @@ from dagster_aws_tests.pipes_tests.utils import _MOTO_SERVER_URL
 
 if TYPE_CHECKING:
     from mypy_boto3_ecs import ECSClient
+    from mypy_boto3_logs import CloudWatchLogsClient
+    from mypy_boto3_s3 import S3Client
 
 
 @pytest.fixture
@@ -320,15 +322,15 @@ def test_ecs_pipes_waiter_config(pipes_ecs_client: PipesECSClient):
 
 
 class InterruptingWaiter:
-    def wait(self, **kwargs):
+    def wait(self, **kwargs: Any) -> None:
         raise DagsterExecutionInterruptedError()
 
 
 class InterruptedECSMockClient(LocalECSMockClient):
-    def get_waiter(self, waiter_name: str):
+    def get_waiter(self, waiter_name: str) -> InterruptingWaiter:
         return InterruptingWaiter()
 
-    def stop_task(self, **kwargs):
+    def stop_task(self, **kwargs: Any) -> None:
         self.ecs_client.stop_task(**kwargs)
         super().stop_task(
             cluster=kwargs.get("cluster", "default"),
@@ -339,13 +341,13 @@ class InterruptedECSMockClient(LocalECSMockClient):
 
 @pytest.mark.parametrize("cluster_params", [{}, {"cluster": "test-cluster"}])
 def test_ecs_pipes_interruption_stops_task(
-    ecs_client,
-    cloudwatch_client,
-    ecs_cluster,
-    ecs_task_definition,
-    s3_client,
-    cluster_params,
-):
+    ecs_client: "ECSClient",
+    cloudwatch_client: "CloudWatchLogsClient",
+    ecs_cluster: str,
+    ecs_task_definition: str,
+    s3_client: "S3Client",
+    cluster_params: dict[str, str],
+) -> None:
     ecs_client.create_cluster(clusterName="default")
     mock_client = InterruptedECSMockClient(
         ecs_client=ecs_client, cloudwatch_client=cloudwatch_client
@@ -356,7 +358,9 @@ def test_ecs_pipes_interruption_stops_task(
     )
 
     @asset
-    def interrupted_ecs_asset(context: AssetExecutionContext, pipes_ecs_client: PipesECSClient):
+    def interrupted_ecs_asset(
+        context: AssetExecutionContext, pipes_ecs_client: PipesECSClient
+    ) -> Any:
         return pipes_ecs_client.run(
             context=context,
             run_task_params={
