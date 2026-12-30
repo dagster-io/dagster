@@ -67,7 +67,7 @@ defs = dg.Definitions(
 )
 ```
 
-With the `database` limit set to 1 and `op` granularity, both runs can be in progress. If `customers` is executing when `orders` becomes ready, `orders` waits for the slot. An unrelated asset outside this pool can still execute. Using a different pool name for each table would give each table its own limit.
+With the `database` limit set to 1 and `op` granularity, only one of these assets can execute at a time. If you launch `refresh_orders` while `customers` holds the slot, the default `QueuedRunCoordinator` keeps `refresh_orders` queued because its only step needs that slot. If both runs have already started, the second asset waits for the slot before executing. An unrelated asset outside this pool can still execute. Using a different pool name for each table would give each table its own limit.
 
 ## Limit the number of runs that can be in progress for a set of ops
 
