@@ -56,3 +56,40 @@ To get this behavior, you need to:
 
 <CodeExample path="docs_snippets/docs_snippets/guides/build/partitions_backfills/backfills/single_run_backfill_asset.py" startAfter="start_marker" endBefore="end_marker" title="src/<project_name>/defs/assets.py" />
 
+### Check which events belong to a backfill
+
+For daily UTC partitions, selecting January 1 and January 2 together gives one time window from midnight on January 1 up to, but excluding, midnight on January 3. Use the same bounds for reading and replacing rows so that rerunning the backfill leaves adjacent partitions untouched.
+
+```python
+from datetime import datetime, timezone
+
+import dagster as dg
+
+
+def midnight(day):
+    return datetime(2024, 1, day, tzinfo=timezone.utc)
+
+
+def count_events(events, start, end):
+    return sum(start <= event < end for event in events)
+
+
+@dg.asset(
+    partitions_def=dg.DailyPartitionsDefinition(start_date="2024-01-01"),
+    backfill_policy=dg.BackfillPolicy.single_run(),
+)
+def event_count(context: dg.AssetExecutionContext) -> None:
+    window = context.partition_time_window
+    events = [midnight(1), midnight(2), midnight(3)]
+    context.add_output_metadata(
+        {"event_count": count_events(events, window.start, window.end)}
+    )
+
+
+def test_adjacent_windows():
+    events = [midnight(1), midnight(2), midnight(3)]
+    assert count_events(events, midnight(1), midnight(3)) == 2
+    assert count_events(events, midnight(3), midnight(4)) == 1
+```
+
+The `-> None` annotation tells Dagster to skip output storage. This matters because the default filesystem I/O manager can’t store one output for multiple partitions. The metadata records one count for the selected range. To write separate results for each day, group the matching events by day before writing them.
