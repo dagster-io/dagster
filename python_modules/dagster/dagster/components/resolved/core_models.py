@@ -52,6 +52,7 @@ class HourlyPartitionsDefinitionModel(Resolvable, Model):
     end_date: str | None = None
     timezone: str | None = None
     minute_offset: int = 0
+    end_offset: int = 0
 
 
 class DailyPartitionsDefinitionModel(Resolvable, Model):
@@ -61,6 +62,7 @@ class DailyPartitionsDefinitionModel(Resolvable, Model):
     timezone: str | None = None
     minute_offset: int = 0
     hour_offset: int = 0
+    end_offset: int = 0
 
 
 class WeeklyPartitionsDefinitionModel(Resolvable, Model):
@@ -71,6 +73,7 @@ class WeeklyPartitionsDefinitionModel(Resolvable, Model):
     minute_offset: int = 0
     hour_offset: int = 0
     day_offset: int = 0
+    end_offset: int = 0
 
 
 class TimeWindowPartitionsDefinitionModel(Resolvable, Model):
@@ -80,6 +83,7 @@ class TimeWindowPartitionsDefinitionModel(Resolvable, Model):
     timezone: str | None = None
     fmt: str
     cron_schedule: str
+    end_offset: int = 0
 
 
 class StaticPartitionsDefinitionModel(Resolvable, Model):
@@ -97,6 +101,7 @@ def resolve_partitions_def(context: ResolutionContext, model) -> PartitionsDefin
             end_date=model.end_date,
             timezone=model.timezone,
             minute_offset=model.minute_offset,
+            end_offset=model.end_offset,
         )
     elif model.type == "daily":
         return DailyPartitionsDefinition(
@@ -105,6 +110,7 @@ def resolve_partitions_def(context: ResolutionContext, model) -> PartitionsDefin
             timezone=model.timezone,
             minute_offset=model.minute_offset,
             hour_offset=model.hour_offset,
+            end_offset=model.end_offset,
         )
     elif model.type == "weekly":
         return WeeklyPartitionsDefinition(
@@ -114,6 +120,7 @@ def resolve_partitions_def(context: ResolutionContext, model) -> PartitionsDefin
             minute_offset=model.minute_offset,
             hour_offset=model.hour_offset,
             day_offset=model.day_offset,
+            end_offset=model.end_offset,
         )
     elif model.type == "time_window":
         return TimeWindowPartitionsDefinition(
@@ -122,6 +129,7 @@ def resolve_partitions_def(context: ResolutionContext, model) -> PartitionsDefin
             timezone=model.timezone,
             fmt=model.fmt,
             cron_schedule=model.cron_schedule,
+            end_offset=model.end_offset,
         )
     elif model.type == "static":
         return StaticPartitionsDefinition(partition_keys=model.partition_keys)
