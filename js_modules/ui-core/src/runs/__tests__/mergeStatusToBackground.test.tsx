@@ -20,6 +20,22 @@ describe('mergeStatusToBackground', () => {
     automation: null,
     externalJobSource: null,
   };
+  const canceledA = {
+    id: 'canceled-a',
+    status: RunStatus.CANCELED,
+    startTime: 10,
+    endTime: 50,
+    automation: null,
+    externalJobSource: null,
+  };
+  const canceledB = {
+    id: 'canceled-b',
+    status: RunStatus.CANCELED,
+    startTime: 10,
+    endTime: 50,
+    automation: null,
+    externalJobSource: null,
+  };
   const succeededA = {
     id: 'succeeded-a',
     status: RunStatus.SUCCESS,
@@ -91,6 +107,15 @@ describe('mergeStatusToBackground', () => {
     expect(mergeStatusToBackground([inProgressA, inProgressB])).toBe(Colors.accentBlue());
     expect(mergeStatusToBackground([queuedA, queuedB])).toBe(Colors.backgroundDisabled());
     expect(mergeStatusToBackground([scheduledA, scheduledB])).toBe(Colors.backgroundDisabled());
+    // Canceled runs are not failures: they get their own (gray) segment.
+    expect(mergeStatusToBackground([canceledA, canceledB])).toBe(Colors.accentGray());
+  });
+
+  it('counts canceled runs separately from failed runs', () => {
+    const mixed = mergeStatusToBackground([succeededA, failedA, canceledA]);
+    expect(mixed).toBe(
+      `linear-gradient(to right, ${Colors.accentRed()} 33.3%, ${Colors.accentGray()} 33.3% 66.7%, ${Colors.accentGreen()} 66.7%)`,
+    );
   });
 
   it('splits the background if there are two statuses, in order', () => {

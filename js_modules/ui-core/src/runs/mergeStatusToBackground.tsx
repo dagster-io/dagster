@@ -1,9 +1,15 @@
 import {Colors} from '@dagster-io/ui-components';
 
-import {failedStatuses, inProgressStatuses, queuedStatuses, successStatuses} from './RunStatuses';
+import {
+  canceledStatuses,
+  failedStatuses,
+  inProgressStatuses,
+  queuedStatuses,
+  successStatuses,
+} from './RunStatuses';
 import {TimelineRun} from './RunTimelineTypes';
 
-type BackgroundStatus = 'inProgress' | 'queued' | 'failed' | 'succeeded' | 'scheduled';
+type BackgroundStatus = 'inProgress' | 'queued' | 'failed' | 'canceled' | 'succeeded' | 'scheduled';
 
 const statusToColor = (status: BackgroundStatus) => {
   switch (status) {
@@ -15,6 +21,8 @@ const statusToColor = (status: BackgroundStatus) => {
       return Colors.accentBlue();
     case 'failed':
       return Colors.accentRed();
+    case 'canceled':
+      return Colors.accentGray();
     case 'succeeded':
       return Colors.accentGreen();
   }
@@ -26,6 +34,7 @@ export const mergeStatusToBackground = (runs: TimelineRun[]) => {
     queued: 0,
     inProgress: 0,
     failed: 0,
+    canceled: 0,
     succeeded: 0,
   };
 
@@ -36,6 +45,8 @@ export const mergeStatusToBackground = (runs: TimelineRun[]) => {
       counts.queued++;
     } else if (inProgressStatuses.has(status)) {
       counts.inProgress++;
+    } else if (canceledStatuses.has(status)) {
+      counts.canceled++;
     } else if (failedStatuses.has(status)) {
       counts.failed++;
     } else if (successStatuses.has(status)) {
@@ -57,6 +68,7 @@ export const mergeStatusToBackground = (runs: TimelineRun[]) => {
 
   const colors = [
     counts.failed > 0 ? {status: 'failed', pct: (counts.failed * 100) / runCount} : null,
+    counts.canceled > 0 ? {status: 'canceled', pct: (counts.canceled * 100) / runCount} : null,
     counts.succeeded > 0 ? {status: 'succeeded', pct: (counts.succeeded * 100) / runCount} : null,
     counts.inProgress > 0
       ? {status: 'inProgress', pct: (counts.inProgress * 100) / runCount}
