@@ -613,6 +613,12 @@ class TimeWindowPartitionsSubset(
             # invalid partition key
             return False
 
+        if (
+            self.partitions_def.get_partition_key_for_window_start(time_window.start)
+            != partition_key
+        ):
+            return False
+
         time_window_start_timestamp = time_window.start.timestamp()
 
         return any(

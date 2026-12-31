@@ -2700,6 +2700,31 @@ def test_has_any_partitions_in_window_with_holiday_exclusions():
     )
 
 
+def test_subset_skips_excluded_partition_keys() -> None:
+    partitions_def = dg.DailyPartitionsDefinition(
+        start_date="2025-01-01",
+        hour_offset=7,
+        exclusions=["0 7 * * 6-7", create_datetime(2025, 1, 15, 7)],
+    )
+    with partition_loading_context(effective_dt=create_datetime(2025, 2, 1)):
+        subset = partitions_def.subset_with_partition_keys(
+            ["2025-01-10", "2025-01-11", "2025-01-15", "2025-01-17"]
+        )
+        assert list(subset.get_partition_keys()) == ["2025-01-10", "2025-01-17"]
+        assert len(subset) == 2
+
+
+def test_subset_does_not_contain_excluded_partition_keys() -> None:
+    partitions_def = dg.DailyPartitionsDefinition(
+        start_date="2025-01-01", exclusions=["0 0 * * 6-7"]
+    )
+    with partition_loading_context(effective_dt=create_datetime(2025, 2, 1)):
+        subset = partitions_def.subset_with_partition_keys(["2025-01-13"])
+        assert "2025-01-11" not in subset
+        assert "2025-01-12" not in subset
+        assert "2025-01-13" in subset
+
+
 def test_subset_contiguity_with_exclusions():
     """Test that partition keys from a subset with exclusions can be turned back into a
     contiguous subset - i.e. the excluded partitions between time windows don't prevent
