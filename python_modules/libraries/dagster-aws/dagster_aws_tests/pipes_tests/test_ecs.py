@@ -3,7 +3,7 @@ import os
 import re
 import sys
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import boto3
 import botocore
@@ -16,6 +16,7 @@ from dagster._core.definitions.data_version import (
 )
 from dagster._core.definitions.events import AssetKey
 from dagster._core.definitions.metadata import MarkdownMetadataValue
+from dagster._core.errors import DagsterExecutionInterruptedError
 from dagster._core.execution.context.compute import AssetExecutionContext
 from dagster._core.instance_for_test import instance_for_test
 from dagster._core.storage.asset_check_execution_record import AssetCheckExecutionRecordStatus
@@ -27,6 +28,8 @@ from dagster_aws_tests.pipes_tests.utils import _MOTO_SERVER_URL
 
 if TYPE_CHECKING:
     from mypy_boto3_ecs import ECSClient
+    from mypy_boto3_logs import CloudWatchLogsClient
+    from mypy_boto3_s3 import S3Client
 
 
 @pytest.fixture
@@ -316,3 +319,74 @@ def test_ecs_pipes_waiter_config(pipes_ecs_client: PipesECSClient):
         )
         mat = instance.get_latest_materialization_event(ecs_asset.key)
         assert mat and mat.asset_materialization
+
+
+class InterruptingWaiter:
+    def wait(self, **kwargs: Any) -> None:
+        raise DagsterExecutionInterruptedError()
+
+
+class InterruptedECSMockClient(LocalECSMockClient):
+    def get_waiter(self, waiter_name: str) -> InterruptingWaiter:
+        return InterruptingWaiter()
+
+    def stop_task(self, **kwargs: Any) -> None:
+        self.ecs_client.stop_task(**kwargs)
+        super().stop_task(
+            cluster=kwargs.get("cluster", "default"),
+            task=kwargs["task"],
+            reason=kwargs.get("reason"),
+        )
+
+
+@pytest.mark.parametrize("cluster_params", [{}, {"cluster": "test-cluster"}])
+def test_ecs_pipes_interruption_stops_task(
+    ecs_client: "ECSClient",
+    cloudwatch_client: "CloudWatchLogsClient",
+    ecs_cluster: str,
+    ecs_task_definition: str,
+    s3_client: "S3Client",
+    cluster_params: dict[str, str],
+) -> None:
+    ecs_client.create_cluster(clusterName="default")
+    mock_client = InterruptedECSMockClient(
+        ecs_client=ecs_client, cloudwatch_client=cloudwatch_client
+    )
+    pipes_client = PipesECSClient(
+        client=mock_client,  # type: ignore
+        message_reader=PipesCloudWatchMessageReader(client=cloudwatch_client),
+    )
+
+    @asset
+    def interrupted_ecs_asset(
+        context: AssetExecutionContext, pipes_ecs_client: PipesECSClient
+    ) -> Any:
+        return pipes_ecs_client.run(
+            context=context,
+            run_task_params={
+                **cluster_params,
+                "taskDefinition": "test-task",
+                "launchType": "FARGATE",
+                "networkConfiguration": {"awsvpcConfiguration": {"subnets": ["subnet-12345678"]}},
+                "overrides": {
+                    "containerOverrides": [
+                        {
+                            "name": LocalECSMockClient.CONTAINER_NAME,
+                            "environment": [{"name": "SLEEP_SECONDS", "value": "10"}],
+                        }
+                    ]
+                },
+            },
+        ).get_results()
+
+    with instance_for_test() as instance:
+        with pytest.raises(DagsterExecutionInterruptedError):
+            materialize(
+                [interrupted_ecs_asset],
+                instance=instance,
+                resources={"pipes_ecs_client": pipes_client},
+            )
+
+    (task_run,) = mock_client._task_runs.values()  # noqa: SLF001
+    assert task_run.stopped
+    assert task_run.stopped_reason == "Dagster process was interrupted"
