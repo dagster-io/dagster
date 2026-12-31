@@ -7,6 +7,7 @@ from dagster._utils.typing_api import (
     get_mapping_key_value_types,
     get_optional_inner_type,
     get_sequence_inner_type,
+    get_union_member_types,
     is_closed_python_dict_type,
     is_closed_python_list_type,
     is_closed_python_mapping_type,
@@ -14,6 +15,7 @@ from dagster._utils.typing_api import (
     is_closed_python_sequence_type,
     is_closed_python_set_type,
     is_closed_python_tuple_type,
+    is_closed_python_union_type,
     is_typing_type,
 )
 
@@ -199,3 +201,14 @@ def test_flatten_unions() -> None:
     assert flatten_unions(str | float) == {str, float}
     assert flatten_unions(str | float | int) == {str, float, int}
     assert flatten_unions(str | None) == {str, type(None)}
+
+
+def test_closed_python_union() -> None:
+    assert is_closed_python_union_type(typing.Union[int, str])  # noqa: UP007
+    assert is_closed_python_union_type(int | str)
+    assert is_closed_python_union_type(int | str | None)
+    assert not is_closed_python_union_type(int | None)
+    assert not is_closed_python_union_type(typing.Optional[int])  # noqa: UP045
+    assert not is_closed_python_union_type(int)
+
+    assert get_union_member_types(int | str | None) == (int, str, type(None))

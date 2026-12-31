@@ -11,7 +11,11 @@ from dagster._config.field_utils import FIELD_NO_DEFAULT_PROVIDED, Map, all_opti
 from dagster._core.errors import DagsterInvalidConfigError, DagsterInvalidDefinitionError
 from dagster._serdes import serialize_value
 from dagster._utils import is_enum_value
-from dagster._utils.typing_api import is_closed_python_optional_type, is_typing_type
+from dagster._utils.typing_api import (
+    is_closed_python_optional_type,
+    is_closed_python_union_type,
+    is_typing_type,
+)
 
 
 def _is_config_type_class(obj) -> bool:
@@ -135,7 +139,7 @@ def resolve_to_config_type(obj: object) -> ConfigType | bool:
             "be required, but accept a value of None, use dagster.Noneable(<type>)."
         )
 
-    if is_typing_type(obj):
+    if is_typing_type(obj) and not is_closed_python_union_type(obj):
         raise DagsterInvalidDefinitionError(
             f"You have passed in {obj} to the config system. Types from "
             "the typing module in python are not allowed in the config system. "

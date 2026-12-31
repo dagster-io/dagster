@@ -38,6 +38,18 @@ This config type can be a:
             pass
 
 
+def test_invalid_config_type_union() -> None:
+    with pytest.raises(
+        DagsterInvalidPythonicConfigDefinitionError,
+        match=r"Unable to resolve config type int \| str to a supported Dagster config type",
+    ):
+
+        class DoSomethingConfig(dg.Config):
+            an_arg: int | str
+
+        DoSomethingConfig.to_config_schema()
+
+
 def test_invalid_config_type_nested() -> None:
     class MyUnsupportedType:
         pass
