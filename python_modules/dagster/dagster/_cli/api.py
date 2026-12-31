@@ -66,6 +66,12 @@ def api_cli() -> None:
     """
 
 
+def _discard_event(_event: DagsterEvent) -> None:
+    """Run workers have already written each event to the event log. Keeping a copy here
+    would grow the run worker's memory for the lifetime of the run.
+    """
+
+
 @api_cli.command(
     name="execute_run",
     help=(
@@ -94,15 +100,10 @@ def execute_run_command(input_json: str | None, compressed_input_json: str | Non
         args = deserialize_value(normalized_input_json, ExecuteRunArgs)
 
         with get_instance_for_cli(instance_ref=args.instance_ref) as instance:
-            buffer = []
-
-            def send_to_buffer(event):
-                buffer.append(serialize_value(event))
-
             return_code = _execute_run_command_body(
                 args.run_id,
                 instance,
-                send_to_buffer,
+                _discard_event,
                 set_exit_code_on_failure=args.set_exit_code_on_failure or False,
             )
 
@@ -255,15 +256,10 @@ def resume_run_command(input_json: str) -> None:
         args = deserialize_value(input_json, ResumeRunArgs)
 
         with get_instance_for_cli(instance_ref=args.instance_ref) as instance:
-            buffer = []
-
-            def send_to_buffer(event):
-                buffer.append(serialize_value(event))
-
             return_code = _resume_run_command_body(
                 args.run_id,
                 instance,
-                send_to_buffer,
+                _discard_event,
                 set_exit_code_on_failure=args.set_exit_code_on_failure or False,
                 resume_mode=args.resume_mode or ResumeMode.FAILURE,
                 resume_attempt_number=args.resume_attempt_number,
@@ -471,18 +467,16 @@ def execute_step_command(input_json: str | None, compressed_input_json: str | No
                 f"Run with id '{args.run_id}' not found for step execution",
             )
 
-            buff = [
-                serialize_value(event)
-                for event in _execute_step_command_body(
-                    args,
-                    instance,
-                    dagster_run,
-                )
-            ]
+            events = _execute_step_command_body(args, instance, dagster_run)
+            if not args.print_serialized_events:
+                # Drain the iterator without keeping events: they are already in the event log.
+                for _ in events:
+                    pass
+                return
 
-            if args.print_serialized_events:
-                for line in buff:
-                    click.echo(line)
+            buff = [serialize_value(event) for event in events]
+            for line in buff:
+                click.echo(line)
 
 
 def _execute_step_command_body(
