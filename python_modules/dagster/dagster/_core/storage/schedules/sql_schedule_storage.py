@@ -302,25 +302,22 @@ class SqlScheduleStorage(ScheduleStorage):
             )
             .label("rank")
         )
-        subquery = db_subquery(
-            db_select(
-                [
-                    JobTickTable.c.id,
-                    JobTickTable.c.selector_id,
-                    JobTickTable.c.tick_body,
-                    bucket_rank_column,
-                ]
-            )
+        # Rank the ticks without their bodies, so that the ranking can be read from the
+        # (selector_id, timestamp) index, and load the bodies of the top ranked ticks only.
+        ranked_query = (
+            db_select([JobTickTable.c.id, bucket_rank_column])
             .select_from(JobTickTable)
             .where(JobTickTable.c.selector_id.in_(selector_ids))
         )
         if statuses:
-            subquery = subquery.where(
+            ranked_query = ranked_query.where(
                 JobTickTable.c.status.in_([status.value for status in statuses])
             )
+        subquery = db_subquery(ranked_query)
 
         query = (
-            db_select([subquery.c.id, subquery.c.selector_id, subquery.c.tick_body])
+            db_select([JobTickTable.c.id, JobTickTable.c.selector_id, JobTickTable.c.tick_body])
+            .select_from(subquery.join(JobTickTable, JobTickTable.c.id == subquery.c.id))
             .order_by(subquery.c.rank.asc())
             .where(subquery.c.rank <= limit)
         )
@@ -443,7 +440,12 @@ class SqlScheduleStorage(ScheduleStorage):
         base_query = (
             db_select(columns).select_from(JobTickTable).order_by(JobTickTable.c.timestamp.desc())
         )
-        if self.has_instigators_table():
+        if self.has_instigators_table() and not self._has_ticks_without_selector_id():
+            # Every stored tick has a selector id, so the origin id fallback below can't match
+            # anything. Without it the query reads the (selector_id, timestamp) index in order;
+            # with the OR, the database sorts every tick of the instigator, even for limit=1.
+            query = base_query.where(JobTickTable.c.selector_id == selector_id)
+        elif self.has_instigators_table():
             query = base_query.where(
                 db.or_(
                     JobTickTable.c.selector_id == selector_id,
@@ -459,6 +461,17 @@ class SqlScheduleStorage(ScheduleStorage):
         return self._add_filter_limit(
             query, before=before, after=after, limit=limit, statuses=statuses
         )
+
+    def _has_ticks_without_selector_id(self) -> bool:
+        # Ticks stored before selector ids existed, and not backfilled by the selector id
+        # migration. The (selector_id, timestamp) index answers this without a scan.
+        query = (
+            db_select([JobTickTable.c.id])
+            .select_from(JobTickTable)
+            .where(JobTickTable.c.selector_id.is_(None))
+            .limit(1)
+        )
+        return len(self.execute(query)) > 0
 
     def create_tick(self, tick_data: TickData) -> InstigatorTick:
         check.inst_param(tick_data, "tick_data", TickData)

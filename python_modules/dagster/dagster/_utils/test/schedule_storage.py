@@ -754,6 +754,61 @@ class TestScheduleStorage:
         assert ticks_by_origin["sensor_one"][0].tick_id == b.tick_id
         assert ticks_by_origin["sensor_two"][0].tick_id == d.tick_id
 
+    def test_ticks_batched_newest_first_with_statuses(self, storage):
+        if not storage.supports_batch_queries:
+            pytest.skip("storage cannot batch")
+
+        now = time.time()
+        ticks = {}
+        for name in ("sensor_one", "sensor_two"):
+            for offset, status in enumerate(
+                [TickStatus.SUCCESS, TickStatus.SKIPPED, TickStatus.SUCCESS, TickStatus.SKIPPED]
+            ):
+                ticks[(name, offset)] = storage.create_tick(
+                    self.build_sensor_tick(now + offset, status=status, name=name)
+                )
+
+        newest = storage.get_batch_ticks(["sensor_one", "sensor_two"], limit=2)
+        for name in ("sensor_one", "sensor_two"):
+            assert [tick.tick_id for tick in newest[name]] == [
+                ticks[(name, 3)].tick_id,
+                ticks[(name, 2)].tick_id,
+            ]
+            assert [tick.status for tick in newest[name]] == [
+                TickStatus.SKIPPED,
+                TickStatus.SUCCESS,
+            ]
+
+        successes = storage.get_batch_ticks(
+            ["sensor_one", "sensor_two"], limit=2, statuses=[TickStatus.SUCCESS]
+        )
+        for name in ("sensor_one", "sensor_two"):
+            assert [tick.tick_id for tick in successes[name]] == [
+                ticks[(name, 2)].tick_id,
+                ticks[(name, 0)].tick_id,
+            ]
+
+        assert [
+            tick.tick_id for tick in storage.get_ticks("sensor_one", "sensor_one", limit=2)
+        ] == [ticks[("sensor_one", 3)].tick_id, ticks[("sensor_one", 2)].tick_id]
+
+    def test_get_ticks_includes_ticks_without_selector_id(self, storage):
+        now = time.time()
+        legacy = storage.create_tick(
+            TickData(
+                "my_sensor",
+                "my_sensor",
+                InstigatorType.SENSOR,
+                TickStatus.SKIPPED,
+                now,
+                [],
+            )
+        )
+        new = storage.create_tick(self.build_sensor_tick(now + 1, status=TickStatus.SUCCESS))
+
+        ticks = storage.get_ticks("my_sensor", "my_sensor")
+        assert [tick.tick_id for tick in ticks] == [new.tick_id, legacy.tick_id]
+
     def test_get_ticks_by_ids(self, storage):
         if not self.can_get_single_tick():
             pytest.skip("get_ticks_by_ids not supported by this storage implementation")
