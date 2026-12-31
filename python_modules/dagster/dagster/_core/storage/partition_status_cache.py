@@ -254,6 +254,24 @@ def get_validated_partition_keys(
     return partitions_def.filter_valid_partition_keys(partition_keys)
 
 
+def _prune_subset_to_valid_partition_keys(
+    partitions_def: PartitionsDefinition, subset: PartitionsSubset
+) -> PartitionsSubset:
+    """Drop keys that no longer exist in the partitions definition from a cached subset.
+
+    Used when a dynamic partitions definition gains or loses partitions: the cached
+    materialized/failed subsets stay valid for the partitions that still exist, so
+    only the removed keys need to be pruned instead of rebuilding from the event log.
+    """
+    partition_keys = set(subset.get_partition_keys())
+    valid_keys = set(get_validated_partition_keys(partitions_def, partition_keys))
+    if valid_keys == partition_keys:
+        return subset
+    if not valid_keys:
+        return partitions_def.empty_subset()
+    return partitions_def.empty_subset().with_partition_keys(valid_keys)
+
+
 def get_last_planned_storage_id(
     instance: DagsterInstance, asset_key: AssetKey, asset_record: Optional["AssetRecord"]
 ) -> int:
@@ -299,11 +317,23 @@ def _build_status_cache(
     if not partitions_def or not is_cacheable_partition_type(partitions_def):
         return AssetStatusCacheValue(latest_storage_id=latest_storage_id)
 
+    # The stored cache was built against a different set of dynamic partition keys
+    # (see get_and_update_asset_status_cache_value); its subsets need pruning to the
+    # keys that still exist before they are reused.
+    dynamic_partitions_changed = (
+        stored_cache_value is not None
+        and isinstance(partitions_def, DynamicPartitionsDefinition)
+        and stored_cache_value.partitions_def_id
+        != partitions_def.get_serializable_unique_identifier()
+    )
+
     failed_subset = (
         partitions_def.deserialize_subset(stored_cache_value.serialized_failed_partition_subset)
         if stored_cache_value and stored_cache_value.serialized_failed_partition_subset
         else None
     )
+    if failed_subset and dynamic_partitions_changed:
+        failed_subset = _prune_subset_to_valid_partition_keys(partitions_def, failed_subset)
 
     cached_in_progress_cursor = (
         (
@@ -337,6 +367,11 @@ def _build_status_cache(
             if stored_cache_value.serialized_materialized_partition_subset
             else partitions_def.empty_subset()
         )
+
+        if dynamic_partitions_changed:
+            materialized_subset = _prune_subset_to_valid_partition_keys(
+                partitions_def, materialized_subset
+            )
 
         if new_partitions:
             materialized_subset = materialized_subset.with_partition_keys(new_partitions)
@@ -470,11 +505,15 @@ def get_and_update_asset_status_cache_value(
         else:
             stored_cache_value = asset_record.asset_entry.cached_status
 
-        use_cached_value = (
-            stored_cache_value
-            and partitions_def
-            and stored_cache_value.partitions_def_id
+        # A dynamic partitions definition's identifier is derived from its current
+        # partition keys, so adding a partition changes the id even though the
+        # cached subsets remain valid for the partitions that already existed.
+        # Reuse the cache in that case (pruning any removed keys in
+        # _build_status_cache) instead of rebuilding it from the full event log.
+        use_cached_value = stored_cache_value and partitions_def and (
+            stored_cache_value.partitions_def_id
             == partitions_def.get_serializable_unique_identifier()
+            or isinstance(partitions_def, DynamicPartitionsDefinition)
         )
         updated_cache_value = _build_status_cache(
             instance=instance,
