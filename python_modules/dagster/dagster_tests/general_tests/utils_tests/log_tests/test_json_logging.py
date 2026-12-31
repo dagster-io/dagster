@@ -1,8 +1,9 @@
+import io
 import json
 import logging
 
 import dagster as dg
-from dagster._utils.log import define_json_file_logger
+from dagster._utils.log import define_json_file_logger, get_structlog_json_formatter
 from dagster._utils.test import create_test_pipeline_execution_context, get_temp_file_name
 
 
@@ -84,3 +85,26 @@ def test_write_dagster_meta():
         assert data[0]["name"] == "foo"
         assert data[0]["orig_message"] == "some_debug_message"
         assert data[0]["context_key"] == "context_value"
+
+
+def test_structlog_json_formatter_renders_exception_traceback():
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(get_structlog_json_formatter())
+    logger = logging.getLogger("test_structlog_json_formatter_renders_exception_traceback")
+    logger.addHandler(handler)
+    logger.propagate = False
+
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        logger.exception("something failed")
+
+    lines = stream.getvalue().splitlines()
+    assert len(lines) == 1
+    data = json.loads(lines[0])
+    assert data["event"] == "something failed"
+    assert data["level"] == "error"
+    assert "exc_info" not in data
+    assert data["exception"].startswith("Traceback (most recent call last):")
+    assert "ValueError: boom" in data["exception"]
