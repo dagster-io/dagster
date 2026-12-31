@@ -777,7 +777,7 @@ def mapped_fan_in_job():
     emit().map(fan_in_graph)
 
 
-def test_reexec_fan_in_inside_mapped_graph():
+def test_reexec_fan_in_inside_mapped_graph() -> None:
     with dg.instance_for_test() as instance:
         result = dg.execute_job(dg.reconstructable(mapped_fan_in_job), instance)
         assert not result.success

@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 import dagster as dg
 import pytest
@@ -713,7 +714,7 @@ def mapped_fan_in_job():
     "run_config",
     _run_configs(),
 )
-def test_fan_in_inside_mapped_graph(run_config):
+def test_fan_in_inside_mapped_graph(run_config: dict[str, Any]) -> None:
     with dg.instance_for_test() as instance:
         with dg.execute_job(
             dg.reconstructable(mapped_fan_in_job),
@@ -730,7 +731,7 @@ def test_fan_in_inside_mapped_graph(run_config):
             assert result.output_for_node("echo") == 45
 
 
-def test_fan_in_inside_mapped_graph_empty():
+def test_fan_in_inside_mapped_graph_empty() -> None:
     result = mapped_fan_in_job.execute_in_process(
         run_config={"ops": {"num_range": {"config": {"range": 0}}}}
     )
@@ -738,7 +739,7 @@ def test_fan_in_inside_mapped_graph_empty():
     assert result.output_for_node("echo") == 0
 
 
-def test_fan_in_inside_nested_mapped_graph():
+def test_fan_in_inside_nested_mapped_graph() -> None:
     @dg.graph
     def inner(values, num):
         return sum_numbers([values, multiply_by_two(num)])
@@ -761,7 +762,7 @@ def test_fan_in_inside_nested_mapped_graph():
     assert result.output_for_node("fan_in_passed_to_graph") == {"0": 1, "1": 5, "2": 9}
 
 
-def test_fan_in_inside_mapped_graph_with_branching():
+def test_fan_in_inside_mapped_graph_with_branching() -> None:
     @dg.op(out={"even": dg.Out(is_required=False), "odd": dg.Out(is_required=False)})
     def branch(x):
         if x < 2:
@@ -793,7 +794,7 @@ def test_fan_in_inside_mapped_graph_with_branching():
     }
 
 
-def test_fan_in_inside_mapped_graph_plan():
+def test_fan_in_inside_mapped_graph_plan() -> None:
     plan = create_execution_plan(mapped_fan_in_job)
     unresolved = plan.get_step_by_key("fan_in_graph.sum_numbers[?]")
     assert isinstance(unresolved, UnresolvedMappedExecutionStep)
