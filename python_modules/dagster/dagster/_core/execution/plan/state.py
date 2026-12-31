@@ -20,6 +20,7 @@ from dagster._core.events import DagsterEventType
 from dagster._core.execution.plan.handle import StepHandle, UnresolvedStepHandle
 from dagster._core.execution.plan.inputs import (
     FromPendingDynamicStepOutput,
+    FromUnresolvedMultipleSources,
     FromUnresolvedStepOutput,
 )
 from dagster._core.execution.plan.outputs import StepOutputHandle
@@ -358,7 +359,14 @@ def _mapping_keys_for_unresolved_step(
     mapping_keys: list[str] = []
     for step_input in step_snap.inputs:
         source = step_input.source
-        if isinstance(source, (FromPendingDynamicStepOutput, FromUnresolvedStepOutput)):
+        if isinstance(
+            source,
+            (
+                FromPendingDynamicStepOutput,
+                FromUnresolvedStepOutput,
+                FromUnresolvedMultipleSources,
+            ),
+        ):
             step_mappings = dynamic_outputs.get(
                 source.resolved_by_step_key,
                 initial_dynamic_mappings.get(source.resolved_by_step_key, {}),
