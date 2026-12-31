@@ -1,7 +1,7 @@
 import os
 import signal
 from collections.abc import Mapping, Sequence
-from subprocess import PIPE, Popen
+from subprocess import PIPE, Popen, TimeoutExpired
 
 from dagster_pipes import PipesExtras
 
@@ -44,7 +44,7 @@ class PipesSubprocessClient(PipesClient, TreatAsResourceParam):
         forward_stdio (bool): Whether to forward stdout and stderr from the subprocess to the
             orchestration process. Defaults to True.
         termination_timeout_seconds (float): How long to wait after forwarding termination
-            for the subprocess to exit. Defaults to 20.
+            for the subprocess to exit before killing it. Defaults to 20.
     """
 
     def __init__(
@@ -137,7 +137,14 @@ class PipesSubprocessClient(PipesClient, TreatAsResourceParam):
                     context.log.info("[pipes] execution interrupted, sending SIGINT to subprocess.")
                     # send sigint to give external process chance to exit gracefully
                     process.send_signal(signal.SIGINT)
-                    process.wait(timeout=self.termination_timeout_seconds)
+                    try:
+                        process.wait(timeout=self.termination_timeout_seconds)
+                    except TimeoutExpired:
+                        context.log.warning(
+                            "[pipes] subprocess did not exit after SIGINT, killing it."
+                        )
+                        process.kill()
+                        process.wait()
                 raise
 
         return PipesClientCompletedInvocation(pipes_session)
