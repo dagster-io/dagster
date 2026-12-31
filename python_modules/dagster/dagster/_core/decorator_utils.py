@@ -94,7 +94,7 @@ def _type_hints_from_signature(sig: Signature, target: Callable[..., Any]) -> Ma
     )
 
 
-def get_type_hints(fn: Callable[..., Any]) -> Mapping[str, Any]:
+def get_type_hints(fn: Callable[..., Any], *, include_return: bool = True) -> Mapping[str, Any]:
     if isinstance(fn, functools.partial):
         target = fn.func
     elif inspect.isfunction(fn):
@@ -111,6 +111,9 @@ def get_type_hints(fn: Callable[..., Any]) -> Mapping[str, Any]:
     explicit_signature = getattr(fn, "__signature__", None)
 
     try:
+        if not include_return:
+            parameter_signature = signature(fn).replace(return_annotation=Signature.empty)
+            return _type_hints_from_signature(parameter_signature, inspect.unwrap(target))
         if explicit_signature is not None:
             return _type_hints_from_signature(explicit_signature, target)
         return typing_get_type_hints(target, include_extras=True)
