@@ -324,7 +324,7 @@ class DbIOManager(IOManager):
                         partition_expr_str = cast("Mapping[str, str]", partition_expr).get(
                             part.name
                         )
-                        if partition_expr is None:
+                        if partition_expr_str is None:
                             raise ValueError(
                                 f"Asset '{context.asset_key}' has partition {part.name}, but the"
                                 f" 'partition_expr' metadata does not contain a {part.name} entry,"
@@ -334,7 +334,7 @@ class DbIOManager(IOManager):
                             )
                         partition_dimensions.append(
                             TablePartitionDimension(
-                                partition_expr=cast("str", partition_expr_str),
+                                partition_expr=partition_expr_str,
                                 partitions=partitions,
                             )
                         )
