@@ -1501,13 +1501,47 @@ def get_dbt_resource_names_for_asset_keys(
     return [".".join(dbt_resource_props["fqn"]) for dbt_resource_props in dbt_resource_props_gen]
 
 
+def _exact_fqn_selector(fqn: Sequence[str]) -> str:
+    """Build an ``fqn:`` selector that matches exactly one fully qualified name.
+
+    A bare FQN is not an exact match in dbt: the ``fqn`` method also matches
+    every node whose FQN starts with the given name, so selecting a test named
+    ``review`` in ``models/staging/`` as ``my_project.staging.review`` also
+    selects every model under ``models/staging/review/``. Writing the last
+    character as a one-character class (``fqn:my_project.staging.revie[w]``)
+    makes dbt compare the whole name with ``fnmatch`` instead, which only
+    matches the name itself.
+
+    Names containing ``fnmatch`` metacharacters are left as a plain ``fqn:``
+    selector, since the class trick would change what they match.
+    """
+    joined = ".".join(fqn)
+    if joined and all(char.isalnum() or char in "._-" for char in joined):
+        return f"fqn:{joined[:-1]}[{joined[-1]}]"
+    return f"fqn:{joined}"
+
+
 def get_dbt_test_names_for_check_keys(
     translator: "DagsterDbtTranslator",
     manifest: Mapping[str, Any],
     assets_def: AssetsDefinition,
     check_keys: Iterable[AssetCheckKey],
 ) -> Sequence[str]:
-    dbt_resource_props_gen = (
+    check_keys = list(check_keys)
+
+    # Explicitly select a dbt test by its test name, intersected with the
+    # test resource type so a checks-only selection can never reach a model
+    # (or any other resource) that happens to share the test's name.
+    # https://docs.getdbt.com/reference/node-selection/test-selection-examples#more-complex-selection.
+    # https://docs.getdbt.com/reference/node-selection/set-operators#intersections
+    # A custom check spec may replace the metadata, dropping the dbt unique
+    # id; name selection does not need it, so it must not be looked up here.
+    if translator.settings.enable_dbt_selection_by_name:
+        return [
+            f"resource_type:test,{asset_check_key.name}" for asset_check_key in check_keys
+        ]
+
+    dbt_resource_props = [
         get_node(
             manifest,
             (assets_def.get_spec_for_check_key(key).metadata or {})[
@@ -1515,15 +1549,16 @@ def get_dbt_test_names_for_check_keys(
             ],
         )
         for key in check_keys
-    )
-    # Explicitly select a dbt test by its test name.
-    # https://docs.getdbt.com/reference/node-selection/test-selection-examples#more-complex-selection.
-    if translator.settings.enable_dbt_selection_by_name:
-        return [asset_check_key.name for asset_check_key in check_keys]
+    ]
 
-    # Explictly select a dbt test by its fully qualified name (FQN).
+    # Explicitly select a dbt test by its fully qualified name (FQN), matched
+    # exactly so the selection cannot reach nodes below it in the tree, and
+    # intersected with the node's resource type for the same reason as above.
     # https://docs.getdbt.com/reference/node-selection/methods#the-file-or-fqn-method
-    return [".".join(dbt_resource_props["fqn"]) for dbt_resource_props in dbt_resource_props_gen]
+    return [
+        f"resource_type:{props['resource_type']},{_exact_fqn_selector(props['fqn'])}"
+        for props in dbt_resource_props
+    ]
 
 
 def get_node(manifest: Mapping[str, Any], unique_id: str) -> Mapping[str, Any]:
