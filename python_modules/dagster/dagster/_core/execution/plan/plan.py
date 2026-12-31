@@ -464,7 +464,11 @@ def get_step_input_source(
             ordering_keys = _get_ordering_step_keys_for_view(
                 input_asset_key, asset_layer, current_step_key=str(handle)
             )
-            return FromLoadableAsset(ordering_step_keys=frozenset(ordering_keys))
+            return FromLoadableAsset(
+                node_handle=handle,
+                input_name=input_name,
+                ordering_step_keys=frozenset(ordering_keys),
+            )
         elif input_def.input_manager_key:
             return FromInputManager(node_handle=handle, input_name=input_name)
 

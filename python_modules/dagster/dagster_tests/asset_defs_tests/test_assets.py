@@ -25,7 +25,9 @@ from dagster._core.definitions.assets.definition.asset_spec import (
 )
 from dagster._core.definitions.assets.graph.asset_graph import AssetGraph
 from dagster._core.definitions.auto_materialize_policy import AutoMaterializePolicy
+from dagster._core.definitions.dependency import NodeHandle
 from dagster._core.errors import DagsterInvalidPropertyError
+from dagster._core.execution.plan.inputs import FromLoadableAsset
 from dagster._core.instance import DagsterInstance
 from dagster._core.types.dagster_type import Any, Int, Nothing
 
@@ -2655,6 +2657,145 @@ def test_multi_asset_hooks():
         event.event_type for event in result.all_events if "HOOK_SKIPPED" == event.event_type_value
     ]
     assert len(hook_skipped) == 1
+
+
+@pytest.mark.parametrize("same_run", [True, False])
+@pytest.mark.parametrize("nested", [True, False])
+def test_graph_asset_fan_in(same_run: bool, nested: bool) -> None:
+    class KeyedIOManager(dg.IOManager):
+        def __init__(self):
+            self.values = {}
+
+        def handle_output(self, context, obj):
+            key = context.asset_key if context.has_asset_key else context.step_key
+            self.values[key] = obj
+
+        def load_input(self, context):
+            upstream_output = check.not_none(context.upstream_output)
+            if not context.has_asset_key:
+                assert not upstream_output.has_asset_key
+                return self.values[upstream_output.step_key]
+            assert context.asset_key == upstream_output.asset_key
+            return self.values[context.asset_key]
+
+    # each upstream asset can only be loaded by its own IO manager
+    resources = {
+        "io_manager": KeyedIOManager(),
+        "io_manager1": KeyedIOManager(),
+        "io_manager2": KeyedIOManager(),
+    }
+
+    @dg.asset(io_manager_key="io_manager1")
+    def upstream1():
+        return "a"
+
+    @dg.asset(io_manager_key="io_manager2")
+    def upstream2():
+        return "b"
+
+    @dg.op
+    def internal_op():
+        return "internal"
+
+    @dg.op
+    def fan_in_op(values):
+        return values
+
+    @dg.graph
+    def fan_in_graph(first, second):
+        return fan_in_op([first, internal_op(), second])
+
+    @dg.graph_asset
+    def downstream(upstream1, upstream2):
+        if nested:
+            return fan_in_graph(upstream1, upstream2)
+        return fan_in_op([upstream1, internal_op(), upstream2])
+
+    assets = [upstream1, upstream2, downstream]
+    with dg.instance_for_test() as instance:
+        if not same_run:
+            assert dg.materialize(
+                assets, selection=[upstream1, upstream2], instance=instance, resources=resources
+            ).success
+        result = dg.materialize(
+            assets,
+            selection=None if same_run else [downstream],
+            instance=instance,
+            resources=resources,
+        )
+        assert result.output_for_node("downstream") == ["a", "internal", "b"]
+
+
+@pytest.mark.parametrize("same_run", [True, False])
+@pytest.mark.parametrize("partitioned_first", [True, False])
+def test_graph_asset_fan_in_partitions(same_run: bool, partitioned_first: bool) -> None:
+    partitions_def = dg.StaticPartitionsDefinition(["p", "q"])
+    loaded_partitions = {}
+
+    class PartitionRecordingIOManager(dg.IOManager):
+        def handle_output(self, context, obj):
+            pass
+
+        def load_input(self, context):
+            loaded_partitions[context.asset_key.to_user_string()] = (
+                context.asset_partition_keys if context.has_asset_partitions else None
+            )
+
+    resources = {"io_manager": PartitionRecordingIOManager()}
+
+    @dg.asset(partitions_def=partitions_def)
+    def partitioned():
+        return 1
+
+    @dg.asset
+    def unpartitioned():
+        return 1
+
+    @dg.op
+    def fan_in_op(values):
+        return values
+
+    @dg.graph_asset(partitions_def=partitions_def)
+    def downstream(partitioned, unpartitioned):
+        return fan_in_op(
+            [partitioned, unpartitioned] if partitioned_first else [unpartitioned, partitioned]
+        )
+
+    assets = [partitioned, unpartitioned, downstream]
+    with dg.instance_for_test() as instance:
+        if not same_run:
+            assert dg.materialize(
+                assets,
+                selection=[partitioned, unpartitioned],
+                partition_key="p",
+                instance=instance,
+                resources=resources,
+            ).success
+        assert dg.materialize(
+            assets,
+            selection=None if same_run else [downstream],
+            partition_key="p",
+            instance=instance,
+            resources=resources,
+        ).success
+
+    assert loaded_partitions == {"partitioned": ["p"], "unpartitioned": None}
+
+
+def test_loadable_asset_source_without_input_handle() -> None:
+    """Plans serialized by older versions do not record which input the asset is mapped to."""
+
+    @dg.asset
+    def downstream(upstream): ...
+
+    job_def = dg.Definitions(
+        assets=[dg.AssetSpec("upstream").with_io_manager_key("my_io_manager"), downstream],
+        resources={"my_io_manager": dg.InMemoryIOManager()},
+    ).resolve_implicit_global_asset_job_def()
+
+    assert FromLoadableAsset().required_resource_keys(
+        job_def, NodeHandle("downstream", None), "upstream"
+    ) == {"my_io_manager"}
 
 
 def test_graph_asset_hooks():

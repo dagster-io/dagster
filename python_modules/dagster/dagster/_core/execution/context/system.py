@@ -646,18 +646,25 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
         else:
             upstream_output = artificial_output_context
 
-        asset_key = self.job_def.asset_layer.get_asset_key_for_node_input(
-            inner_node_handle=self.node_handle, input_name=name
-        )
-        asset_partitions_subset = (
-            self.asset_partitions_subset_for_input(name)
-            if self.has_asset_partitions_for_input(name)
-            else None
-        )
+        # A fan-in input has a different asset for each upstream output, so the input name alone does
+        # not identify the asset.
+        if upstream_output is not None:
+            asset_key = upstream_output.asset_key if upstream_output.has_asset_key else None
+        else:
+            asset_key = self.job_def.asset_layer.get_asset_key_for_node_input(
+                inner_node_handle=self.node_handle, input_name=name
+            )
 
         asset_partitions_def = (
             self.job_def.asset_layer.get(asset_key).partitions_def if asset_key else None
         )
+        if source_handle is not None and source_handle.step_key == self.step.key:
+            # JobExecutionResult loads a step's own output, so no partition mapping applies.
+            asset_partitions_subset = check.not_none(upstream_output)._asset_partitions_subset  # noqa: SLF001
+        elif asset_partitions_def is not None:
+            asset_partitions_subset = self._asset_partitions_subset_for_upstream_asset(asset_key)
+        else:
+            asset_partitions_subset = None
         return InputContext(
             job_name=self.job_def.name,
             name=name,
@@ -1172,9 +1179,18 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
     def asset_partitions_subset_for_input(
         self, input_name: str, *, require_valid_partitions: bool = True
     ) -> PartitionsSubset:
+        upstream_asset_key = self.job_def.asset_layer.get_asset_key_for_node_input(
+            self.node_handle, input_name
+        )
+        return self._asset_partitions_subset_for_upstream_asset(
+            upstream_asset_key, require_valid_partitions=require_valid_partitions
+        )
+
+    def _asset_partitions_subset_for_upstream_asset(
+        self, upstream_asset_key: AssetKey | None, *, require_valid_partitions: bool = True
+    ) -> PartitionsSubset:
         asset_layer = self.job_def.asset_layer
         assets_def = asset_layer.get_assets_def_for_node(self.node_handle)
-        upstream_asset_key = asset_layer.get_asset_key_for_node_input(self.node_handle, input_name)
 
         if upstream_asset_key is not None:
             upstream_asset_partitions_def = asset_layer.get(upstream_asset_key).partitions_def

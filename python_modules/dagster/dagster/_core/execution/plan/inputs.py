@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, AbstractSet, TypeAlias, Union, cast  # noqa: U
 
 import dagster._check as check
 from dagster._core.definitions import InputDefinition, JobDefinition, NodeHandle
+from dagster._core.definitions.events import AssetKey
 from dagster._core.definitions.utils import DEFAULT_IO_MANAGER_KEY
 from dagster._core.errors import (
     DagsterExecutionLoadInputError,
@@ -96,7 +97,9 @@ class StepInputSource(ABC):
 class FromLoadableAsset(StepInputSource):
     """Load input value from an asset."""
 
-    # deprecated, preserved for back-compat
+    # The input that the asset is mapped to. For a graph-backed asset, this is the input of the outer
+    # graph, which identifies a single asset even if the op input fans in several of them. Empty in
+    # plans that were serialized by older versions.
     node_handle: NodeHandle = NodeHandle("", None)
     input_name: str = ""
     ordering_step_keys: frozenset[str] = frozenset()
@@ -104,6 +107,14 @@ class FromLoadableAsset(StepInputSource):
     @property
     def step_key_dependencies(self) -> set[str]:
         return set(self.ordering_step_keys)
+
+    def _get_asset_key(
+        self, job_def: JobDefinition, op_handle: NodeHandle, op_input_name: str
+    ) -> AssetKey | None:
+        asset_layer = job_def.asset_layer
+        return asset_layer.get_asset_key_for_node_input(
+            self.node_handle, self.input_name
+        ) or asset_layer.get_asset_key_for_node_input(op_handle, op_input_name)
 
     def load_input_object(
         self,
@@ -115,8 +126,8 @@ class FromLoadableAsset(StepInputSource):
 
         asset_layer = step_context.job_def.asset_layer
 
-        input_asset_key = input_def.hardcoded_asset_key or asset_layer.get_asset_key_for_node_input(
-            step_context.node_handle, input_name=input_def.name
+        input_asset_key = input_def.hardcoded_asset_key or self._get_asset_key(
+            step_context.job_def, step_context.node_handle, input_def.name
         )
         assert input_asset_key is not None
 
@@ -182,7 +193,7 @@ class FromLoadableAsset(StepInputSource):
     def required_resource_keys(
         self, job_def: JobDefinition, op_handle: NodeHandle, op_input_name: str
     ) -> set[str]:
-        input_asset_key = job_def.asset_layer.get_asset_key_for_node_input(op_handle, op_input_name)
+        input_asset_key = self._get_asset_key(job_def, op_handle, op_input_name)
         if input_asset_key is None:
             check.failed(
                 f"Must have an asset key associated with input {op_input_name} to load it"

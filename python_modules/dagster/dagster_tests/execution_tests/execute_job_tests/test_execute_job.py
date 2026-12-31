@@ -358,6 +358,39 @@ def test_asset_selection():
         assert result.get_step_success_events()[0].step_key == "upstream_asset"
 
 
+def get_self_dependent_partitioned_asset_job():
+    @dg.asset(
+        partitions_def=dg.DailyPartitionsDefinition(start_date="2024-01-01"),
+        deps=[
+            dg.AssetDep(
+                "self_dependent",
+                partition_mapping=dg.TimeWindowPartitionMapping(start_offset=-1, end_offset=-1),
+            )
+        ],
+    )
+    def self_dependent(context: dg.AssetExecutionContext):
+        return context.partition_key if context.has_partition_key else "unpartitioned"
+
+    return dg.Definitions(
+        assets=[self_dependent], jobs=[dg.define_asset_job("asset_job")]
+    ).resolve_job_def("asset_job")
+
+
+@pytest.mark.parametrize("partition_keys", [[None], ["2024-01-02", "2024-01-03"]])
+def test_output_for_node_partitioned_asset(partition_keys):
+    # The output has the partition of the run, not the partition that the asset depends on.
+    with dg.instance_for_test() as instance:
+        for partition_key in partition_keys:
+            with dg.execute_job(
+                dg.reconstructable(get_self_dependent_partitioned_asset_job),
+                instance,
+                tags={"dagster/partition": partition_key} if partition_key else None,
+            ) as result:
+                assert result.output_for_node("self_dependent") == (
+                    partition_key or "unpartitioned"
+                )
+
+
 @dg.op(out={"a": dg.Out(is_required=False), "b": dg.Out(is_required=False)})
 def a_or_b():
     yield dg.Output("wow", "a")
