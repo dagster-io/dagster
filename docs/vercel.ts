@@ -3,8 +3,8 @@ import {routes, type VercelConfig} from '@vercel/config/v1';
 const oldDocsHost = {has: [{type: 'host' as const, value: 'docs.dagster.io'}]};
 
 const archiveHost = {has: [{type: 'host' as const, value: '.*\\.archive\\.dagster-docs\\.io'}]};
-// The wildcard archive domain serves production for any name without its own deployment.
-// Temporary redirects, since a name can be given its own deployment later.
+// Redirects every archive host not excluded in `missing`, even one with its own deployment.
+// Temporary, so that a name can be excluded later without browsers caching the redirect.
 const unassignedArchiveRedirect = {
   ...archiveHost,
   permanent: false,

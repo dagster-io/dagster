@@ -13,7 +13,7 @@ import DagsterPlus from '@site/docs/partials/\_DagsterPlus.md';
 
 :::note
 
-This guide covers the updated asset catalog. For documentation on legacy asset catalog features, including catalog views, see the [legacy guide](https://release-1-11-10.archive.dagster-docs.io/guides/build/assets/asset-catalog).
+This guide covers the updated asset catalog. For documentation on legacy asset catalog features, including catalog views, see the [legacy guide](https://release-1-10-21.archive.dagster-docs.io/guides/build/assets/asset-catalog).
 
 :::
 

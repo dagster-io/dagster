@@ -118,7 +118,7 @@ Most of the time, you will not need to run this command locally, since it runs o
 
 Previous versions of the docs site, plus an "Upcoming release" version, are made accessible through preview deployments in Vercel.
 
-For example, https://release-1-9-13.archive.dagster-docs.io/ is hosted on the `archive` subdomain of dagster-docs.io where `release-1-9-13` is the release branch in version control.
+For example, https://release-1-10-21.archive.dagster-docs.io/ is hosted on the `archive` subdomain of dagster-docs.io where `release-1-10-21` is the release branch in version control.
 
 The "Upcoming release" version is also hosted on the `archive` subdomain. Its release branch is `master`.
 
@@ -126,7 +126,10 @@ These versions are accessible through the navigation bar as external links. See 
 
 To validate the dropdown menu, you can run `VERCEL_ENV=preview yarn start`.
 
-Every `*.archive.dagster-docs.io` host is served with an `X-Robots-Tag: noindex` header, so that search engines and AI tools use the current docs on `dagster.io/docs`. Any address other than `main` or a release version such as `release-1-9-13` that has no deployment of its own redirects to the same page on `dagster.io/docs`. Both rules are in `vercel.ts`, and only apply to deployments built with them.
+Two rules in `vercel.ts` keep search engines and AI tools on the current docs at `dagster.io/docs`. They only apply to deployments built with them:
+
+- Every `*.archive.dagster-docs.io` host is served with an `X-Robots-Tag: noindex` header.
+- Every archive host other than `main` and release versions such as `release-1-10-21` redirects to the same page on `dagster.io/docs`, even if it has its own deployment. To add another named archive, exclude it from the redirect.
 
 Pull request previews use the `vercel.app` URL that is posted as a comment on the pull request. Vercel adds the `noindex` header to those URLs automatically.
 
