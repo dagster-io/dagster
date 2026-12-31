@@ -10,7 +10,7 @@ from dagster_pandas.constraints import (
     UniqueColumnConstraint,
 )
 from dagster_pandas.validation import PandasColumn, validate_constraints
-from pandas import DataFrame, Timestamp
+from pandas import DataFrame, Series, Timestamp
 
 
 def test_validate_constraints_ok():
@@ -220,3 +220,40 @@ def test_datetime_column_with_tz_validation_fails_when_incorrect_tz():
                 PandasColumn.datetime_column("datetime_utc", tz="UTC"),
             ],
         )
+
+
+@pytest.mark.parametrize(
+    "composer, values, kwargs, out_of_range",
+    [
+        (PandasColumn.numeric_column, [0.0, None, 0.2], {}, {"max_value": 0.1}),
+        (PandasColumn.float_column, [0.0, None, 0.2], {}, {"max_value": 0.1}),
+        (PandasColumn.integer_column, Series([1, None, 3], dtype="Int64"), {}, {"min_value": 2}),
+        (
+            PandasColumn.datetime_column,
+            [Timestamp("2021-03-14"), None, Timestamp("2021-03-16")],
+            {},
+            {"max_datetime": Timestamp("2021-03-15")},
+        ),
+        (
+            PandasColumn.datetime_column,
+            [Timestamp("2021-03-14", tz="UTC"), None, Timestamp("2021-03-16", tz="UTC")],
+            {"tz": "UTC"},
+            {"max_datetime": Timestamp("2021-03-15", tz="UTC")},
+        ),
+    ],
+)
+def test_range_columns_allow_nulls_unless_non_nullable(composer, values, kwargs, out_of_range):
+    dataframe = DataFrame({"foo": values})
+
+    # Columns are nullable by default, so a missing value is not a range violation.
+    assert validate_constraints(dataframe, pandas_columns=[composer("foo", **kwargs)]) is None
+
+    # non_nullable is what rejects it.
+    with pytest.raises(ConstraintViolationException):
+        validate_constraints(
+            dataframe, pandas_columns=[composer("foo", non_nullable=True, **kwargs)]
+        )
+
+    # The values that are present are still checked against the bounds.
+    with pytest.raises(ConstraintViolationException):
+        validate_constraints(dataframe, pandas_columns=[composer("foo", **kwargs, **out_of_range)])
