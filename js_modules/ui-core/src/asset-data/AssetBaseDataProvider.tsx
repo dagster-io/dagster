@@ -67,6 +67,7 @@ function init() {
                       ...node,
                       ...(freshnessInfo ?? {
                         freshnessInfo: null,
+                        freshnessStatusInfo: null,
                       }),
                     },
                     assetLatestInfo,
@@ -252,6 +253,12 @@ export const ASSETS_FRESHNESS_INFO_QUERY = gql`
       id
       assetKey {
         path
+      }
+      freshnessStatusInfo {
+        freshnessStatus
+        freshnessStatusMetadata {
+          lastMaterializedTimestamp
+        }
       }
       freshnessInfo {
         ...AssetNodeLiveFreshnessInfoFragment
