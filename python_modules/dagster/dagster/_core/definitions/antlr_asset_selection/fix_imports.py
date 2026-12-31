@@ -35,6 +35,8 @@ def add_lines_to_start(file_path, lines_to_add):
 
 
 files = [
+    "generated/AssetSelectionGalopLexer.py",
+    "generated/AssetSelectionGalopParser.py",
     "generated/AssetSelectionLexer.py",
     "generated/AssetSelectionListener.py",
     "generated/AssetSelectionParser.py",

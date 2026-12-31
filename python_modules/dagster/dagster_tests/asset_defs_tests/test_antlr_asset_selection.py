@@ -389,3 +389,79 @@ def test_partitions_asset_selection_resolve() -> None:
     assert PartitionsAssetSelection(selected_partitions="multipartitions").resolve(asset_graph) == {
         dg.AssetKey("multi_partitioned")
     }
+
+
+def _parse_only(lexer_cls, parser_cls, selection_str: str) -> str:
+    """Lexes and parses selection_str as AntlrAssetSelectionParser does, giving the tree string
+    or the first syntax error's message.
+    """
+    from antlr4 import CommonTokenStream, InputStream
+    from dagster._core.definitions.antlr_asset_selection.antlr_asset_selection import (
+        AntlrInputErrorListener,
+    )
+
+    lexer = lexer_cls(InputStream(selection_str))
+    lexer.removeErrorListeners()
+    lexer.addErrorListener(AntlrInputErrorListener())
+    parser = parser_cls(CommonTokenStream(lexer))
+    parser.removeErrorListeners()
+    parser.addErrorListener(AntlrInputErrorListener())
+    try:
+        return parser.start().toStringTree(recog=parser)
+    except Exception as e:
+        return f"error: {e}"
+
+
+@pytest.mark.parametrize(
+    "selection_str",
+    [
+        "",
+        " ",
+        "+",
+        "*+",
+        "**key:a",
+        "not",
+        "key:a key:b",
+        "key:a and and",
+        "key:a and",
+        "key:a or",
+        "(key:a",
+        "key:a)",
+        "((key:a) or (key:b)",
+        "sinks",
+        "sinks(",
+        "roots(key:a",
+        "owner",
+        "tag:foo=",
+        'key:"unterminated',
+        "key:a+3+",
+        "2+key:a+",
+        "key:a ~ key:b",
+        "key:a and not",
+        "owner:owner@owner.com",
+        "owner:<none>",
+        "key:<fake>",
+        "key:a",
+        "+key:a+",
+        "key:a or (group:b and not tag:c=d)",
+        "sinks(key:a) or roots(group:*)",
+    ],
+)
+def test_galop_parser_matches_antlr(selection_str):
+    """AntlrAssetSelectionParser parses with galop's lexer and parser: the same tree or the same
+    first syntax error (message, line and column) as ANTLR's generated AssetSelectionLexer and
+    AssetSelectionParser.
+    """
+    from dagster._core.definitions.antlr_asset_selection.generated.AssetSelectionGalopLexer import (
+        AssetSelectionGalopLexer,
+    )
+    from dagster._core.definitions.antlr_asset_selection.generated.AssetSelectionGalopParser import (
+        AssetSelectionGalopParser,
+    )
+    from dagster._core.definitions.antlr_asset_selection.generated.AssetSelectionLexer import (
+        AssetSelectionLexer,
+    )
+
+    assert _parse_only(AssetSelectionGalopLexer, AssetSelectionGalopParser, selection_str) == (
+        _parse_only(AssetSelectionLexer, AssetSelectionParser, selection_str)
+    )

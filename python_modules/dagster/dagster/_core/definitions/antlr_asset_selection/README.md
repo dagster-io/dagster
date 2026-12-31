@@ -60,6 +60,19 @@ $ alias antlr4='java -Xmx500M -cp "/usr/local/lib/antlr-4.13.2-complete.jar:$CLA
 pip install antlr4-python3-runtime
 ```
 
+## Install galop
+
+[galop](https://github.com/martianoff/galop) generates the lexer and parser that `AntlrAssetSelectionParser` uses, `AssetSelectionGalopLexer.py` and `AssetSelectionGalopParser.py`, from the same grammar. They subclass ANTLR's generated classes and build the same parse trees, so the visitor is unchanged. Download the release binary for your platform and put it on your `PATH` as `galop`:
+
+```bash
+$ curl -L -o /usr/local/bin/galop https://github.com/martianoff/galop/releases/download/0.14.0/galop-darwin-arm64
+$ chmod +x /usr/local/bin/galop
+$ galop -version
+galop 0.14.0
+```
+
+Release binaries: `galop-{linux,darwin}-{amd64,arm64}` and `galop-windows-amd64.exe`, with SHA-256 checksums in `checksums-sha256.txt` on the [release page](https://github.com/martianoff/galop/releases/tag/0.14.0).
+
 ## Generate ANTLR files
 
 Whenever you make changes to `AssetSelection.g4`, the ANTLR files need to be regenerated to reflect those changes. To generate the files, under run
@@ -78,6 +91,11 @@ This will generate the following files from the `AssetSelection.g4` grammar file
 - `AssetSelectionListener.py`
 - `AssetSelectionParser.py`
 - `AssetSelectionVisitor.py`
+
+and, with galop:
+
+- `AssetSelectionGalopLexer.py`
+- `AssetSelectionGalopParser.py`
 
 ## Adding a new `attributeExpr` alternative
 
