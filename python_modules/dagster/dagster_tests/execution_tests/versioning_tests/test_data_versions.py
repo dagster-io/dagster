@@ -670,7 +670,10 @@ def test_stale_status_many_to_one_partitions() -> None:
         (3, StaleStatus.FRESH),  # over threshold
     ],
 )
-def test_stale_status_self_partitioned(num_partitions: int, expected_status: StaleStatus) -> None:
+@pytest.mark.parametrize("use_range", [False, True])
+def test_stale_status_self_partitioned(
+    num_partitions: int, expected_status: StaleStatus, use_range: bool
+) -> None:
     start_date = datetime(2020, 1, 1)
     end_date = start_date + timedelta(days=num_partitions)
 
@@ -691,8 +694,18 @@ def test_stale_status_self_partitioned(num_partitions: int, expected_status: Sta
 
     all_assets = [asset1]
     with dg.instance_for_test() as instance:
-        for k in partitions_def.get_partition_keys():
-            materialize_asset(all_assets, asset1, instance, partition_key=k)
+        if use_range:
+            materialize_assets(
+                all_assets,
+                instance=instance,
+                tags={
+                    ASSET_PARTITION_RANGE_START_TAG: start_key,
+                    ASSET_PARTITION_RANGE_END_TAG: end_key,
+                },
+            )
+        else:
+            for k in partitions_def.get_partition_keys():
+                materialize_asset(all_assets, asset1, instance, partition_key=k)
         status_resolver = get_stale_status_resolver(instance, all_assets)
         for k in partitions_def.get_partition_keys():
             assert status_resolver.get_status(asset1.key, k) == StaleStatus.FRESH
@@ -715,6 +728,105 @@ def test_stale_status_self_partitioned(num_partitions: int, expected_status: Sta
             # upstream partition, this should return FRESH because the number of self-partitions is
             # > SKIP_PARTITION_DATA_VERSION_SELF_DEPENDENCY_THRESHOLD
             assert status_resolver.get_status(asset1.key, end_key) == expected_status
+
+
+def test_self_partitioned_range_data_versions() -> None:
+    first, second = "2020-01-01", "2020-01-02"
+    version = "v1"
+
+    @dg.asset(
+        partitions_def=dg.DailyPartitionsDefinition(start_date=first, end_date="2020-01-03"),
+        deps=[
+            dg.AssetDep(
+                "daily",
+                partition_mapping=dg.TimeWindowPartitionMapping(start_offset=-1, end_offset=-1),
+            )
+        ],
+    )
+    def daily():
+        return dg.MaterializeResult(data_version=dg.DataVersion(version))
+
+    with dg.instance_for_test() as instance:
+
+        def second_status() -> StaleStatus:
+            return get_stale_status_resolver(instance, [daily]).get_status(daily.key, second)
+
+        for version in ("v1", "v2"):
+            materialize_assets(
+                [daily],
+                instance=instance,
+                tags={
+                    ASSET_PARTITION_RANGE_START_TAG: first,
+                    ASSET_PARTITION_RANGE_END_TAG: second,
+                },
+            )
+            assert second_status() == StaleStatus.FRESH
+            materialize_asset([daily], daily, instance, partition_key=first)
+            assert second_status() == StaleStatus.FRESH
+
+        version = "v3"
+        materialize_asset([daily], daily, instance, partition_key=first)
+        assert second_status() == StaleStatus.STALE
+
+
+def test_self_dependency_outside_selected_partition() -> None:
+    first, second = "2020-01-01", "2020-01-02"
+
+    @dg.asset(
+        partitions_def=dg.DailyPartitionsDefinition(start_date=first, end_date="2020-01-03"),
+        deps=[
+            dg.AssetDep(
+                "daily",
+                partition_mapping=dg.TimeWindowPartitionMapping(start_offset=-1, end_offset=-1),
+            )
+        ],
+    )
+    def daily(context):
+        yield dg.Output(1, data_version=dg.DataVersion("v1"))
+        if context.partition_key == second:
+            yield dg.AssetMaterialization("daily", partition=first, tags={DATA_VERSION_TAG: "v2"})
+
+    with dg.instance_for_test() as instance:
+        for key in (first, second):
+            materialize_assets([daily], instance=instance, partition_key=key)
+        assert (
+            get_stale_status_resolver(instance, [daily]).get_status(daily.key, second)
+            == StaleStatus.STALE
+        )
+
+
+def test_self_dependency_paged_range() -> None:
+    first, second, third = "2020-01-01", "2020-01-02", "2020-01-03"
+
+    @dg.asset(
+        partitions_def=dg.DailyPartitionsDefinition(start_date=first, end_date="2020-01-04"),
+        deps=[
+            dg.AssetDep(
+                "daily",
+                partition_mapping=dg.TimeWindowPartitionMapping(start_offset=-1, end_offset=-1),
+            )
+        ],
+    )
+    def daily():
+        return 1
+
+    with dg.instance_for_test() as instance:
+        materialize_assets(
+            [daily],
+            instance=instance,
+            tags={ASSET_PARTITION_RANGE_START_TAG: first, ASSET_PARTITION_RANGE_END_TAG: third},
+        )
+        materialize_asset([daily], daily, instance, partition_key=second)
+        get_records = instance.get_records_for_run
+        with mock.patch.object(
+            instance,
+            "get_records_for_run",
+            side_effect=lambda *args, **kwargs: get_records(*args, **{**kwargs, "limit": 1}),
+        ):
+            assert (
+                get_stale_status_resolver(instance, [daily]).get_status(daily.key, third)
+                == StaleStatus.STALE
+            )
 
 
 def test_stale_status_manually_versioned() -> None:
