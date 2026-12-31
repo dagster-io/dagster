@@ -102,7 +102,7 @@ dagster dev -f tutorial_example/dagster_defs/definitions.py
 Initiate a run of the `reubild_customers_list` DAG in Airflow:
 
 ```bash
-airflow dags backfill rebuild_customers_list --start-date $(shell date +"%Y-%m-%d")
+airflow dags backfill rebuild_customers_list --start-date "$(date +%F)"
 ```
 
 When this run has completed in Airflow, you should be able to navigate to the Dagster UI and see that Dagster has registered an asset materialization corresponding to that run:
@@ -143,7 +143,7 @@ Once you reload the code location, you should see a `checks` tab indicating the 
 Run the backfill again:
 
 ```bash
-airflow dags backfill rebuild_customers_list --start-date $(shell date +"%Y-%m-%d")
+airflow dags backfill rebuild_customers_list --start-date "$(date +%F)"
 ```
 
 You should see that the asset check executed successfully in Dagster (indicated by the green check mark):
