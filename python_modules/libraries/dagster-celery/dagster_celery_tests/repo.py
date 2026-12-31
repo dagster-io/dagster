@@ -122,6 +122,12 @@ def engine_error():
     subtract(a, b)
 
 
+@job(executor_def=celery_executor)
+def engine_error_independent_branch():
+    fails()
+    add_one(simple())
+
+
 @op(
     tags={
         "dagster-k8s/resource_requirements": {

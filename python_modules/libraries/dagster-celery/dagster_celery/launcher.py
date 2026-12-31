@@ -5,6 +5,7 @@ from celery import Celery
 from dagster import (
     DagsterInstance,
     DagsterRun,
+    DagsterRunStatus,
     Field,
     Noneable,
     Permissive,
@@ -133,7 +134,7 @@ class CeleryRunLauncher(RunLauncher, ConfigurableClass):
 
         task = create_resume_job_task(self.celery)
         task_signature = task.si(
-            execute_job_args_packed=pack_value(args),
+            resume_job_args_packed=pack_value(args),
         )
 
         self._launch_celery_task_run(
@@ -192,6 +193,12 @@ class CeleryRunLauncher(RunLauncher, ConfigurableClass):
         task_status = result.state
 
         if task_status == "SUCCESS":
+            # The task can finish without the run reaching a terminal status, e.g. if writing
+            # the run failure also failed.
+            if run.status in (DagsterRunStatus.STARTED, DagsterRunStatus.CANCELING):
+                return CheckRunHealthResult(
+                    WorkerStatus.FAILED, "Run has not completed but Celery task has finished"
+                )
             return CheckRunHealthResult(WorkerStatus.SUCCESS)
         if task_status == "FAILURE":
             return CheckRunHealthResult(WorkerStatus.FAILED, "Celery task failed.")

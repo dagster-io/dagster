@@ -126,6 +126,13 @@ class InstanceConcurrencyContext:
             # make sure we remove claims here, since we could have previously blocked on a pool,
             # which then had its limit removed
             if step_key in self._pending_claims:
+                if self._pending_claim_counts.get(step_key):
+                    # a pending_steps row was written while blocked; nothing else would free it
+                    self._instance.event_log_storage.free_concurrency_slot_for_step(
+                        self._run_id, step_key
+                    )
+                self._pending_timeouts.pop(step_key, None)
+                self._pending_claim_counts.pop(step_key, None)
                 self._pending_claims.remove(step_key)
             return True
 
