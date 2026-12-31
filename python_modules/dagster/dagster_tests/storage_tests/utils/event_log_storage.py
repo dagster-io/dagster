@@ -4488,38 +4488,59 @@ class TestEventLogStorage:
             planned_but_no_materialization_partitions = storage.get_latest_asset_partition_materialization_attempts_without_materializations(
                 a
             )
-            if self.has_asset_partitions_table():
-                # When an asset partitions table is present we can fetch planned but not
-                # materialized partitions when planned events target a partitions subset
-                assert len(planned_but_no_materialization_partitions) == 2
-                assert planned_but_no_materialization_partitions.keys() == {
-                    "2023-01-05",
-                    "2023-01-06",
-                }
-                assert planned_but_no_materialization_partitions["2023-01-05"] == (
-                    subset_event_run_id,
-                    partition_subset_event_id,
-                )
-                assert planned_but_no_materialization_partitions["2023-01-06"] == (
-                    subset_event_run_id,
-                    partition_subset_event_id,
-                )
+            assert planned_but_no_materialization_partitions == {
+                "2023-01-05": (subset_event_run_id, partition_subset_event_id),
+                "2023-01-06": (subset_event_run_id, partition_subset_event_id),
+            }
 
-            else:
-                # When an asset partitions table is not present we can only fetch planned but
-                # not materialized partitions when planned events target a single partition
-                assert planned_but_no_materialization_partitions.keys() == {"2023-01-05"}
-                assert planned_but_no_materialization_partitions["2023-01-05"] == (
-                    subset_event_run_id,
-                    single_partition_event_id,
-                )
-
+            if not self.has_asset_partitions_table():
                 # When asset partitions table is not present get_latest_storage_id_by_partition
                 # only returns storage IDs for single-partition events
                 latest_storage_id_by_partition = storage.get_latest_storage_id_by_partition(
                     a, DagsterEventType.ASSET_MATERIALIZATION_PLANNED
                 )
                 assert latest_storage_id_by_partition == {"2023-01-05": single_partition_event_id}
+
+    def test_overlapping_planned_partition_subsets(
+        self, storage: EventLogStorage, instance: DagsterInstance
+    ) -> None:
+        asset_key = dg.AssetKey("asset")
+        partitions_def = dg.StaticPartitionsDefinition(["a", "b", "c"])
+        first, second = make_new_run_id(), make_new_run_id()
+        attempts = (
+            storage.get_latest_asset_partition_materialization_attempts_without_materializations
+        )
+        with create_and_delete_test_runs(instance, [first, second]):
+            event_ids = {}
+            for run_id, keys in [(first, ["a", "b"]), (second, ["b", "c"])]:
+                storage.store_event(
+                    _event_record(
+                        run_id,
+                        "step",
+                        time.time(),
+                        DagsterEventType.ASSET_MATERIALIZATION_PLANNED,
+                        AssetMaterializationPlannedData(
+                            asset_key,
+                            partitions_subset=partitions_def.subset_with_partition_keys(keys),
+                        ),
+                    )
+                )
+                planned = storage.get_latest_planned_materialization_info(asset_key)
+                assert planned
+                event_ids[run_id] = planned.storage_id
+
+            storage.store_event(_create_materialization_event(second, asset_key, "c"))
+            assert attempts(asset_key) == {
+                "a": (first, event_ids[first]),
+                "b": (second, event_ids[second]),
+            }
+            assert attempts(asset_key, after_storage_id=event_ids[first]) == {
+                "b": (second, event_ids[second]),
+            }
+            assert attempts(asset_key, after_storage_id=event_ids[second]) == {}
+
+            storage.wipe_asset(asset_key)
+            assert attempts(asset_key) == {}
 
     def test_get_latest_asset_partition_materialization_attempts_without_materializations_event_ids(
         self, storage, instance

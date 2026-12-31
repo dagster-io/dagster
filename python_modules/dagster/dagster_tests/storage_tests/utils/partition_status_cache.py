@@ -297,7 +297,10 @@ class TestPartitionStatusCache:
         assert cached_status
         assert cached_status.serialized_materialized_partition_subset is None
 
-    def test_failure_cache_on_multi_partition_backfill(self, instance):
+    @pytest.mark.parametrize("emit_subset", [False, True])
+    def test_failure_cache_on_multi_partition_backfill(
+        self, instance: dg.DagsterInstance, monkeypatch: pytest.MonkeyPatch, emit_subset: bool
+    ) -> None:
         partitions_def = dg.StaticPartitionsDefinition(["fail1", "fail2"])
 
         @dg.asset(partitions_def=partitions_def, backfill_policy=BackfillPolicy.single_run())
@@ -314,11 +317,19 @@ class TestPartitionStatusCache:
         )
         assert not cached_status
 
-        asset_job.execute_in_process(
-            instance=instance,
-            raise_on_error=False,
-            tags={ASSET_PARTITION_RANGE_START_TAG: "fail1", ASSET_PARTITION_RANGE_END_TAG: "fail2"},
-        )
+        # The daemon writing the plans and the webserver reading them may have different settings.
+        with monkeypatch.context() as env:
+            env.setenv(
+                "DAGSTER_EMIT_PARTITION_SUBSET_IN_PLANNED_EVENTS", "1" if emit_subset else "0"
+            )
+            asset_job.execute_in_process(
+                instance=instance,
+                raise_on_error=False,
+                tags={
+                    ASSET_PARTITION_RANGE_START_TAG: "fail1",
+                    ASSET_PARTITION_RANGE_END_TAG: "fail2",
+                },
+            )
 
         cached_status = get_and_update_asset_status_cache_value(
             instance, asset_key, asset_graph.get(asset_key).partitions_def
