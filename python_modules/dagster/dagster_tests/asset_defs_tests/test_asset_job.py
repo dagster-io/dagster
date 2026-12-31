@@ -3364,6 +3364,48 @@ def test_automation_condition_allowed_on_partitioned_job(
 
 @ignore_warning("Parameter `automation_condition` of function `define_asset_job`")
 @ignore_warning("Static method `AutomationCondition.all_job_root_assets_match`")
+def test_automation_condition_partitioned_job_subset_and_execute_in_process() -> None:
+    partitions_def = dg.StaticPartitionsDefinition(["p1", "p2"])
+
+    @dg.asset(partitions_def=partitions_def)
+    def part_asset() -> int:
+        return 1
+
+    @dg.asset
+    def unpart_asset() -> int:
+        return 2
+
+    condition = dg.AutomationCondition.all_job_root_assets_match(dg.AutomationCondition.missing())
+    job = dg.define_asset_job(
+        "my_job",
+        selection=[part_asset, unpart_asset],
+        automation_condition=condition,
+    )
+    job_def = dg.Definitions(assets=[part_asset, unpart_asset], jobs=[job]).resolve_job_def(
+        "my_job"
+    )
+
+    asset_subset = job_def.get_subset(asset_selection={part_asset.key})
+    assert asset_subset.automation_condition == condition
+    assert asset_subset.partitions_def == partitions_def
+
+    unpart_subset = job_def.get_subset(asset_selection={unpart_asset.key})
+    assert unpart_subset.automation_condition == condition
+    assert unpart_subset.partitions_def == partitions_def
+    assert unpart_subset.execute_in_process(partition_key="p1").success
+
+    op_subset = job_def.get_subset(op_selection=["part_asset"])
+    assert op_subset.automation_condition == condition
+    assert op_subset.partitions_def == partitions_def
+
+    assert job_def.execute_in_process(partition_key="p1").success
+    assert job_def.execute_in_process(
+        partition_key="p1", asset_selection=[unpart_asset.key]
+    ).success
+
+
+@ignore_warning("Parameter `automation_condition` of function `define_asset_job`")
+@ignore_warning("Static method `AutomationCondition.all_job_root_assets_match`")
 def test_automation_condition_allowed_on_partitioned_job_with_unpartitioned_assets() -> None:
     # without user-supplied config, a partitioned job with a condition is supported
     partitions_def = dg.StaticPartitionsDefinition(["p1", "p2"])

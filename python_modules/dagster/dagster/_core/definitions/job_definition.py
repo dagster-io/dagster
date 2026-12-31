@@ -854,7 +854,11 @@ class JobDefinition(IHasInternalInit):
             executor_def=execute_in_process_executor,
             logger_defs=self._loggers,
             hook_defs=self.hook_defs,
-            config=self.config_mapping or self.partitioned_config or self.run_config,
+            config=(
+                None
+                if self._original_config_argument is None
+                else self.config_mapping or self.partitioned_config or self.run_config
+            ),
             tags=self.tags,
             run_tags=self._run_tags,
             op_retry_policy=self._op_retry_policy,
@@ -1010,7 +1014,11 @@ class JobDefinition(IHasInternalInit):
             description=self.description,
             tags=self.tags,
             run_tags=self._run_tags,
-            config=self.config_mapping or self.partitioned_config,
+            config=(
+                None
+                if self._original_config_argument is None
+                else self.config_mapping or self.partitioned_config
+            ),
             _asset_selection_data=selection_data,
             allow_different_partitions_defs=True,
             automation_condition=self.automation_condition,
@@ -1024,7 +1032,7 @@ class JobDefinition(IHasInternalInit):
             # very unlikely to work. The job will still present the default config in the Dagster UI.
             config = (
                 None
-                if self.run_config is not None
+                if self._original_config_argument is None or self.run_config is not None
                 else self.config_mapping or self.partitioned_config
             )
 

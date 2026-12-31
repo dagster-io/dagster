@@ -186,7 +186,7 @@ def build_asset_job(
             tags=tags,
             run_tags=run_tags,
             executor_def=executor_def,
-            partitions_def=partitions_def,
+            partitions_def=partitions_def or original_job.partitions_def,
             asset_layer=asset_layer,
             _asset_selection_data=_asset_selection_data,
             metadata=original_job.metadata,
