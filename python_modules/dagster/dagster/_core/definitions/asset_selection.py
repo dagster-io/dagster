@@ -840,7 +840,7 @@ class SubtractAssetSelection(AssetSelection):
 
     def to_selection_str(self) -> str:
         if isinstance(self.left, AllSelection):
-            return f"not {self.right.to_selection_str()}"
+            return f"not {self.right.operand_to_selection_str()}"
         return f"{self.left.operand_to_selection_str()} and not {self.right.operand_to_selection_str()}"
 
 
@@ -854,6 +854,20 @@ class ChainedAssetSelection(AssetSelection):
 
     def to_serializable_asset_selection(self, asset_graph: BaseAssetGraph) -> "AssetSelection":
         return copy(self, child=self.child.to_serializable_asset_selection(asset_graph))
+
+    def _traversal_child_to_selection_str(self) -> str:
+        """String of the child as the operand of `+`. The grammar does not allow `+` next to `*`
+        or next to another `+` traversal without parentheses.
+        """
+        child = self.child
+        child_str = child.operand_to_selection_str()
+        if isinstance(child, AllSelection) or (
+            isinstance(child, (UpstreamAssetSelection, DownstreamAssetSelection))
+            and child.include_self  # otherwise the operand string has parentheses already
+            and child.depth != 0
+        ):
+            return f"({child_str})"
+        return child_str
 
 
 @whitelist_for_serdes
@@ -924,18 +938,22 @@ class DownstreamAssetSelection(ChainedAssetSelection):
             selection if not self.include_self else set(),
         )
 
+    def needs_parentheses_when_operand(self) -> bool:
+        return not self.include_self
+
     def to_selection_str(self) -> str:
+        child_str = self._traversal_child_to_selection_str()
         if self.depth is None:
-            base = f"{self.child.operand_to_selection_str()}+"
+            base = f"{child_str}+"
         elif self.depth == 0:
-            base = self.child.operand_to_selection_str()
+            base = child_str
         else:
-            base = f"{self.child.operand_to_selection_str()}{'+'}{self.depth}"
+            base = f"{child_str}{'+'}{self.depth}"
 
         if self.include_self:
             return base
         else:
-            return f"{base} and not {self.child.operand_to_selection_str()}"
+            return f"{base} and not {child_str}"
 
 
 @whitelist_for_serdes
@@ -1600,18 +1618,22 @@ class UpstreamAssetSelection(ChainedAssetSelection):
         all_upstream = _fetch_all_upstream(selection, asset_graph, self.depth, self.include_self)
         return {key for key in all_upstream if key in asset_graph.materializable_asset_keys}
 
+    def needs_parentheses_when_operand(self) -> bool:
+        return not self.include_self
+
     def to_selection_str(self) -> str:
+        child_str = self._traversal_child_to_selection_str()
         if self.depth is None:
-            base = f"+{self.child.operand_to_selection_str()}"
+            base = f"+{child_str}"
         elif self.depth == 0:
-            base = self.child.operand_to_selection_str()
+            base = child_str
         else:
-            base = f"{self.depth}{'+'}{self.child.operand_to_selection_str()}"
+            base = f"{self.depth}{'+'}{child_str}"
 
         if self.include_self:
             return base
         else:
-            return f"{base} and not {self.child.operand_to_selection_str()}"
+            return f"{base} and not {child_str}"
 
 
 @whitelist_for_serdes

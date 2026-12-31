@@ -208,7 +208,7 @@ def test_combine_default_sensors_with_non_default_sensors():
 
     assert (
         str(default_sensor.asset_selection)
-        == 'not key:"auto_materialize_asset" or key:"auto_observe_asset"'
+        == 'not (key:"auto_materialize_asset" or key:"auto_observe_asset")'
     )
 
     assert default_sensor.asset_selection.resolve(asset_graph) == {  # ty: ignore[missing-attribute, missing-union-attribute]
