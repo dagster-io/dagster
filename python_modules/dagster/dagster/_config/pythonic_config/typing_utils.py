@@ -125,8 +125,6 @@ class BaseResourceMeta(BaseConfigMeta):
     """
 
     def __new__(cls, name, bases, namespaces, **kwargs) -> Any:
-        from pydantic.fields import FieldInfo
-
         # Gather all type annotations from the class and its base classes
         # Materialize lazy annotations for Python 3.14+ before Pydantic sees them
         annotations = _materialize_annotations_for_pydantic(namespaces)
@@ -152,17 +150,15 @@ class BaseResourceMeta(BaseConfigMeta):
                     annotations[field] = Annotated[
                         base  # ty: ignore[invalid-type-form]
                         | LateBoundTypesForResourceTypeChecking.get_partial_resource_type(base),  # ty: ignore[invalid-type-form]
+                        # Pydantic 2.5.0 changed the default union mode to "smart", which causes
+                        # partial resource initialization to fail, since Pydantic would attempt to
+                        # initialize a PartialResource with parameters which are invalid.
+                        # https://github.com/pydantic/pydantic-core/pull/867
+                        # Here, we explicitly set the union mode to "left_to_right".
+                        # https://docs.pydantic.dev/latest/concepts/unions/#left-to-right-mode
+                        Field(union_mode="left_to_right"),
                         "resource_dependency",
                     ]
-                    # Pydantic 2.5.0 changed the default union mode to "smart", which causes
-                    # partial resource initialization to fail, since Pydantic would attempt to
-                    # initialize a PartialResource with parameters which are invalid.
-                    # https://github.com/pydantic/pydantic-core/pull/867
-                    # Here, we explicitly set the union mode to "left_to_right".
-                    # https://docs.pydantic.dev/latest/concepts/unions/#left-to-right-mode
-                    namespaces[field] = FieldInfo(
-                        union_mode="left_to_right", annotation=annotations[field]
-                    )
 
         namespaces["__annotations__"] = annotations
         return super().__new__(cls, name, bases, namespaces, **kwargs)
@@ -204,6 +200,9 @@ class TypecheckAllowPartialResourceInitParams:
         self._assigned_name = name
 
     def __get__(self: Self, obj: Any, owner: Any) -> Self:
+        # Pydantic reads the default value of a field from the class
+        if obj is None:
+            return self
         # no-op implementation (only used to affect type signature)
         return cast("Self", getattr(obj, self._assigned_name))
 
