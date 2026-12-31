@@ -597,6 +597,9 @@ class LegacyEventLogStorage(EventLogStorage, ConfigurableClass):
     def wipe_asset(self, asset_key: "AssetKey") -> None:
         return self._storage.event_log_storage.wipe_asset(asset_key)
 
+    def purge_asset_check_executions(self, before: float, limit: int | None = None) -> int:
+        return self._storage.event_log_storage.purge_asset_check_executions(before, limit)
+
     def wipe_asset_partitions(self, asset_key: AssetKey, partition_keys: Sequence[str]) -> None:
         """Remove asset index history from event log for given asset partitions."""
         raise NotImplementedError(

@@ -6365,6 +6365,146 @@ class TestEventLogStorage:
         latest_checks = storage.get_latest_asset_check_execution_by_key([check_key_1, check_key_2])
         assert len(latest_checks) == 0
 
+    def test_purge_asset_check_executions(self, storage: EventLogStorage):
+        from dagster._core.storage.event_log.schema import AssetCheckExecutionsTable
+        from dagster._core.storage.legacy_storage import LegacyEventLogStorage
+
+        sql_storage = (
+            storage._storage.event_log_storage  # noqa: SLF001
+            if isinstance(storage, LegacyEventLogStorage)
+            else storage
+        )
+        if not isinstance(sql_storage, SqlEventLogStorage):
+            pytest.skip("purge_asset_check_executions is implemented by SqlEventLogStorage")
+
+        check_key_1 = dg.AssetCheckKey(dg.AssetKey(["my_asset"]), "my_check")
+        check_key_2 = dg.AssetCheckKey(dg.AssetKey(["my_asset"]), "my_check_2")
+
+        def _plan(check_key: dg.AssetCheckKey) -> None:
+            storage.store_event(
+                dg.EventLogEntry(
+                    error_info=None,
+                    user_message="",
+                    level="debug",
+                    run_id=make_new_run_id(),
+                    timestamp=time.time(),
+                    dagster_event=dg.DagsterEvent(
+                        DagsterEventType.ASSET_CHECK_EVALUATION_PLANNED.value,
+                        "nonce",
+                        event_specific_data=AssetCheckEvaluationPlanned(
+                            asset_key=check_key.asset_key, check_name=check_key.name
+                        ),
+                    ),
+                )
+            )
+
+        partitioned_key = dg.AssetCheckKey(dg.AssetKey(["my_partitioned_asset"]), "my_check")
+        partitions_def = dg.StaticPartitionsDefinition(["a", "b"])
+
+        def _plan_partitions(run_id: str, keys: list[str]) -> None:
+            subset = partitions_def.subset_with_partition_keys(keys).to_serializable_subset()
+            storage.store_event(
+                _create_check_planned_event(run_id, partitioned_key, partitions_subset=subset)
+            )
+
+        for _ in range(3):
+            _plan(check_key_1)
+        _plan(check_key_2)
+        _plan_partitions(make_new_run_id(), ["a", "b"])
+
+        # Make every row so far two days old, then add newer executions of the first check
+        two_days_ago = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)
+        with sql_storage.index_connection() as conn:
+            conn.execute(
+                AssetCheckExecutionsTable.update().values(
+                    create_timestamp=two_days_ago.replace(tzinfo=None)
+                )
+            )
+        _plan(check_key_1)
+        _plan(check_key_1)
+        new_run_id = make_new_run_id()
+        _plan_partitions(new_run_id, ["a"])
+
+        def _history(check_key: dg.AssetCheckKey) -> int:
+            return len(storage.get_asset_check_execution_history(check_key, limit=100))
+
+        assert _history(check_key_1) == 5
+        assert _history(check_key_2) == 1
+
+        # Nothing is older than three days
+        assert storage.purge_asset_check_executions(time.time() - 3 * 24 * 60 * 60) == 0
+
+        one_day_ago = time.time() - 24 * 60 * 60
+        assert storage.purge_asset_check_executions(one_day_ago, limit=2) == 2
+        assert _history(check_key_1) == 3
+
+        # The old execution of the second check is its latest, so it is kept. Partition "a"
+        # has a newer execution, partition "b" does not, so only the old "a" row goes.
+        assert storage.purge_asset_check_executions(one_day_ago) == 2
+        assert _history(check_key_1) == 2
+        assert _history(check_key_2) == 1
+        assert _history(partitioned_key) == 2
+        assert storage.purge_asset_check_executions(one_day_ago) == 0
+
+        latest = storage.get_latest_asset_check_execution_by_key([check_key_1, check_key_2])
+        assert set(latest) == {check_key_1, check_key_2}
+        latest_a = storage.get_latest_asset_check_execution_by_key(
+            [partitioned_key], partition_filter=PartitionKeyFilter(key="a")
+        )
+        latest_b = storage.get_latest_asset_check_execution_by_key(
+            [partitioned_key], partition_filter=PartitionKeyFilter(key="b")
+        )
+        assert latest_a[partitioned_key].run_id == new_run_id
+        assert partitioned_key in latest_b
+
+    def test_purge_asset_check_executions_keeps_latest_completed(self, storage: EventLogStorage):
+        from dagster._core.storage.legacy_storage import LegacyEventLogStorage
+
+        sql_storage = (
+            storage._storage.event_log_storage  # noqa: SLF001
+            if isinstance(storage, LegacyEventLogStorage)
+            else storage
+        )
+        if not isinstance(sql_storage, SqlEventLogStorage):
+            pytest.skip("purge_asset_check_executions is implemented by SqlEventLogStorage")
+
+        asset_key = dg.AssetKey(["my_asset"])
+        check_a = dg.AssetCheckKey(asset_key, "check_a")
+        check_b = dg.AssetCheckKey(asset_key, "check_b")
+        check_c = dg.AssetCheckKey(asset_key, "check_c")
+
+        def _run(check_key: dg.AssetCheckKey, *, complete: bool) -> str:
+            run_id = make_new_run_id()
+            storage.store_event(_create_check_planned_event(run_id, check_key))
+            if complete:
+                storage.store_event(_create_check_evaluation_event(run_id, check_key, passed=True))
+            return run_id
+
+        _run(check_a, complete=True)
+        _run(check_b, complete=True)
+        _run(check_b, complete=True)
+        _run(check_c, complete=True)
+        last_completed_run_id = _run(check_c, complete=True)
+        _run(check_c, complete=False)
+
+        # Every row is older than the cutoff
+        cutoff = time.time() + 60
+
+        # The first row is check A's only execution and is kept, so the limit goes to check B
+        assert storage.purge_asset_check_executions(cutoff, limit=1) == 1
+        assert len(storage.get_asset_check_execution_history(check_a, limit=10)) == 1
+        assert len(storage.get_asset_check_execution_history(check_b, limit=10)) == 1
+
+        # Check C keeps its planned execution and its latest completed one
+        assert storage.purge_asset_check_executions(cutoff) == 1
+        assert len(storage.get_asset_check_execution_history(check_c, limit=10)) == 2
+        summary = storage.get_asset_check_summary_records([check_c])[check_c]
+        assert summary.last_check_execution_record
+        assert summary.last_check_execution_record.status == AssetCheckExecutionRecordStatus.PLANNED
+        assert summary.last_completed_check_execution_record
+        assert summary.last_completed_check_execution_record.run_id == last_completed_run_id
+        assert storage.purge_asset_check_executions(cutoff) == 0
+
     @pytest.mark.parametrize(
         "partitions_def_type, partition_keys",
         [
