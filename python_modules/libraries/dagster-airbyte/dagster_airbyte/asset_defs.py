@@ -1079,7 +1079,7 @@ def build_airbyte_assets_definitions(
                 client_secret=dg.EnvVar("AIRBYTE_CLOUD_CLIENT_SECRET"),
             )
 
-            airbyte_assets = build_airbyte_assets_definitions(workspace=workspace)
+            airbyte_assets = build_airbyte_assets_definitions(workspace=airbyte_workspace)
 
             defs = dg.Definitions(
                 assets=airbyte_assets,
@@ -1113,7 +1113,7 @@ def build_airbyte_assets_definitions(
             )
 
             airbyte_assets = build_airbyte_assets_definitions(
-                workspace=workspace,
+                workspace=airbyte_workspace,
                 dagster_airbyte_translator=CustomDagsterAirbyteTranslator()
             )
 
@@ -1137,7 +1137,7 @@ def build_airbyte_assets_definitions(
             )
 
             airbyte_assets = build_airbyte_assets_definitions(
-                workspace=workspace,
+                workspace=airbyte_workspace,
                 connection_selector_fn=lambda connection: connection.name in ["connection1", "connection2"]
             )
 
