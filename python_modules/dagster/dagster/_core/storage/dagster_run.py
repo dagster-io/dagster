@@ -647,6 +647,9 @@ class RunsFilter(IHaveNew):
         snapshot_id (Optional[str]): The ID of the job snapshot to query for. Intended for internal use.
         updated_after (Optional[DateTime]): Filter by runs that were last updated before this datetime.
         created_before (Optional[DateTime]): Filter by runs that were created before this datetime.
+        backfill_id (Optional[str]): The ID of the backfill to filter by.
+        partitions (Optional[List[str]]):
+            A list of partition keys to filter by. An empty list matches no runs.
         exclude_subruns (Optional[bool]): If true, runs that were launched to backfill historical data will be excluded from results.
     """
 
@@ -660,6 +663,8 @@ class RunsFilter(IHaveNew):
     created_after: datetime | None
     created_before: datetime | None
     exclude_subruns: bool | None
+    backfill_id: str | None
+    partitions: Sequence[str] | None
 
     def __new__(
         cls,
@@ -673,6 +678,8 @@ class RunsFilter(IHaveNew):
         created_after: datetime | None = None,
         created_before: datetime | None = None,
         exclude_subruns: bool | None = None,
+        backfill_id: str | None = None,
+        partitions: Sequence[str] | None = None,
     ):
         check.invariant(run_ids != [], "When filtering on run ids, a non-empty list must be used.")
 
@@ -688,6 +695,8 @@ class RunsFilter(IHaveNew):
             created_after=created_after,
             created_before=created_before,
             exclude_subruns=exclude_subruns,
+            backfill_id=backfill_id,
+            partitions=partitions,
         )
 
     @staticmethod
@@ -703,8 +712,8 @@ class RunsFilter(IHaveNew):
         return RunsFilter(tags=DagsterRun.tags_for_sensor(sensor))
 
     @staticmethod
-    def for_backfill(backfill_id: str) -> "RunsFilter":
-        return RunsFilter(tags=DagsterRun.tags_for_backfill_id(backfill_id))
+    def for_backfill(backfill_id: str, partitions: Sequence[str] | None = None) -> "RunsFilter":
+        return RunsFilter(backfill_id=backfill_id, partitions=partitions)
 
 
 class JobBucket(NamedTuple):

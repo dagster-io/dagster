@@ -24,6 +24,7 @@ from dagster._core.storage.dagster_run import (
     TagBucket,
 )
 from dagster._core.storage.runs.base import RunStorage
+from dagster._core.storage.tags import BACKFILL_ID_TAG, PARTITION_NAME_TAG
 from dagster._daemon.types import DaemonHeartbeat
 from dagster._serdes import (
     ConfigurableClass,
@@ -75,6 +76,24 @@ def _get_filters_input(filters: RunsFilter | None) -> dict[str, Any] | None:
         return None
 
     check.invariant(filters.exclude_subruns is None, "RunsFilter.exclude_subruns is not supported")
+
+    # The agent API accepts backfill and partition filters as tags.
+    tags = dict(filters.tags)
+    for key, value in (
+        (BACKFILL_ID_TAG, filters.backfill_id),
+        (PARTITION_NAME_TAG, filters.partitions),
+    ):
+        if value is None:
+            continue
+        existing = tags.get(key)
+        if existing is None:
+            tags[key] = value
+        else:
+            # Both the explicit tag and the dedicated filter must match.
+            allowed = {existing} if isinstance(existing, str) else set(existing)
+            values = [value] if isinstance(value, str) else value
+            tags[key] = [item for item in values if item in allowed]
+
     return {
         "runIds": filters.run_ids,
         "pipelineName": filters.job_name,
@@ -85,9 +104,9 @@ def _get_filters_input(filters: RunsFilter | None) -> dict[str, Any] | None:
                     {"key": tag_key},
                     ({"value": tag_value} if isinstance(tag_value, str) else {"values": tag_value}),
                 )
-                for tag_key, tag_value in filters.tags.items()
+                for tag_key, tag_value in tags.items()
             ]
-            if filters.tags
+            if tags
             else []
         ),
         "snapshotId": filters.snapshot_id,

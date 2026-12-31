@@ -3227,6 +3227,37 @@ def test_asset_job_backfill_multi_run(
     assert run_2.tags[ASSET_PARTITION_RANGE_END_TAG] == "b"
 
 
+def test_job_backfill_advances_checkpoint_between_chunks(
+    instance: DagsterInstance,
+    workspace_context: WorkspaceProcessContext,
+    remote_repo: RemoteRepository,
+):
+    backfill = _get_abcd_job_backfill(remote_repo, "bp_none_asset_job")
+    instance.add_backfill(backfill)
+
+    # Avoid creating runs so duplicate detection cannot mask a stale checkpoint.
+    with (
+        mock.patch("dagster._core.execution.job_backfill.CHECKPOINT_COUNT", 2),
+        mock.patch("dagster._core.execution.job_backfill.CHECKPOINT_INTERVAL", 0),
+        mock.patch.object(instance, "get_runs", wraps=instance.get_runs) as get_runs,
+        mock.patch(
+            "dagster._core.execution.job_backfill.submit_backfill_runs", return_value=[]
+        ) as submit,
+    ):
+        list(
+            execute_backfill_iteration(
+                workspace_context, get_default_daemon_logger("BackfillDaemon")
+            )
+        )
+
+    chunks = [call.args[3] for call in submit.call_args_list]
+    assert chunks == [["a", "b"], ["c", "d"]]
+    assert get_runs.call_args_list == [
+        mock.call(RunsFilter.for_backfill(backfill.backfill_id, partitions=chunk))
+        for chunk in chunks
+    ]
+
+
 def test_asset_job_backfill_default(
     instance: DagsterInstance,
     workspace_context: WorkspaceProcessContext,
