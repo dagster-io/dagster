@@ -20,7 +20,7 @@ from dagster._core.definitions.temporal_context import TemporalContext
 from dagster._core.definitions.timestamp import TimestampWithTimezone
 from dagster._core.test_utils import freeze_time, get_paginated_partition_keys
 from dagster._record import copy
-from dagster._time import create_datetime, dst_safe_strptime, parse_time_string
+from dagster._time import create_datetime, dst_safe_strptime, get_timezone, parse_time_string
 from dagster._utils.partitions import DEFAULT_HOURLY_FORMAT_WITHOUT_TIMEZONE
 
 DATE_FORMAT = "%Y-%m-%d"
@@ -2474,6 +2474,22 @@ def test_exclusions():
     assert window
     assert window.start == datetime.strptime("2025-12-23", "%Y-%m-%d").replace(tzinfo=timezone.utc)
     assert window.end == datetime.strptime("2025-12-24", "%Y-%m-%d").replace(tzinfo=timezone.utc)
+
+
+def test_cron_exclusion_on_a_repeated_hour_excludes_only_its_own_occurrence():
+    # On 2024-11-03 New York falls back from EDT to EST, so 01:00 happens twice.
+    # "0 1 * * *" ticks only at 01:00 EST, so the 01:00 EDT partition is not excluded.
+    partitions_def = dg.HourlyPartitionsDefinition(
+        start_date="2024-11-02-23:00", timezone="America/New_York", exclusions=["0 1 * * *"]
+    )
+    edt = create_datetime(2024, 11, 3, 5, tz="UTC").astimezone(get_timezone("America/New_York"))
+    est = create_datetime(2024, 11, 3, 6, tz="UTC").astimezone(get_timezone("America/New_York"))
+
+    assert not partitions_def.is_window_start_excluded(edt)
+    assert partitions_def.is_window_start_excluded(est)
+    with partition_loading_context(effective_dt=create_datetime(2024, 11, 3, 9, tz="UTC")):
+        assert "2024-11-03-01:00" in partitions_def.get_partition_keys()
+        assert partitions_def.has_partition_key("2024-11-03-01:00")
 
 
 def test_exclusions_with_end_offset():

@@ -355,9 +355,12 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
             cron_string for cron_string in self.exclusions if isinstance(cron_string, str)
         ]
         for cron_string in excluded_cron_strings:
-            if window_start == next(
+            # Compare timestamps: datetimes in the same timezone compare by wall time and
+            # ignore `fold`, so both occurrences of an hour repeated by a DST change would match.
+            next_tick = next(
                 cron_string_iterator(window_start.timestamp(), cron_string, self.timezone)
-            ):
+            )
+            if window_start.timestamp() == next_tick.timestamp():
                 return True
         return False
 
