@@ -45,6 +45,32 @@ ReadOnlyTestSuite: Any = make_graphql_context_test_suite(
 
 
 class TestBasicLaunch(BaseTestSuite):
+    def test_run_launcher_includes_configured_run_tags(
+        self, graphql_context: WorkspaceRequestContext
+    ):
+        selector = infer_job_selector(graphql_context, "tagged_job")
+        scenarios = [([], "quux"), ([{"key": "baz", "value": "override"}], "override")]
+        for launch_tags, expected in scenarios:
+            result = execute_dagster_graphql(
+                context=graphql_context,
+                query=LAUNCH_PIPELINE_EXECUTION_MUTATION,
+                variables={
+                    "executionParams": {
+                        "selector": selector,
+                        "executionMetadata": {"tags": launch_tags},
+                    }
+                },
+            )
+
+            launch = result.data["launchPipelineExecution"]
+            assert launch["__typename"] == "LaunchRunSuccess"
+            run = graphql_context.instance.get_run_by_id(launch["run"]["runId"])
+            assert run is not None
+            assert run.tags["foo"] == "bar"
+            assert run.tags["baz"] == expected
+
+        wait_for_runs_to_finish(graphql_context.instance)
+
     def test_run_launcher(self, graphql_context: WorkspaceRequestContext):
         selector = infer_job_selector(graphql_context, "no_config_job")
         result = execute_dagster_graphql(
