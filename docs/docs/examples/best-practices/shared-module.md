@@ -103,7 +103,7 @@ During image builds, the submodule code will be packaged alongside the code loca
 
 ## Solution 3: Publish the code to a private package registry
 
-For more flexibility and the ability to version the shared code, you can treat your shared module like a standalone library and publish it to a private package registry, such as [AWS CodeArtifact](https://aws.amazon.com/codeartifact/), [GCP Artifact Registry](https://cloud.google.com/artifact-registry/docs), or [Azure Artifacts](https://azure.microsoft.com/en-us/products/devops/artifacts) (compared to a public registry such as [PyPI](https://pypi.org/)).
+For more flexibility and the ability to version the shared code, you can treat your shared module like a standalone library and publish it to a private package registry, such as [AWS CodeArtifact](https://aws.amazon.com/codeartifact/), [GCP Artifact Registry](https://cloud.google.com/artifact-registry/docs), [Azure Artifacts](https://azure.microsoft.com/en-us/products/devops/artifacts), or [Depot Packages](https://depot.dev/docs/packages/python) (compared to a public registry such as [PyPI](https://pypi.org/)).
 
 This works best when:
 
@@ -118,6 +118,18 @@ Then, in each code location's `pyproject.toml`, you can pin a specific version:
 dependencies = [
     "shared==0.1.3",
 ]
+```
+
+Tell your package manager to install the shared module from your private registry, since an unrelated package with the same name may exist on PyPI. For example, with [uv](https://docs.astral.sh/uv/concepts/indexes/#pinning-a-package-to-an-index):
+
+```toml
+[tool.uv.sources]
+shared = { index = "private" }
+
+[[tool.uv.index]]
+name = "private"
+url = "https://<your-registry>/simple/"
+explicit = true
 ```
 
 When you release a new version of the shared module, code locations can explicitly upgrade to it without risk of breaking existing deployments.
