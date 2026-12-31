@@ -105,6 +105,21 @@ def test_metadata_asset_observation():
     assert entry_map["python"] == dg.PythonArtifactMetadataValue
 
 
+def test_materialize_result_datetime_metadata() -> None:
+    value = datetime.fromisoformat("2024-03-06T12:00:00+05:30")
+
+    @dg.asset
+    def source() -> dg.MaterializeResult:
+        return dg.MaterializeResult(metadata={"source_updated_at": value})
+
+    result = dg.materialize([source])
+    assert result.success
+    [materialization] = result.asset_materializations_for_node("source")
+    timestamp = materialization.metadata["source_updated_at"]
+    assert isinstance(timestamp, dg.TimestampMetadataValue)
+    assert timestamp == MetadataValue.timestamp(value)
+
+
 def test_metadata_value_timestamp():
     dt_with_timezone = pytz.timezone("America/New_York").localize(datetime(2024, 3, 6, 12, 0, 0))
     metadata_value = MetadataValue.timestamp(dt_with_timezone)
