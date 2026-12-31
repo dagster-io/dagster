@@ -44,6 +44,7 @@ from dagster._core.execution.plan.inputs import (
     FromMultipleSourcesLoadSingleSource,
     FromPendingDynamicStepOutput,
     FromStepOutput,
+    FromUnresolvedMultipleSources,
     FromUnresolvedStepOutput,
     StepInput,
     StepInputSource,
@@ -248,7 +249,11 @@ class _PlanBuilder:
 
                 if isinstance(
                     step_input_source,
-                    (FromPendingDynamicStepOutput, FromUnresolvedStepOutput),
+                    (
+                        FromPendingDynamicStepOutput,
+                        FromUnresolvedStepOutput,
+                        FromUnresolvedMultipleSources,
+                    ),
                 ):
                     has_unresolved_input = True
                     step_inputs.append(
@@ -568,28 +573,31 @@ def _step_input_source_from_multi_dep_def(
     parent_step_inputs: Sequence[StepInputUnion] | None,
     node: Node,
     input_name: str,
-) -> FromMultipleSources:
-    sources: list[StepInputSource] = []
+) -> FromMultipleSources | FromUnresolvedMultipleSources:
+    sources: list[StepInputSource | FromPendingDynamicStepOutput | FromUnresolvedStepOutput] = []
     deps = dependency_structure.get_fan_in_deps(input_handle)
 
     for idx, handle_or_placeholder in enumerate(deps):
         if isinstance(handle_or_placeholder, NodeOutput):
             step_output_handle = step_output_map[handle_or_placeholder]
-            if (
-                isinstance(step_output_handle, UnresolvedStepOutputHandle)
-                or handle_or_placeholder.output_def.is_dynamic
-            ):
+            if handle_or_placeholder.output_def.is_dynamic:
                 check.failed(
                     "Unexpected dynamic output dependency in regular fan in, "
                     "should have been caught at definition time."
                 )
 
-            sources.append(
-                FromStepOutput(
-                    step_output_handle=step_output_handle,
-                    fan_in=True,
+            # the enclosing graph is mapped over a dynamic output
+            if isinstance(step_output_handle, UnresolvedStepOutputHandle):
+                sources.append(
+                    FromUnresolvedStepOutput(unresolved_step_output_handle=step_output_handle)
                 )
-            )
+            else:
+                sources.append(
+                    FromStepOutput(
+                        step_output_handle=step_output_handle,
+                        fan_in=True,
+                    )
+                )
         else:
             check.invariant(
                 handle_or_placeholder is MappedInputPlaceholder,
@@ -602,11 +610,17 @@ def _step_input_source_from_multi_dep_def(
             parent_inputs = {step_input.name: step_input for step_input in parent_step_inputs}
             parent_input = parent_inputs[parent_name]
             source = parent_input.source
-            if not isinstance(source, StepInputSource):
+            if not isinstance(
+                source, (StepInputSource, FromPendingDynamicStepOutput, FromUnresolvedStepOutput)
+            ):
                 check.failed(f"Unexpected parent mapped input source type {source}")
             sources.append(source)
 
-    return FromMultipleSources(sources=sources)
+    resolved_sources = [source for source in sources if isinstance(source, StepInputSource)]
+    if len(resolved_sources) == len(sources):
+        return FromMultipleSources(sources=resolved_sources)
+
+    return FromUnresolvedMultipleSources(sources=sources)
 
 
 def _step_input_source_from_blocking_asset_checks_dep_def(
@@ -1002,7 +1016,11 @@ class ExecutionPlan(
 
         if isinstance(
             step_input_source,
-            (FromPendingDynamicStepOutput, FromUnresolvedStepOutput),
+            (
+                FromPendingDynamicStepOutput,
+                FromUnresolvedStepOutput,
+                FromUnresolvedMultipleSources,
+            ),
         ):
             return UnresolvedMappedStepInput(
                 name=step_input_snap.name,

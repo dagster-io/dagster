@@ -758,3 +758,48 @@ def test_crash() -> None:
                 "echo",
             }
             assert reexec_result.output_for_node("echo") == [1, 1, 1]
+
+
+@dg.op
+def fail_first_run(context: OpExecutionContext, y):
+    if y == 1 and context.run.parent_run_id is None:
+        raise Exception("failed on the first run")
+    return y
+
+
+@dg.graph
+def fan_in_graph(n):
+    return echo([multiply_by_two(n), fail_first_run(n)])
+
+
+@dg.job(executor_def=in_process_executor)
+def mapped_fan_in_job():
+    emit().map(fan_in_graph)
+
+
+def test_reexec_fan_in_inside_mapped_graph():
+    with dg.instance_for_test() as instance:
+        result = dg.execute_job(dg.reconstructable(mapped_fan_in_job), instance)
+        assert not result.success
+
+        with dg.execute_job(
+            dg.reconstructable(mapped_fan_in_job),
+            instance,
+            reexecution_options=ReexecutionOptions.from_failure(result.run_id, instance),
+        ) as result_2:
+            assert result_2.success
+            assert {ev.step_key for ev in result_2.get_step_success_events()} == {
+                "fan_in_graph.fail_first_run[1]",
+                "fan_in_graph.echo[1]",
+            }
+            assert result_2.output_for_node("fan_in_graph.echo") == {"1": [2, 1]}
+
+        with dg.execute_job(
+            dg.reconstructable(mapped_fan_in_job),
+            instance,
+            reexecution_options=ReexecutionOptions(
+                parent_run_id=result.run_id, step_selection=["fan_in_graph.echo[2]"]
+            ),
+        ) as result_3:
+            assert result_3.success
+            assert result_3.output_for_node("fan_in_graph.echo") == {"2": [4, 2]}

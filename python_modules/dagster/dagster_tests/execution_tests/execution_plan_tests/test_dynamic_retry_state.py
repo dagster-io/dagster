@@ -574,3 +574,44 @@ def test_retry_executes_pending_dynamic_sibling_and_reuses_completed_output(tmp_
                 "process_item[c]",
                 "gather",
             }
+
+
+def test_retry_state_includes_unstarted_fan_in_inside_mapped_graph(
+    retry_instance: dg.DagsterInstance,
+) -> None:
+    @dg.op(out=dg.DynamicOut())
+    def emit():
+        for key in ["a", "b"]:
+            yield dg.DynamicOutput(key, mapping_key=key)
+
+    @dg.op
+    def process_item(value):
+        return value
+
+    @dg.op
+    def merge(values):
+        return values
+
+    @dg.graph
+    def fan_in(value):
+        merge([process_item.alias("left")(value), process_item.alias("right")(value)])
+
+    @dg.job
+    def fan_in_job():
+        emit().map(fan_in)
+
+    steps, state = _retry_state(
+        retry_instance,
+        fan_in_job,
+        [
+            *_successful_step_events(fan_in_job.name, "emit", mapping_keys=["a", "b"]),
+            *(
+                event
+                for step in ["left[a]", "right[a]", "left[b]"]
+                for event in _successful_step_events(fan_in_job.name, f"fan_in.{step}")
+            ),
+        ],
+    )
+
+    assert set(steps) == {"fan_in.right[b]", "fan_in.merge[a]", "fan_in.merge[b]"}
+    assert state.dynamic_mappings == {"emit": {"result": ["a", "b"]}}

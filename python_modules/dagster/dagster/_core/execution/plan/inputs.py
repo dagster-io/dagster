@@ -811,13 +811,68 @@ class FromDynamicCollect(IHaveNew):
         )
 
 
+@whitelist_for_serdes
+@record
+class FromUnresolvedMultipleSources:
+    """This step input source models a fan-in inside of a graph that is mapped over a dynamic output.
+    At least one of the sources is unresolved. Once the dynamic output resolves, this will resolve
+    to one FromMultipleSources per mapping key.
+    """
+
+    sources: Sequence[StepInputSource | FromPendingDynamicStepOutput | FromUnresolvedStepOutput]
+
+    @property
+    def _unresolved_sources(
+        self,
+    ) -> Sequence[FromPendingDynamicStepOutput | FromUnresolvedStepOutput]:
+        return [source for source in self.sources if not isinstance(source, StepInputSource)]
+
+    @property
+    def resolved_by_step_key(self) -> str:
+        keys = {source.resolved_by_step_key for source in self._unresolved_sources}
+        check.invariant(len(keys) == 1, "Fan-in expects one and only one dynamic step key")
+        return next(iter(keys))
+
+    @property
+    def resolved_by_output_name(self) -> str:
+        names = {source.resolved_by_output_name for source in self._unresolved_sources}
+        check.invariant(len(names) == 1, "Fan-in expects one and only one dynamic output name")
+        return next(iter(names))
+
+    def resolve(self, mapping_key: str) -> FromMultipleSources:
+        return FromMultipleSources(
+            sources=[
+                source if isinstance(source, StepInputSource) else source.resolve(mapping_key)
+                for source in self.sources
+            ],
+        )
+
+    def get_step_output_handle_deps_with_placeholders(self) -> Sequence[StepOutputHandle]:
+        handles: list[StepOutputHandle] = []
+        for source in self.sources:
+            if isinstance(source, StepInputSource):
+                handles.extend(source.step_output_handle_dependencies)
+            else:
+                handles.append(source.get_step_output_handle_dep_with_placeholder())
+        return handles
+
+    def required_resource_keys(
+        self, job_def: JobDefinition, op_handle: NodeHandle, op_input_name: str
+    ) -> set[str]:
+        return {
+            key
+            for source in self.sources
+            for key in source.required_resource_keys(job_def, op_handle, op_input_name)
+        }
+
+
 @record
 class UnresolvedMappedStepInput:
     """Holds information for how to resolve a StepInput once the upstream mapping is done."""
 
     name: str
     dagster_type_key: str
-    source: FromPendingDynamicStepOutput | FromUnresolvedStepOutput
+    source: FromPendingDynamicStepOutput | FromUnresolvedStepOutput | FromUnresolvedMultipleSources
 
     @property
     def resolved_by_step_key(self) -> str:
@@ -836,6 +891,8 @@ class UnresolvedMappedStepInput:
 
     def get_step_output_handle_deps_with_placeholders(self) -> Sequence[StepOutputHandle]:
         """Return StepOutputHandles with placeholders, unresolved step keys and None mapping keys."""
+        if isinstance(self.source, FromUnresolvedMultipleSources):
+            return self.source.get_step_output_handle_deps_with_placeholders()
         return [self.source.get_step_output_handle_dep_with_placeholder()]
 
 
@@ -868,7 +925,11 @@ class UnresolvedCollectStepInput:
 
 
 StepInputSourceUnion: TypeAlias = (
-    StepInputSource | FromDynamicCollect | FromUnresolvedStepOutput | FromPendingDynamicStepOutput
+    StepInputSource
+    | FromDynamicCollect
+    | FromUnresolvedStepOutput
+    | FromPendingDynamicStepOutput
+    | FromUnresolvedMultipleSources
 )
 
 StepInputSourceTypes = StepInputSourceUnion.__args__

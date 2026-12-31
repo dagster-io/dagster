@@ -3,7 +3,13 @@ import logging
 import dagster as dg
 import pytest
 from dagster._core.execution.api import create_execution_plan
+from dagster._core.execution.plan.plan import ExecutionPlan
 from dagster._core.execution.plan.state import KnownExecutionState
+from dagster._core.execution.plan.step import UnresolvedMappedExecutionStep
+from dagster._core.snap.execution_plan_snapshot import (
+    ExecutionPlanSnapshot,
+    snapshot_from_execution_plan,
+)
 from dagster._utils.merger import merge_dicts
 
 
@@ -685,3 +691,122 @@ def test_non_required_dynamic_collect_skips():
     result = my_job.execute_in_process()
     skips = {ev.step_key for ev in result.get_step_skipped_events()}
     assert "consumer2" in skips
+
+
+@dg.op
+def add_one(x: int) -> int:
+    return x + 1
+
+
+@dg.graph
+def fan_in_graph(num):
+    # a plain op output, a mapped op output, and the graph input itself
+    return sum_numbers([emit_ten(), multiply_by_two(num), add_one(num), num])
+
+
+@dg.job
+def mapped_fan_in_job():
+    echo(sum_numbers.alias("total")(emit(num_range()).map(fan_in_graph).collect()))
+
+
+@pytest.mark.parametrize(
+    "run_config",
+    _run_configs(),
+)
+def test_fan_in_inside_mapped_graph(run_config):
+    with dg.instance_for_test() as instance:
+        with dg.execute_job(
+            dg.reconstructable(mapped_fan_in_job),
+            instance=instance,
+            run_config=run_config,
+        ) as result:
+            assert result.success
+            # 10 + 2n + (n + 1) + n
+            assert result.output_for_node("fan_in_graph.sum_numbers") == {
+                "0": 11,
+                "1": 15,
+                "2": 19,
+            }
+            assert result.output_for_node("echo") == 45
+
+
+def test_fan_in_inside_mapped_graph_empty():
+    result = mapped_fan_in_job.execute_in_process(
+        run_config={"ops": {"num_range": {"config": {"range": 0}}}}
+    )
+    assert result.success
+    assert result.output_for_node("echo") == 0
+
+
+def test_fan_in_inside_nested_mapped_graph():
+    @dg.graph
+    def inner(values, num):
+        return sum_numbers([values, multiply_by_two(num)])
+
+    @dg.graph
+    def fan_in_passed_to_graph(num):
+        @dg.graph
+        def consume(nums):
+            return sum_numbers(nums)
+
+        return consume([inner(add_one(num), num), num])
+
+    @dg.job
+    def nested():
+        emit().map(fan_in_passed_to_graph)
+
+    result = nested.execute_in_process()
+    assert result.success
+    # ((n + 1) + 2n) + n
+    assert result.output_for_node("fan_in_passed_to_graph") == {"0": 1, "1": 5, "2": 9}
+
+
+def test_fan_in_inside_mapped_graph_with_branching():
+    @dg.op(out={"even": dg.Out(is_required=False), "odd": dg.Out(is_required=False)})
+    def branch(x):
+        if x < 2:
+            yield dg.Output(x, "even" if x % 2 == 0 else "odd")
+
+    @dg.op
+    def label(context, x):
+        return f"{context.op_handle.name}_{x}"
+
+    @dg.op
+    def merge(labels):
+        return labels
+
+    @dg.graph
+    def branching(num):
+        even, odd = branch(num)
+        return merge([label.alias("even")(even), label.alias("odd")(odd)])
+
+    @dg.job
+    def branching_job():
+        emit().map(branching)
+
+    result = branching_job.execute_in_process()
+    assert result.success
+    # one missing branch is dropped from the list, the step is only skipped if all are missing
+    assert result.output_for_node("branching") == {"0": ["even_0"], "1": ["odd_1"]}
+    assert {event.step_key for event in result.all_events if event.is_step_skipped} >= {
+        "branching.merge[2]"
+    }
+
+
+def test_fan_in_inside_mapped_graph_plan():
+    plan = create_execution_plan(mapped_fan_in_job)
+    unresolved = plan.get_step_by_key("fan_in_graph.sum_numbers[?]")
+    assert isinstance(unresolved, UnresolvedMappedExecutionStep)
+    assert unresolved.get_all_dependency_keys() == {
+        "emit",
+        "fan_in_graph.emit_ten",
+        "fan_in_graph.multiply_by_two[?]",
+        "fan_in_graph.add_one[?]",
+    }
+
+    snapshot = snapshot_from_execution_plan(plan, mapped_fan_in_job.get_job_snapshot_id())
+    rebuilt = ExecutionPlan.rebuild_from_snapshot(
+        mapped_fan_in_job.name,
+        dg.deserialize_value(dg.serialize_value(snapshot), ExecutionPlanSnapshot),
+    )
+    assert rebuilt.get_step_by_key(unresolved.key) == unresolved
