@@ -404,49 +404,36 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
                 offset_partitions_count = time_window_cursor.offset_partition_count
             else:
                 start_timestamp = self.start_timestamp
-                end_timestamp = current_timestamp
-                offset_partitions_count = 0
+                first_time_window = next(iter(self._iterate_time_windows(start_timestamp)))
+                if (
+                    ascending
+                    and self.end_offset > 0
+                    and first_time_window.start.timestamp() <= current_timestamp
+                ):
+                    # count the offset windows while iterating, so that a page doesn't have to walk
+                    # a large end_offset
+                    end_timestamp = current_timestamp
+                    offset_partitions_count = 0
+                else:
+                    # the last partition window already accounts for both end_date and end_offset
+                    offset_partitions_count = self.end_offset
+                    last_partition_window = self._get_last_partition_window(current_timestamp)
+                    end_timestamp = (
+                        last_partition_window.end.timestamp()
+                        if last_partition_window
+                        else start_timestamp
+                    )
 
             partition_keys: list[str] = []
             has_more = False
 
             if not ascending:
-                offset_time_windows = []
-                if self.end_offset > 0 and self.end_offset > offset_partitions_count:
-                    last_no_offset_time_window = next(
-                        iter(self._reverse_iterate_time_windows(end_timestamp)), None
-                    )
-                    lookforward_time = (
-                        last_no_offset_time_window.end.timestamp()
-                        if last_no_offset_time_window
-                        else end_timestamp
-                    )
-                    for time_window in self._iterate_time_windows(lookforward_time):
-                        if (
-                            self.end_timestamp is not None
-                            and time_window.end.timestamp() > self.end_timestamp
-                        ):
-                            break
-
-                        if len(offset_time_windows) >= self.end_offset - offset_partitions_count:
-                            break
-
-                        if not self.is_window_start_excluded(time_window.start):
-                            offset_time_windows.append(
-                                dst_safe_strftime(
-                                    time_window.start, self.timezone, self.fmt, self.cron_schedule
-                                )
-                            )
-
-                partition_keys = list(reversed(offset_time_windows))[:limit]
-                offset_partitions_count += len(partition_keys)
-
                 for time_window in self._reverse_iterate_time_windows(end_timestamp):
-                    if len(partition_keys) >= limit - min(0, self.end_offset):
-                        has_more = True
+                    if time_window.start.timestamp() < start_timestamp:
                         break
 
-                    if time_window.start.timestamp() < start_timestamp:
+                    if len(partition_keys) >= limit:
+                        has_more = True
                         break
 
                     partition_keys.append(
@@ -455,41 +442,28 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
                         )
                     )
 
-                if self.end_offset < 0 and not cursor:
-                    # only subset if we did not have a cursor... if we did have a cursor, we've already
-                    # applied the offset to the end, since we're moving backwards from the end
-                    partition_keys = partition_keys[-1 * min(0, self.end_offset) :]
-
             else:
                 for time_window in self._iterate_time_windows(start_timestamp):
-                    if (
-                        self.end_timestamp is not None
-                        and time_window.end.timestamp() > self.end_timestamp
-                    ):
-                        break
-                    if (
-                        time_window.end.timestamp() <= end_timestamp
-                        or offset_partitions_count < self.end_offset
-                    ):
-                        partition_keys.append(
-                            dst_safe_strftime(
-                                time_window.start, self.timezone, self.fmt, self.cron_schedule
-                            )
-                        )
-                        if time_window.end.timestamp() > end_timestamp:
-                            offset_partitions_count += 1
-                        if len(partition_keys) >= limit - min(0, self.end_offset):
-                            has_more = True
-                            break
-                    else:
+                    window_end_timestamp = time_window.end.timestamp()
+                    if self.end_timestamp is not None and window_end_timestamp > self.end_timestamp:
                         break
 
-                if has_more:
-                    # exited due to limit; subset in case we overshot (if end_offset < 0)
-                    partition_keys = partition_keys[:limit]
-                elif self.end_offset < 0:
-                    # only subset if we did not eject early due to the limit
-                    partition_keys = partition_keys[: self.end_offset]
+                    is_offset_window = window_end_timestamp > end_timestamp
+                    if is_offset_window and offset_partitions_count >= self.end_offset:
+                        break
+
+                    if len(partition_keys) >= limit:
+                        has_more = True
+                        break
+
+                    if is_offset_window:
+                        offset_partitions_count += 1
+
+                    partition_keys.append(
+                        dst_safe_strftime(
+                            time_window.start, self.timezone, self.fmt, self.cron_schedule
+                        )
+                    )
 
             if not partition_keys:
                 next_cursor = TimeWindowCursor(
@@ -510,9 +484,7 @@ class TimeWindowPartitionsDefinition(PartitionsDefinition, IHaveNew):
                 last_time_window = self.time_window_for_partition_key(last_partition_key)
                 next_cursor = TimeWindowCursor(
                     start_timestamp=int(start_timestamp),
-                    end_timestamp=int(end_timestamp)
-                    if self.end_offset > 0 and offset_partitions_count < self.end_offset
-                    else int(last_time_window.start.timestamp()),
+                    end_timestamp=int(last_time_window.start.timestamp()),
                     offset_partition_count=offset_partitions_count,
                 )
 
