@@ -869,6 +869,8 @@ def execute_backfill_command(
             start_partition,
             end_partition,
         )
+        if not partition_names:
+            raise click.UsageError("No partitions selected for backfill.")
 
         # Print backfill info
         print_fn(f"\n Job: {remote_job.name}")
