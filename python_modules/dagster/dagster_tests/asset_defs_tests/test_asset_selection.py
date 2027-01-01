@@ -208,6 +208,13 @@ def test_asset_selection_key_prefixes(all_assets: _AssetList):
     sel = AssetSelection.key_prefixes("celestial", include_sources=True)
     assert sel.resolve(all_assets) == {earth.key}
 
+    # a prefix given as a tuple matches like the same prefix given as a list
+    sel = AssetSelection.key_prefixes(("animals",))
+    assert sel.resolve(all_assets) == _asset_keys_of({zebra})
+
+    sel = AssetSelection.key_prefixes(("celestial", "earth"), include_sources=True)
+    assert sel.resolve(all_assets) == {earth.key}
+
 
 def test_asset_selection_key_substring(all_assets: _AssetList):
     sel = AssetSelection.key_substring("alice")
