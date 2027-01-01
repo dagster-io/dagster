@@ -286,11 +286,28 @@ def check_table_slice_names(table_slice: TableSlice) -> None:
 class DuckDbClient(DbClient):
     @staticmethod
     def delete_table_slice(context: OutputContext, table_slice: TableSlice, connection) -> None:
-        try:
+        # A DELETE on a missing table aborts the transaction, even if caught in Python.
+        catalog, _, schema = table_slice.schema.rpartition(".")
+        # DuckDB folds ASCII case when resolving identifiers.
+        table_exists = connection.execute(
+            """
+            WITH ascii_case(upper_letters, lower_letters) AS (
+                VALUES ('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+            )
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables, ascii_case
+                WHERE translate(table_catalog, upper_letters, lower_letters)
+                    = translate(coalesce(?, current_database()), upper_letters, lower_letters)
+                  AND translate(table_schema, upper_letters, lower_letters)
+                    = translate(?, upper_letters, lower_letters)
+                  AND translate(table_name, upper_letters, lower_letters)
+                    = translate(?, upper_letters, lower_letters)
+            )
+            """,
+            [catalog or None, schema, table_slice.table],
+        ).fetchone()[0]
+        if table_exists:
             connection.execute(_get_cleanup_statement(table_slice))
-        except duckdb.CatalogException:
-            # table doesn't exist yet, so ignore the error
-            pass
 
     @staticmethod
     def ensure_schema_exists(context: OutputContext, table_slice: TableSlice, connection) -> None:
@@ -333,9 +350,13 @@ class DuckDbClient(DbClient):
             max_retries=10,
         )
 
-        yield conn
-
-        conn.close()
+        with conn:
+            if isinstance(context, OutputContext):
+                conn.begin()
+                yield conn
+                conn.commit()
+            else:
+                yield conn
 
 
 def _get_cleanup_statement(table_slice: TableSlice) -> str:
