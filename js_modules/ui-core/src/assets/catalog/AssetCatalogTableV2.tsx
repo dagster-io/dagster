@@ -75,6 +75,10 @@ export const AssetCatalogTableV2 = React.memo(() => {
     favorites,
     favoritesLoading,
     error,
+    hasMore,
+    paginationError,
+    loadMore,
+    loadAll,
     connectionLocationNames,
     hideConnectionAssets,
     setHideConnectionAssets,
@@ -102,7 +106,6 @@ export const AssetCatalogTableV2 = React.memo(() => {
       [errorState],
     ),
   });
-  const loading = selectionLoading && !filtered.length;
 
   const [selectedTab, setSelectedTab] = useQueryPersistedState<string>({
     queryKey: 'selectedTab',
@@ -114,6 +117,13 @@ export const AssetCatalogTableV2 = React.memo(() => {
 
   // Health data only feeds the table.
   const tableHidden = isNonTableTab(selectedTab);
+  const needsFullCatalog = !!assetSelection.trim() || !!favorites || tableHidden;
+  const loading = (hasMore && needsFullCatalog) || (selectionLoading && !filtered.length);
+  useEffect(() => {
+    if (hasMore && needsFullCatalog && !paginationError) {
+      void loadAll();
+    }
+  }, [hasMore, needsFullCatalog, paginationError, loadAll]);
 
   const {liveDataByNode} = useAssetsHealthData({
     assetKeys: useMemo(
@@ -208,14 +218,35 @@ export const AssetCatalogTableV2 = React.memo(() => {
       return <PythonErrorInfo error={error} />;
     }
 
-    if (!assets?.length && !loading && !assetsLoading && !assetRecordsLoading) {
+    if (paginationError && needsFullCatalog) {
+      return (
+        <>
+          {tabs}
+          <Box padding={{vertical: 64}}>
+            <NonIdealState
+              icon="warning"
+              title="Could not load all asset records"
+              action={<Button onClick={() => void loadAll()}>Retry</Button>}
+            />
+          </Box>
+        </>
+      );
+    }
+    if (!assets?.length && !hasMore && !loading && !assetsLoading && !assetRecordsLoading) {
       return (
         <Box padding={{vertical: 64}}>
           <AssetsEmptyState />
         </Box>
       );
     }
-    if (favorites && filtered.length === 0 && !loading && !assetsLoading && !assetRecordsLoading) {
+    if (
+      favorites &&
+      !hasMore &&
+      filtered.length === 0 &&
+      !loading &&
+      !assetsLoading &&
+      !assetRecordsLoading
+    ) {
       return (
         <Box padding={24}>
           <NonIdealState
@@ -251,7 +282,18 @@ export const AssetCatalogTableV2 = React.memo(() => {
           hideConnectionAssets={hideConnectionAssets}
           setHideConnectionAssets={setHideConnectionAssets}
           connectionLocationNames={connectionLocationNames}
+          hasMore={hasMore}
+          paginationError={paginationError}
+          loadMore={loadMore}
         />
+      );
+    }
+    if (hasMore) {
+      return (
+        <>
+          {tabs}
+          <IndeterminateLoadingBar $loading={true} />
+        </>
       );
     }
     switch (selectedTab) {
@@ -336,6 +378,9 @@ type TableProps<T extends string, TAsset extends {key: {path: string[]}}> = {
   hideConnectionAssets: boolean;
   setHideConnectionAssets: (value: boolean) => void;
   connectionLocationNames: Set<string>;
+  hasMore: boolean;
+  paginationError: boolean;
+  loadMore: () => Promise<void>;
 };
 
 const Table = React.memo(
@@ -362,6 +407,9 @@ const Table = React.memo(
     hideConnectionAssets,
     setHideConnectionAssets,
     connectionLocationNames,
+    hasMore,
+    paginationError,
+    loadMore,
   }: TableProps<T, TAsset>) => {
     const splitContainerRef = useRef<SplitPanelContainerHandle>(null);
 
@@ -405,7 +453,8 @@ const Table = React.memo(
                 <Skeleton $width={200} $height={21} />
               ) : (
                 <>
-                  {numberFormatter.format(assets?.length ?? 0)} asset
+                  {numberFormatter.format(assets?.length ?? 0)}
+                  {hasMore ? '+' : ''} asset
                   {ifPlural(assets?.length ?? 0, '', 's')}
                 </>
               )}
@@ -519,6 +568,9 @@ const Table = React.memo(
             id={`asset-catalog-table-${groupBy}`}
             sortBy={sortBy}
             connectionLocationNames={connectionLocationNames}
+            hasMore={hasMore && !loading}
+            paginationError={paginationError}
+            loadMore={loadMore}
           />
         </div>
       </Box>
