@@ -707,41 +707,76 @@ class _InputProvenanceData(TypedDict):
     storage_id: int | None
 
 
-def _get_reused_output_source_timestamp(step_context: StepExecutionContext) -> float | None:
-    """The start time of the earliest ancestor run whose outputs this step loads.
+def _get_asset_input_step_key(
+    step_context: StepExecutionContext,
+    asset_key: AssetKey,
+    step_key: str,
+    seen: frozenset[str],
+) -> str | None:
+    """The key of the step in this run that reads `asset_key` on the way into `step_key`.
 
-    When a re-execution reuses the output of a step that already succeeded, that output was
-    computed from the data that was current when the earlier run executed. This returns the point in
-    time to read upstream data versions from, or None if every input of this step is produced in
-    this run.
+    The step that reads an asset is not always the step that writes the materialization. In a
+    graph-backed asset whose intermediate op re-runs, the asset is read further upstream, so the
+    whole chain of inputs is followed rather than only the inputs of the current step. Returns None
+    when no step in the chain reads the asset, which is the case for an asset this run produces.
     """
-    timestamps: list[float] = []
-    for step_input in step_context.step.step_inputs:
-        for handle in step_input.source.step_output_handle_dependencies:
-            source_run_id = step_context.get_source_run_id(handle)
-            if source_run_id is None or source_run_id == step_context.dagster_run.run_id:
-                continue
-            source_run = step_context.instance.get_run_record_by_id(source_run_id)
-            if source_run is None:
-                continue
-            start_time = source_run.start_time
-            if start_time is None:
-                start_time = source_run.create_timestamp.timestamp()
-            timestamps.append(start_time)
+    if step_key in seen:
+        return None
 
-    return min(timestamps) if timestamps else None
-
-
-def _step_loads_asset_directly(step_context: StepExecutionContext, asset_key: AssetKey) -> bool:
-    """Whether this step loads `asset_key` itself, in this run."""
+    step = step_context.execution_plan.get_step_by_key(step_key)
     asset_layer = step_context.job_def.asset_layer
-    for step_input in step_context.step.step_inputs:
+    for step_input in step.step_inputs:
         input_asset_key = asset_layer.get_asset_key_for_node_input(
-            step_context.node_handle, step_input.name
+            step.node_handle, step_input.name
         )
         if input_asset_key == asset_key:
-            return True
-    return False
+            return step_key
+
+        for handle in step_input.source.step_output_handle_dependencies:
+            input_step_key = _get_asset_input_step_key(
+                step_context, asset_key, handle.step_key, seen | {step_key}
+            )
+            if input_step_key is not None:
+                return input_step_key
+
+    return None
+
+
+def _get_asset_input_source_run_id(
+    step_context: StepExecutionContext, asset_key: AssetKey
+) -> str | None:
+    """The run whose data supplies `asset_key` to this step, or None when this run reads it.
+
+    None also covers an asset that does not enter the step through an input, such as an asset the
+    step itself produces.
+    """
+    step_keys_to_execute = step_context.dagster_run.step_keys_to_execute
+    if step_keys_to_execute is None:
+        return None
+
+    input_step_key = _get_asset_input_step_key(
+        step_context, asset_key, step_context.step.key, frozenset()
+    )
+    # No step reads the asset, so this run produces it, or the step that reads it runs in this run
+    # and reads the current value.
+    if input_step_key is None or input_step_key in step_keys_to_execute:
+        return None
+
+    # The step that reads the asset already succeeded in an ancestor run, so the value used here is
+    # the one that run read.
+    input_step = step_context.execution_plan.get_step_by_key(input_step_key)
+    for step_output in input_step.step_outputs:
+        return step_context.get_source_run_id(StepOutputHandle(input_step_key, step_output.name))
+
+    return None
+
+
+def _get_run_start_timestamp(step_context: StepExecutionContext, run_id: str) -> float | None:
+    run_record = step_context.instance.get_run_record_by_id(run_id)
+    if run_record is None:
+        return None
+    start_time = run_record.start_time
+    return start_time if start_time is not None else run_record.create_timestamp.timestamp()
 
 
 def _get_input_provenance_data(
@@ -750,24 +785,25 @@ def _get_input_provenance_data(
     input_provenance: dict[AssetKey, _InputProvenanceData] = {}
     deps = step_context.job_def.asset_layer.get(asset_key).parent_keys
 
-    # If this step loads outputs produced by an earlier run, the value it writes was computed from
-    # the upstream data that was current back then. Record that upstream version rather than the
-    # version that is current at retry time, otherwise the materialization claims to be fresh while
-    # holding data derived from older inputs.
-    reused_source_timestamp = _get_reused_output_source_timestamp(step_context)
-
     for key in deps:
+        # A dependency whose data this run took from an ancestor run was computed from the upstream
+        # data that was current back then, so record that version rather than the one that is
+        # current now. Otherwise the materialization claims to be fresh while holding data derived
+        # from older inputs. Each dependency is resolved separately: one input can be read now
+        # while another is reused.
+        source_run_id = _get_asset_input_source_run_id(step_context, key)
+        as_of_timestamp = (
+            _get_run_start_timestamp(step_context, source_run_id) if source_run_id else None
+        )
+
         # For deps external to this step, this will retrieve the cached record that was stored prior
         # to step execution. For inputs internal to this step, it may trigger a query to retrieve
         # the most recent materialization record (it will retrieve a cached record if it's already
         # been asked for). For this to be correct, the output materializations for the step must be
         # generated in topological order -- we assume this.
-        record_upstream_version_at_reuse_time = reused_source_timestamp is not None and (
-            not _step_loads_asset_directly(step_context, key)
-        )
         version_info = (
-            step_context.get_input_asset_version_info_as_of(key, reused_source_timestamp)
-            if record_upstream_version_at_reuse_time
+            step_context.get_input_asset_version_info_as_of(key, as_of_timestamp)
+            if as_of_timestamp is not None
             else step_context.maybe_fetch_and_get_input_asset_version_info(key)
         )
 
