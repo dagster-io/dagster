@@ -79,13 +79,17 @@ def single_job():
     return _job(single)
 
 
-def _materialize_upstream(instance, value):
+def _materialize_asset(instance, asset_def, value):
     dg.materialize(
-        [upstream],
+        [asset_def],
         instance=instance,
         resources={"io_manager": dg.fs_io_manager},
-        run_config={"ops": {"upstream": {"config": {"value": value}}}},
+        run_config={"ops": {asset_def.key.path[-1]: {"config": {"value": value}}}},
     )
+
+
+def _materialize_upstream(instance, value):
+    _materialize_asset(instance, upstream, value)
 
 
 def _retry(instance, job_fn, parent_run_id, raise_on_error=True):
@@ -156,3 +160,159 @@ def test_rerun_step_that_loads_upstream_itself_records_current_version():
 
         assert _retry(instance, single_job, root.run_id).success
         _check(instance, single, seen=2, version="2", status=StaleStatus.FRESH)
+
+
+# A second upstream asset, for the case where one input is reused and another is read again.
+@dg.asset(config_schema={"value": int})
+def upstream_two(context):
+    value = context.op_config["value"]
+    return dg.Output(value, data_version=dg.DataVersion(str(value)))
+
+
+@dg.op
+def transform(context, value):
+    if context.run.parent_run_id is None:
+        raise dg.Failure("fail in transform")
+    return value
+
+
+@dg.op
+def finish_two(context, first, second):
+    return dg.Output(first, metadata={"seen_value": first, "seen_second": second})
+
+
+@dg.graph_asset
+def derived_two_inputs(upstream, upstream_two):
+    return finish_two(checkpoint(upstream), transform(upstream_two))
+
+
+def derived_two_inputs_job():
+    return dg.Definitions(
+        assets=[upstream, upstream_two, derived_two_inputs],
+        resources={"io_manager": dg.fs_io_manager},
+        jobs=[
+            dg.define_asset_job(
+                "only_downstream",
+                selection=dg.AssetSelection.assets(derived_two_inputs),
+                executor_def=dg.in_process_executor,
+            )
+        ],
+    ).resolve_job_def("only_downstream")
+
+
+def test_retry_records_current_version_for_an_input_read_again():
+    with dg.instance_for_test() as instance:
+        _materialize_upstream(instance, 1)
+        _materialize_asset(instance, upstream_two, 1)
+        root = dg.execute_job(
+            dg.reconstructable(derived_two_inputs_job), instance, raise_on_error=False
+        )
+        assert not root.success
+        _materialize_upstream(instance, 2)
+        _materialize_asset(instance, upstream_two, 2)
+
+        assert _retry(instance, derived_two_inputs_job, root.run_id).success
+
+        entry = instance.get_latest_materialization_event(derived_two_inputs.key)
+        metadata = entry.asset_materialization.metadata
+        assert metadata["seen_value"].value == 1
+        assert metadata["seen_second"].value == 2
+        provenance = extract_data_provenance_from_entry(entry)
+        assert provenance.input_data_versions[upstream.key] == dg.DataVersion("1")
+        assert provenance.input_data_versions[upstream_two.key] == dg.DataVersion("2")
+
+
+# An op between the reused output and the materialization, which re-runs in the retry.
+@dg.op
+def middle(context, value):
+    if context.run.parent_run_id is None:
+        raise dg.Failure("fail in the middle op")
+    return value
+
+
+@dg.graph_asset
+def derived_with_middle(upstream):
+    return finish(middle(checkpoint(upstream)))
+
+
+def derived_with_middle_job():
+    return _job(derived_with_middle)
+
+
+def test_retry_through_a_rerun_op_records_the_reused_version():
+    with dg.instance_for_test() as instance:
+        _materialize_upstream(instance, 1)
+        root = dg.execute_job(
+            dg.reconstructable(derived_with_middle_job), instance, raise_on_error=False
+        )
+        assert not root.success
+        _materialize_upstream(instance, 2)
+
+        retried = _retry(instance, derived_with_middle_job, root.run_id)
+
+        assert retried.success
+        rerun_steps = {event.step_key for event in retried.get_step_success_events()}
+        assert "derived_with_middle.middle" in rerun_steps
+        assert "derived_with_middle.checkpoint" not in rerun_steps
+        _check(instance, derived_with_middle, seen=1, version="1", status=StaleStatus.STALE)
+
+
+# Two assets from one op, the second depending on the first inside the same step.
+@dg.op
+def precheck(value):
+    return value
+
+
+@dg.op(out={"out_a": dg.Out(), "out_b": dg.Out()})
+def split(context, value):
+    if context.run.parent_run_id is None:
+        raise dg.Failure("fail in split")
+    return value, value
+
+
+@dg.graph(out={"out_a": dg.GraphOut(), "out_b": dg.GraphOut()})
+def split_graph(upstream):
+    return split(precheck(upstream))
+
+
+two_output_assets = dg.AssetsDefinition.from_graph(
+    split_graph,
+    keys_by_output_name={
+        "out_a": dg.AssetKey("first_asset"),
+        "out_b": dg.AssetKey("second_asset"),
+    },
+    internal_asset_deps={"out_b": {dg.AssetKey("first_asset")}},
+)
+
+
+def two_output_job():
+    return dg.Definitions(
+        assets=[upstream, two_output_assets],
+        resources={"io_manager": dg.fs_io_manager},
+        jobs=[
+            dg.define_asset_job(
+                "only_downstream",
+                selection=dg.AssetSelection.assets(two_output_assets),
+                executor_def=dg.in_process_executor,
+            )
+        ],
+    ).resolve_job_def("only_downstream")
+
+
+def test_asset_produced_by_the_same_step_records_the_version_from_this_run():
+    with dg.instance_for_test() as instance:
+        _materialize_upstream(instance, 1)
+        root = dg.execute_job(dg.reconstructable(two_output_job), instance, raise_on_error=False)
+        assert not root.success
+        _materialize_upstream(instance, 2)
+
+        assert _retry(instance, two_output_job, root.run_id).success
+
+        first = instance.get_latest_materialization_event(dg.AssetKey("first_asset"))
+        second = instance.get_latest_materialization_event(dg.AssetKey("second_asset"))
+
+        # The second asset must record the version of the first asset that this run wrote, not an
+        # older one read from before the parent run.
+        first_version = dg.DataVersion(first.asset_materialization.tags["dagster/data_version"])
+        second_provenance = extract_data_provenance_from_entry(second)
+        assert second_provenance.input_data_versions[dg.AssetKey("first_asset")] == first_version
