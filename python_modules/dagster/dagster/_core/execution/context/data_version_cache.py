@@ -56,6 +56,10 @@ class DataVersionCache:
     def __init__(self, context: "StepExecutionContext"):
         self._context = context
         self.input_asset_version_info: dict[AssetKey, InputAssetVersionInfo | None] = {}
+        # Version info for inputs read as of a point in time, i.e. the upstream data that an input
+        # loaded from a previous run was computed from. Keyed separately from
+        # `input_asset_version_info`, which always holds the version that is current now.
+        self.input_asset_version_info_as_of: dict[AssetKey, InputAssetVersionInfo | None] = {}
         self.is_external_input_asset_version_info_loaded = False
         self.values: dict[AssetKey, DataVersion] = {}
 
@@ -93,50 +97,104 @@ class DataVersionCache:
         self.is_external_input_asset_version_info_loaded = True
 
     def _fetch_input_asset_version_info(self, asset_keys: Sequence[AssetKey]) -> None:
-        from dagster._core.definitions.data_version import extract_data_version_from_entry
-
         asset_records_by_key = self._fetch_asset_records(asset_keys)
         for key in asset_keys:
             asset_record = asset_records_by_key.get(key)
             event = self._get_input_asset_event(key, asset_record)
-            if event is None:
-                self.input_asset_version_info[key] = None
-            else:
-                storage_id = event.storage_id
-                # Input name will be none if this is an internal dep
-                input_name = self._context.job_def.asset_layer.get_node_input_name(
-                    self._context.node_handle, key
-                )
-                # Exclude AllPartitionMapping for now to avoid huge queries
-                if input_name and self._context.has_asset_partitions_for_input(input_name):
-                    subset = self._context.asset_partitions_subset_for_input(
-                        input_name, require_valid_partitions=False
-                    )
-                    input_keys = list(subset.get_partition_keys())
+            self.input_asset_version_info[key] = (
+                None if event is None else self._build_input_asset_version_info(key, event)
+            )
 
-                    # This check represents a temporary constraint that prevents huge query results for upstream
-                    # partition data versions from timing out runs. If a partitioned dependency (a) uses an
-                    # AllPartitionMapping; and (b) has greater than or equal to
-                    # SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD dependency partitions, then we
-                    # process it as a non-partitioned dependency (note that this was the behavior for
-                    # all partition dependencies prior to 2023-08).  This means that stale status
-                    # results cannot be accurately computed for the dependency, and there is thus
-                    # corresponding logic in the CachingStaleStatusResolver to account for this. This
-                    # constraint should be removed when we have thoroughly examined the performance of
-                    # the data version retrieval query and can guarantee decent performance.
-                    if len(input_keys) < SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD:
-                        data_version = self._get_partitions_data_version_from_keys(key, input_keys)
-                    else:
-                        data_version = extract_data_version_from_entry(event.event_log_entry)
-                else:
-                    data_version = extract_data_version_from_entry(event.event_log_entry)
-                self.input_asset_version_info[key] = InputAssetVersionInfo(
-                    storage_id,
-                    check.not_none(event.event_log_entry.dagster_event).event_type,
-                    data_version,
-                    event.run_id,
-                    event.timestamp,
-                )
+    def _build_input_asset_version_info(
+        self, key: AssetKey, event: "EventLogRecord"
+    ) -> InputAssetVersionInfo:
+        from dagster._core.definitions.data_version import extract_data_version_from_entry
+
+        # Input name will be none if this is an internal dep
+        input_name = self._context.job_def.asset_layer.get_node_input_name(
+            self._context.node_handle, key
+        )
+        # Exclude AllPartitionMapping for now to avoid huge queries
+        if input_name and self._context.has_asset_partitions_for_input(input_name):
+            subset = self._context.asset_partitions_subset_for_input(
+                input_name, require_valid_partitions=False
+            )
+            input_keys = list(subset.get_partition_keys())
+
+            # This check represents a temporary constraint that prevents huge query results for upstream
+            # partition data versions from timing out runs. If a partitioned dependency (a) uses an
+            # AllPartitionMapping; and (b) has greater than or equal to
+            # SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD dependency partitions, then we
+            # process it as a non-partitioned dependency (note that this was the behavior for
+            # all partition dependencies prior to 2023-08).  This means that stale status
+            # results cannot be accurately computed for the dependency, and there is thus
+            # corresponding logic in the CachingStaleStatusResolver to account for this. This
+            # constraint should be removed when we have thoroughly examined the performance of
+            # the data version retrieval query and can guarantee decent performance.
+            if len(input_keys) < SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD:
+                data_version = self._get_partitions_data_version_from_keys(key, input_keys)
+            else:
+                data_version = extract_data_version_from_entry(event.event_log_entry)
+        else:
+            data_version = extract_data_version_from_entry(event.event_log_entry)
+
+        return InputAssetVersionInfo(
+            event.storage_id,
+            check.not_none(event.event_log_entry.dagster_event).event_type,
+            data_version,
+            event.run_id,
+            event.timestamp,
+        )
+
+    def get_input_asset_version_info_as_of(
+        self, key: AssetKey, before_timestamp: float
+    ) -> Optional["InputAssetVersionInfo"]:
+        """Fetch the version info for input asset `key` as of `before_timestamp`.
+
+        A step that loads an output produced by an earlier run (a re-execution reusing a step that
+        already succeeded) was computed from the upstream data that was current when that earlier
+        run executed, so its provenance has to record that upstream version rather than the one
+        that is current now.
+
+        Partitioned inputs are not reconstructed as of a point in time, because their version is a
+        hash over the versions of all their dependency partitions. They fall back to the latest
+        version info.
+        """
+        if key in self.input_asset_version_info_as_of:
+            return self.input_asset_version_info_as_of[key]
+
+        input_name = self._context.job_def.asset_layer.get_node_input_name(
+            self._context.node_handle, key
+        )
+        if input_name and self._context.has_asset_partitions_for_input(input_name):
+            self._fetch_input_asset_version_info([key])
+            return self.input_asset_version_info[key]
+
+        event = self._get_input_asset_event_before(key, before_timestamp)
+        version_info = None if event is None else self._build_input_asset_version_info(key, event)
+        self.input_asset_version_info_as_of[key] = version_info
+        return version_info
+
+    def _get_input_asset_event_before(
+        self, key: AssetKey, before_timestamp: float
+    ) -> Optional["EventLogRecord"]:
+        """The most recent materialization (or observation) of `key` recorded before the given
+        timestamp.
+        """
+        from dagster._core.event_api import AssetRecordsFilter
+
+        records_filter = AssetRecordsFilter(asset_key=key, before_timestamp=before_timestamp)
+
+        materializations = self._context.instance.fetch_materializations(records_filter, limit=1)
+        event = next(iter(materializations.records), None)
+        if event is None:
+            observations = self._context.instance.fetch_observations(records_filter, limit=1)
+            event = next(iter(observations.records), None)
+
+        if event:
+            self._check_input_asset_event(key, event)
+
+        return event
 
     def _fetch_asset_records(self, asset_keys: Sequence[AssetKey]) -> dict[AssetKey, "AssetRecord"]:
         batch_size = int(os.getenv("GET_ASSET_RECORDS_FOR_DATA_VERSION_BATCH_SIZE", "100"))
