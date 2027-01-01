@@ -169,6 +169,9 @@ ty = [
 # Dagster-dev test deps NOT exposed via dagster[test] — kept here so
 # downstream consumers of `dagster[test]` don't pull them in.
 test = [
+    # Existing daemon tests rely on caplog capturing non-propagating loggers,
+    # which requires pytest >= 9.1.
+    "pytest>=9.1",
     "dagster-test",
     "dagster-pipes",
     "dagster-shared",

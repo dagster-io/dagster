@@ -1940,8 +1940,9 @@ def test_retried_tick_of_regular_sensor_stores_cursor(
 
 
 @pytest.mark.parametrize("stale_status", [InstigatorStatus.RUNNING, None])
+@pytest.mark.usefixtures("temporary_logger_registry")
 def test_stale_sensor_states_do_not_evaluate_a_stopped_sensor(
-    executor, instance, caplog, stale_status
+    executor, instance, capsys, stale_status
 ):
     freeze_datetime = create_datetime(year=2019, month=2, day=27, hour=23, minute=59, second=59)
     with (
@@ -1999,7 +2000,7 @@ def test_stale_sensor_states_do_not_evaluate_a_stopped_sensor(
         running_sensor.get_remote_origin_id(), running_sensor.selector_id
     )
     assert len(running_sensor_ticks) == 1
-    skipped_missing_state = "its state already exists in storage" in caplog.text
+    skipped_missing_state = "its state already exists in storage" in capsys.readouterr().out
     assert skipped_missing_state == (stale_status is None)
 
 

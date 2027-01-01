@@ -738,6 +738,7 @@ test = [
     { name = "dagster-shared" },
     { name = "dagster-test" },
     { name = "dagster-webserver" },
+    { name = "pytest" },
 ]
 test-components = [
     { name = "dagster-dg-cli" },
@@ -867,6 +868,7 @@ test = [
     { name = "dagster-shared", editable = "../libraries/dagster-shared" },
     { name = "dagster-test", editable = "../dagster-test" },
     { name = "dagster-webserver", editable = "../dagster-webserver" },
+    { name = "pytest", specifier = ">=9.1" },
 ]
 test-components = [
     { name = "dagster-dg-cli", editable = "../libraries/dagster-dg-cli" },
