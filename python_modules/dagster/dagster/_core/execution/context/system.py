@@ -1007,6 +1007,17 @@ class StepExecutionContext(PlanExecutionContext, IStepContext):
     ) -> Optional["InputAssetVersionInfo"]:
         return self._data_version_cache.maybe_fetch_and_get_input_asset_version_info(key)
 
+    def get_input_asset_version_info_as_of(
+        self, key: AssetKey, before_timestamp: float
+    ) -> Optional["InputAssetVersionInfo"]:
+        return self._data_version_cache.get_input_asset_version_info_as_of(key, before_timestamp)
+
+    def get_source_run_id(self, step_output_handle: StepOutputHandle) -> str | None:
+        """The id of the run that produced the given step output: this run, or an ancestor run when
+        the output is being loaded from a previous run.
+        """
+        return self._get_source_run_id(step_output_handle)
+
     # "external" refers to records for inputs generated outside of this step
     def fetch_external_input_asset_version_info(self) -> None:
         return self._data_version_cache.fetch_external_input_asset_version_info()
