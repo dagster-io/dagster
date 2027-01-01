@@ -405,3 +405,51 @@ def test_reader_with_a_skipped_optional_output_records_the_old_version():
 
         assert _retry(instance, derived_optional_job, root.run_id).success
         _check(instance, derived_optional, seen=1, version="1", status=StaleStatus.STALE)
+
+
+# A retry that reuses an output which a previous retry had already produced from older data.
+@dg.op
+def middle_fails_first(context, value):
+    if context.run.parent_run_id is None:
+        raise dg.Failure("fail in the middle op")
+    return value
+
+
+@dg.op
+def finish_fails_twice(context, value):
+    run = context.run
+    if run.parent_run_id is None or run.parent_run_id == run.root_run_id:
+        raise dg.Failure("fail in the first two attempts")
+    return dg.Output(value, metadata={"seen_value": value})
+
+
+@dg.graph_asset
+def derived_three_attempts(upstream):
+    return finish_fails_twice(middle_fails_first(checkpoint(upstream)))
+
+
+def derived_three_attempts_job():
+    return _job(derived_three_attempts)
+
+
+def test_second_retry_that_reuses_a_retry_output_keeps_the_original_version():
+    with dg.instance_for_test() as instance:
+        _materialize_upstream(instance, 1)
+        root = dg.execute_job(
+            dg.reconstructable(derived_three_attempts_job), instance, raise_on_error=False
+        )
+        assert not root.success
+        _materialize_upstream(instance, 2)
+
+        first_retry = _retry(
+            instance, derived_three_attempts_job, root.run_id, raise_on_error=False
+        )
+        assert not first_retry.success
+        _materialize_upstream(instance, 3)
+
+        second_retry = _retry(instance, derived_three_attempts_job, first_retry.run_id)
+
+        assert second_retry.success
+        rerun_steps = {event.step_key for event in second_retry.get_step_success_events()}
+        assert "derived_three_attempts.middle_fails_first" not in rerun_steps
+        _check(instance, derived_three_attempts, seen=1, version="1", status=StaleStatus.STALE)
