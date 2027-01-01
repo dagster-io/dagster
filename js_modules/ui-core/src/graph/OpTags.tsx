@@ -128,6 +128,7 @@ import modal from './kindtag-images/tool-modal-color.svg';
 import mongodb from './kindtag-images/tool-mongodb-color.svg';
 import montecarlo from './kindtag-images/tool-montecarlo-color.svg';
 import mysql from './kindtag-images/tool-mysql-color.svg';
+import netsuite from './kindtag-images/tool-netsuite-color.svg';
 import notdiamond from './kindtag-images/tool-notdiamond-color.svg';
 import noteable from './kindtag-images/tool-noteable-color.svg';
 import notion from './kindtag-images/tool-notion-color.svg';
@@ -379,6 +380,7 @@ export type KnownTagType =
   | 'montecarlo'
   | 'mysql'
   | 'net'
+  | 'netsuite'
   | 'notdiamond'
   | 'noteable'
   | 'notebook'
@@ -1088,6 +1090,10 @@ export const KNOWN_TAGS: Record<KnownTagType, KnownTag> = {
   oracle: {
     icon: oracle,
     content: 'Oracle',
+  },
+  netsuite: {
+    icon: netsuite,
+    content: 'NetSuite',
   },
   pagerduty: {
     icon: pagerduty,
