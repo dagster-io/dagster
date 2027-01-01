@@ -1020,6 +1020,9 @@ class Client:
                     all_tasks_running = False
                 else:
                     self._raise_failed_task(task, container_name, logger)
+            else:
+                # PENDING, PROVISIONING, etc. - the task is not running yet
+                all_tasks_running = False
 
         return tasks_to_track, (tasks if all_tasks_running else None)
 
