@@ -5645,6 +5645,12 @@ class TestEventLogStorage:
         # Adding no partitions is a no-op
         storage.add_dynamic_partitions(partitions_def_name="foo", partition_keys=[])
 
+    def test_add_duplicate_dynamic_partitions(self, storage: EventLogStorage):
+        storage.add_dynamic_partitions("foo", ["existing"])
+        storage.add_dynamic_partitions("foo", ["z", "existing", "a", "z", "a"])
+
+        assert storage.get_dynamic_partitions("foo") == ["existing", "z", "a"]
+
     def test_delete_dynamic_partitions(self, storage: EventLogStorage):
         assert storage
 
