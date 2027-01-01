@@ -511,3 +511,57 @@ def test_instigator_cursor_unknown_version_raises():
 
     with pytest.raises(DagsterInvariantViolationError, match="Invalid serialized cursor version"):
         asset_daemon_cursor_from_instigator_serialized_cursor(future_cursor, None)
+
+
+def test_dedup_keeps_bool_int_float_distinct():
+    """Values that compare equal across types (True == 1 == 1.0) must not share a dedup row."""
+
+    @whitelist_for_serdes
+    @record
+    class Reading:
+        value: object
+
+    for values in (
+        [True, 1],
+        [1, True],
+        [1, 1.0],
+        [1.0, 1],
+        [0, False, 0.0],
+        [True, 1, 1.0, True, 1],
+        [0.0, -0.0],
+        [-0.0, 0.0],
+    ):
+        rows = [Reading(value=v) for v in values]
+        result = deserialize_deduped(serialize_deduped(rows))
+        assert [type(r.value) for r in result] == [type(v) for v in values]
+        assert result == rows
+        assert [repr(r.value) for r in result] == [repr(v) for v in values]
+
+    # identical values of the same type still dedup to a single table row
+    packed = json.loads(serialize_deduped([Reading(value=True), Reading(value=True)]))
+    assert len(packed["tables"][0][_TABLE_ROWS_KEY]) == 1
+
+
+def test_dedup_keeps_dict_and_list_distinct():
+    """A mapping and a list flatten to the same tuple, so the dedup key tags the container type."""
+
+    @whitelist_for_serdes
+    @record
+    class Reading:
+        value: object
+
+    for values in (
+        [{}, []],
+        [[], {}],
+        [{"a": 1}, [["a", 1]]],
+        [[["a", 1]], {"a": 1}],
+    ):
+        rows = [Reading(value=v) for v in values]
+        result = deserialize_deduped(serialize_deduped(rows))
+        assert [type(r.value) for r in result] == [type(v) for v in values]
+        assert result == rows
+        assert [repr(r.value) for r in result] == [repr(v) for v in values]
+
+    # equal containers of the same type still dedup to a single table row
+    packed = json.loads(serialize_deduped([Reading(value={}), Reading(value={})]))
+    assert len(packed["tables"][0][_TABLE_ROWS_KEY]) == 1
