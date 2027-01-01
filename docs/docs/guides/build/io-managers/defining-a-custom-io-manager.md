@@ -77,6 +77,39 @@ A <PyObject section="partitions" module="dagster" object="PartitionMapping" /> c
 
 When writing a custom I/O manager for loading multiple upstream partitions, the mapped keys can be accessed using <PyObject section="io-managers" module="dagster" object="InputContext" method="asset_partition_keys" displayText="InputContext.asset_partition_keys" />, <PyObject section="io-managers" module="dagster" object="InputContext" method="asset_partition_key_range" displayText="InputContext.asset_partition_key_range"/>, or <PyObject section="io-managers" module="dagster" object="InputContext" method="asset_partitions_time_window" displayText="InputContext.asset_partition_keys"/>.
 
+### Testing a partitioned asset I/O manager
+
+Use two partition keys for the same asset to catch accidental overwrites. This example models a one-to-one partition mapping. It passes the output context for the first partition to the input after writing both partitions.
+
+```python
+import dagster as dg
+
+
+class PartitionStore(dg.IOManager):
+    def __init__(self):
+        self.values = {}
+
+    def handle_output(self, context, obj):
+        self.values[context.asset_key, context.partition_key] = obj
+
+    def load_input(self, context):
+        upstream = context.upstream_output
+        return self.values[upstream.asset_key, context.partition_key]
+
+
+def test_partition_store():
+    store = PartitionStore()
+    key = dg.AssetKey(["sales", "orders"])
+    first = dg.build_output_context(asset_key=key, partition_key="2024-01-01")
+    second = dg.build_output_context(asset_key=key, partition_key="2024-01-02")
+    store.handle_output(first, 11)
+    store.handle_output(second, 22)
+    context = dg.build_input_context(upstream_output=first, partition_key="2024-01-01")
+    assert store.load_input(context) == 11
+```
+
+For mappings where one input spans multiple upstream partitions, the run's partition key alone doesn't identify all the data to load.
+
 ### Writing a per-input I/O manager
 
 In some cases you may find that you need to load an input in a way other than the `load_input` function of the corresponding output's I/O manager. For example, let's say Team A has an op that returns an output as a Pandas DataFrame and specifies an I/O manager that knows how to store and load Pandas DataFrames. Your team is interested in using this output for a new op, but you are required to use PySpark to analyze the data. Unfortunately, you don't have permission to modify Team A's I/O manager to support this case. Instead, you can specify an input manager on your op that will override some of the behavior of Team A's I/O manager.
