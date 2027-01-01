@@ -416,6 +416,7 @@ class PipesDatabricksClient(BasePipesDatabricksClient, TreatAsResourceParam):
                     context.log.info("[pipes] execution interrupted, canceling Databricks job.")
                     self.client.jobs.cancel_run(run_id)
                     self._poll_til_terminating(run_id)
+                raise
 
         return PipesClientCompletedInvocation(
             pipes_session, metadata=self._extract_dagster_metadata(run_id)
@@ -877,6 +878,7 @@ class PipesDatabricksServerlessClient(BasePipesDatabricksClient, TreatAsResource
                     context.log.info("[pipes] execution interrupted, canceling Databricks job.")
                     self.client.jobs.cancel_run(run_id)
                     self._poll_til_terminating(run_id)
+                raise
 
         return PipesClientCompletedInvocation(
             pipes_session, metadata=self._extract_dagster_metadata(run_id)
