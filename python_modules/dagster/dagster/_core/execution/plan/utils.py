@@ -12,6 +12,7 @@ from dagster._core.errors import (
     DagsterUserCodeExecutionError,
     raise_execution_interrupts,
 )
+from dagster._core.storage.dagster_run import DagsterRunStatus
 
 if TYPE_CHECKING:
     from dagster._core.definitions.resource_definition import Resources
@@ -92,8 +93,17 @@ def op_execution_error_boundary(
             ) from e
 
         except (DagsterExecutionInterruptedError, KeyboardInterrupt) as ie:
-            # respect retry policy when interrupts occur
             if retry_policy:
+                # The cancellation thread interrupts the step after the run status changes.
+                # Read it from storage since the step context still has the original run.
+                run = step_context.instance.get_run_by_id(step_context.run_id)
+                if run and run.status in (
+                    DagsterRunStatus.CANCELING,
+                    DagsterRunStatus.CANCELED,
+                    DagsterRunStatus.FAILURE,
+                ):
+                    raise
+
                 raise RetryRequested(
                     max_retries=retry_policy.max_retries,
                     seconds_to_wait=retry_policy.calculate_delay(

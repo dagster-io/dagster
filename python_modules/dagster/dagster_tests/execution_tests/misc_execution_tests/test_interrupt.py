@@ -9,7 +9,9 @@ import pytest
 from dagster import DagsterEventType
 from dagster._core.definitions.executor_definition import in_process_executor
 from dagster._core.definitions.job_base import InMemoryJob
+from dagster._core.errors import DagsterExecutionInterruptedError
 from dagster._core.execution.api import execute_run_iterator
+from dagster._core.storage.dagster_run import DagsterRunStatus
 from dagster._utils import safe_tempfile_path, send_interrupt
 from dagster._utils.interrupts import capture_interrupts, check_captured_interrupt
 from dagster_shared import seven
@@ -343,3 +345,35 @@ def test_retry_policy():
                 instance=instance,
             )
             assert result.success
+
+
+@pytest.mark.parametrize(
+    "status", [DagsterRunStatus.CANCELING, DagsterRunStatus.CANCELED, DagsterRunStatus.FAILURE]
+)
+def test_stopped_run_does_not_retry_interrupted_op(status: DagsterRunStatus):
+    @dg.op(retry_policy=dg.RetryPolicy(max_retries=1))
+    def interrupted_op(context):
+        if context.retry_number == 0:
+            # Simulate the run status change that triggers the cancellation thread.
+            run = context.instance.get_run_by_id(context.run_id)
+            assert run
+            if status == DagsterRunStatus.CANCELING:
+                context.instance.report_run_canceling(run)
+            elif status == DagsterRunStatus.CANCELED:
+                context.instance.report_run_canceled(run)
+            else:
+                context.instance.report_run_failed(run)
+            raise DagsterExecutionInterruptedError()
+
+    @dg.job
+    def interrupted_job():
+        interrupted_op()
+
+    with dg.instance_for_test() as instance:
+        result = interrupted_job.execute_in_process(instance=instance, raise_on_error=False)
+        events = [event.event_type for event in result.all_events]
+        assert DagsterEventType.STEP_UP_FOR_RETRY not in events
+        assert DagsterEventType.STEP_RESTARTED not in events
+        run = instance.get_run_by_id(result.run_id)
+        expected = DagsterRunStatus.CANCELED if status == DagsterRunStatus.CANCELING else status
+        assert run and run.status == expected
