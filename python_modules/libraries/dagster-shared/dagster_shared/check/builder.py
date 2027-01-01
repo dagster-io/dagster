@@ -1,9 +1,10 @@
 import collections.abc
+import dis
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from types import UnionType
+from types import CodeType, UnionType
 from typing import (
     Annotated,
     Any,
@@ -138,14 +139,37 @@ class EvalContext(NamedTuple):
                 f"Use Annotated['{ref.__forward_arg__}', ImportFrom('module.to.import.from')] to create a lazy import."
             ) from e
 
-    def compile_fn(self, body: str, fn_name: str) -> Callable:
+    def compile_fn(
+        self, body: str, fn_name: str, *, prune_unused_globals: bool = False
+    ) -> Callable:
+        global_ns = self.get_merged_ns()
         local_ns = {}
-        exec(
-            body,
-            self.get_merged_ns(),
-            local_ns,
-        )
-        return local_ns[fn_name]
+        exec(body, global_ns, local_ns)
+        fn = local_ns[fn_name]
+        if prune_unused_globals:
+            # Defaults have already been evaluated by exec. Keep the globals that
+            # the generated function can look up, plus context for lazy imports.
+            retained = {
+                "__builtins__",
+                "__name__",
+                "__package__",
+                "__path__",
+                "__spec__",
+            }
+            retained.update(_referenced_globals(fn.__code__))
+            for name in global_ns.keys() - retained:
+                del global_ns[name]
+        return fn
+
+
+def _referenced_globals(code: CodeType) -> Iterable[str]:
+    for instruction in dis.get_instructions(code):
+        if instruction.opname in {"LOAD_GLOBAL", "LOAD_NAME", "LOAD_FROM_DICT_OR_GLOBALS"}:
+            if isinstance(instruction.argval, str):
+                yield instruction.argval
+    for constant in code.co_consts:
+        if isinstance(constant, CodeType):
+            yield from _referenced_globals(constant)
 
 
 T = TypeVar("T")
