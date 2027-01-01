@@ -151,7 +151,7 @@ export const AssetValueGraph = (props: {
       tooltip: {
         callbacks: {
           title: (points) => {
-            return points.map(({parsed}) => {
+            return points.map(({parsed, dataIndex}) => {
               if (props.data.xAxis === 'time') {
                 return timestampToString({
                   timestamp: {ms: parsed.x ?? 0},
@@ -161,7 +161,9 @@ export const AssetValueGraph = (props: {
                   hourCycle,
                 });
               }
-              return `${parsed.x}`;
+              // On the partition axis, `parsed.x` is the partition's index (see the note
+              // above), so show the partition key that the point was built from.
+              return `${props.data.values[dataIndex]?.x ?? parsed.x}`;
             });
           },
         },
