@@ -186,6 +186,15 @@ def define_bigquery_query_config():
         is_required=False,
     )
 
+    reservation = Field(
+        StringSource,
+        description="""Reservation for the query job, in the form
+        projects/{project}/locations/{location}/reservations/{reservation}.
+        Requires google-cloud-bigquery 3.33.0 or later.
+        """,
+        is_required=False,
+    )
+
     # TODO:
     # Type:	Shape[str, google.cloud.bigquery.external_config.ExternalConfig]
     # table_definitions = Field(
@@ -237,6 +246,7 @@ def define_bigquery_query_config():
             "maximum_bytes_billed": maximum_bytes_billed,
             "priority": priority,
             "query_parameters": query_parameters,
+            "reservation": reservation,
             # TODO: table_definitions
             "schema_update_options": sf["schema_update_options"],
             "time_partitioning": sf["time_partitioning"],
