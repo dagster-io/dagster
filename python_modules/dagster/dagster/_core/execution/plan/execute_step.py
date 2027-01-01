@@ -712,9 +712,11 @@ def _trace_asset_input(
     asset_key: AssetKey,
     step_key: str,
     seen: frozenset[str],
-) -> tuple[bool, str | None]:
-    """Whether `step_key` reads `asset_key`, directly or through its inputs, and the nearest
-    ancestor run whose output that path crosses.
+) -> tuple[bool, str | None, str | None]:
+    """Whether `step_key` reads `asset_key`, directly or through its inputs.
+
+    Returns the step that reads the asset, and the run that produced the nearest reused output on
+    the way, or None when the data reaches the step without crossing an ancestor run.
 
     The step that reads an asset is not always the step that writes the materialization, and the
     data can stop being produced in this run anywhere along the path between them. A reused output
@@ -722,7 +724,7 @@ def _trace_asset_input(
     asset ran again in this run.
     """
     if step_key in seen:
-        return False, None
+        return False, None, None
 
     step = step_context.execution_plan.get_step_by_key(step_key)
     asset_layer = step_context.job_def.asset_layer
@@ -731,10 +733,10 @@ def _trace_asset_input(
             step.node_handle, step_input.name
         )
         if input_asset_key == asset_key:
-            return True, None
+            return True, step_key, None
 
         for handle in step_input.source.step_output_handle_dependencies:
-            found, reused_run_id = _trace_asset_input(
+            found, reader_step_key, reused_run_id = _trace_asset_input(
                 step_context, asset_key, handle.step_key, seen | {step_key}
             )
             if not found:
@@ -744,10 +746,33 @@ def _trace_asset_input(
             # wins over anything further upstream.
             source_run_id = step_context.get_source_run_id(handle)
             if source_run_id is not None and source_run_id != step_context.dagster_run.run_id:
-                return True, source_run_id
-            return True, reused_run_id
+                return True, reader_step_key, source_run_id
+            return True, reader_step_key, reused_run_id
 
-    return False, None
+    return False, None, None
+
+
+def _get_run_that_read_the_asset(
+    step_context: StepExecutionContext, reader_step_key: str, run_id: str
+) -> str | None:
+    """The nearest run in the lineage starting at `run_id` that executed `reader_step_key`.
+
+    A reused output can come from a run that had already reused older data itself, so the run that
+    produced the output is not necessarily the run that read the asset. Walking back to the run that
+    executed the reading step finds the version the data was actually computed from.
+    """
+    while run_id is not None:
+        run_record = step_context.instance.get_run_record_by_id(run_id)
+        if run_record is None:
+            return run_id
+
+        dagster_run = run_record.dagster_run
+        step_keys_to_execute = dagster_run.step_keys_to_execute
+        if step_keys_to_execute is None or reader_step_key in step_keys_to_execute:
+            return run_id
+        run_id = dagster_run.parent_run_id
+
+    return None
 
 
 def _get_asset_input_source_run_id(
@@ -758,10 +783,13 @@ def _get_asset_input_source_run_id(
     None also covers an asset that does not enter the step through an input, such as an asset the
     step itself produces.
     """
-    found, source_run_id = _trace_asset_input(
+    found, reader_step_key, reused_run_id = _trace_asset_input(
         step_context, asset_key, step_context.step.key, frozenset()
     )
-    return source_run_id if found else None
+    if not found or reader_step_key is None or reused_run_id is None:
+        return None
+
+    return _get_run_that_read_the_asset(step_context, reader_step_key, reused_run_id)
 
 
 def _get_run_start_timestamp(step_context: StepExecutionContext, run_id: str) -> float | None:
