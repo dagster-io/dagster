@@ -849,14 +849,10 @@ def test_with_varying_partitions_defs(test_jaffle_shop_manifest: dict[str, Any])
             assert partitions_def is None, spec.key
 
 
-def test_with_mixed_distinct_partitions_defs_raises(
+def test_with_mixed_distinct_partitions_defs_is_allowed(
     test_jaffle_shop_manifest: dict[str, Any],
 ) -> None:
-    """Two distinct non-None partitions defs in the same @dbt_assets must raise a clear error.
-
-    dbt's execution model uses a single op context with a single partition_key and cannot
-    simultaneously satisfy incompatible partition key formats.
-    """
+    """Subsettable dbt assets can contain multiple partition definitions."""
     daily_partitions = DailyPartitionsDefinition(start_date="2023-01-01")
     static_partitions = StaticPartitionsDefinition(partition_keys=["a", "b"])
     keys_with_daily = {AssetKey("customers"), AssetKey("orders")}
@@ -873,13 +869,17 @@ def test_with_mixed_distinct_partitions_defs_raises(
                 return static_partitions
             return None
 
-    with pytest.raises(DagsterInvalidDefinitionError):
+    @dbt_assets(
+        manifest=test_jaffle_shop_manifest,
+        dagster_dbt_translator=MixedPartitionsTranslator(),
+    )
+    def my_dbt_assets(): ...
 
-        @dbt_assets(
-            manifest=test_jaffle_shop_manifest,
-            dagster_dbt_translator=MixedPartitionsTranslator(),
-        )
-        def my_dbt_assets(): ...
+    assert {spec.partitions_def for spec in my_dbt_assets.specs} == {
+        daily_partitions,
+        static_partitions,
+        None,
+    }
 
 
 def test_dbt_meta_auto_materialize_policy(test_meta_config_manifest: dict[str, Any]) -> None:
