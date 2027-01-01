@@ -41,6 +41,34 @@ To specify a limit for the pool "database" using the `dagster` CLI, use:
 dagster instance concurrency set database 1
 ```
 
+### Share a database connection limit between asset jobs
+
+Suppose two jobs refresh different tables in the same database. Assign both assets to the same pool, even though each job selects only one of them:
+
+```python
+import dagster as dg
+
+
+@dg.asset(pool="database")
+def customers():
+    return ["Ada"]
+
+
+@dg.asset(pool="database")
+def orders():
+    return [101]
+
+defs = dg.Definitions(
+    assets=[customers, orders],
+    jobs=[
+        dg.define_asset_job("refresh_customers", selection=[customers]),
+        dg.define_asset_job("refresh_orders", selection=[orders]),
+    ],
+)
+```
+
+With the `database` limit set to 1 and `op` granularity, only one of these assets can execute at a time. If you launch `refresh_orders` while `customers` holds the slot, the default `QueuedRunCoordinator` keeps `refresh_orders` queued because its only step needs that slot. If both runs have already started, the second asset waits for the slot before executing. An unrelated asset outside this pool can still execute. Using a different pool name for each table would give each table its own limit.
+
 ## Limit the number of runs that can be in progress for a set of ops
 
 You can also use concurrency pools to limit the number of in progress runs containing those assets or ops. You can follow the steps in the [Limit the number of assets or ops actively in execution across all runs](#limit-the-number-of-assets-or-ops-actively-executing-across-all-runs) section to assign your assets and ops to pools and to configure the desired limit.
