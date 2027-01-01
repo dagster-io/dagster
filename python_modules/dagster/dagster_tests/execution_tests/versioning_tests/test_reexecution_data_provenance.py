@@ -316,3 +316,92 @@ def test_asset_produced_by_the_same_step_records_the_version_from_this_run():
         first_version = dg.DataVersion(first.asset_materialization.tags["dagster/data_version"])
         second_provenance = extract_data_provenance_from_entry(second)
         assert second_provenance.input_data_versions[dg.AssetKey("first_asset")] == first_version
+
+
+# A manual re-execution that re-runs the reader and the materializing op while reusing the output
+# between them.
+@dg.op
+def pass_through(value):
+    return value
+
+
+@dg.op
+def finish_after_pass_through(context, value):
+    if context.run.parent_run_id is None:
+        raise dg.Failure("fail in finish")
+    return dg.Output(value, metadata={"seen_value": value})
+
+
+@dg.graph_asset
+def derived_manual(upstream):
+    return finish_after_pass_through(pass_through(checkpoint(upstream)))
+
+
+def derived_manual_job():
+    return _job(derived_manual)
+
+
+def test_manual_reexecution_that_reuses_an_intermediate_output_records_the_old_version():
+    with dg.instance_for_test() as instance:
+        _materialize_upstream(instance, 1)
+        root = dg.execute_job(
+            dg.reconstructable(derived_manual_job), instance, raise_on_error=False
+        )
+        assert not root.success
+        _materialize_upstream(instance, 2)
+
+        # checkpoint and finish run again, the output between them is reused from the parent run
+        retried = dg.execute_job(
+            dg.reconstructable(derived_manual_job),
+            instance,
+            raise_on_error=False,
+            reexecution_options=dg.ReexecutionOptions(
+                parent_run_id=root.run_id,
+                step_selection=[
+                    "derived_manual.checkpoint",
+                    "derived_manual.finish_after_pass_through",
+                ],
+            ),
+        )
+
+        assert retried.success
+        rerun_steps = {event.step_key for event in retried.get_step_success_events()}
+        assert "derived_manual.pass_through" not in rerun_steps
+        _check(instance, derived_manual, seen=1, version="1", status=StaleStatus.STALE)
+
+
+# The step that reads the asset has an optional output that it skipped, and a second output that
+# feeds the materialization.
+@dg.op(out={"optional_out": dg.Out(is_required=False), "main_out": dg.Out()})
+def split_optional(context, value):
+    yield dg.Output(value, "main_out")
+
+
+@dg.op
+def finish_after_split(context, value):
+    if context.run.parent_run_id is None:
+        raise dg.Failure("fail after split")
+    return dg.Output(value, metadata={"seen_value": value})
+
+
+@dg.graph_asset
+def derived_optional(upstream):
+    split = split_optional(upstream)
+    return finish_after_split(split.main_out)
+
+
+def derived_optional_job():
+    return _job(derived_optional)
+
+
+def test_reader_with_a_skipped_optional_output_records_the_old_version():
+    with dg.instance_for_test() as instance:
+        _materialize_upstream(instance, 1)
+        root = dg.execute_job(
+            dg.reconstructable(derived_optional_job), instance, raise_on_error=False
+        )
+        assert not root.success
+        _materialize_upstream(instance, 2)
+
+        assert _retry(instance, derived_optional_job, root.run_id).success
+        _check(instance, derived_optional, seen=1, version="1", status=StaleStatus.STALE)
