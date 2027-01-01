@@ -58,6 +58,38 @@ def test_handle_output_empty_dataframe():
     connection.execute.assert_not_called()
 
 
+def test_handle_output_reordered_columns():
+    handler = DuckDBPandasTypeHandler()
+    table = TableSlice(table="revenue", schema="main", database=":memory:")
+    first = pd.DataFrame({"sales": [100], "refunds": [5]})
+    second = pd.DataFrame({"refunds": [7], "sales": [200]})
+
+    with duckdb.connect() as connection:
+        handler.handle_output(build_output_context(), table, first, connection)
+        handler.handle_output(build_output_context(), table, second, connection)
+
+        assert connection.execute(
+            "SELECT sales, refunds FROM revenue ORDER BY sales"
+        ).fetchall() == [
+            (100, 5),
+            (200, 7),
+        ]
+
+
+@pytest.mark.parametrize("columns", [["sales"], ["sales", "refunds", "tax"]])
+def test_handle_output_rejects_column_count_mismatch(columns):
+    handler = DuckDBPandasTypeHandler()
+    table = TableSlice(table="revenue", schema="main", database=":memory:")
+    frame = pd.DataFrame({name: [1] for name in columns})
+
+    with duckdb.connect() as connection:
+        connection.execute("CREATE TABLE revenue AS SELECT 100 AS sales, 5 AS refunds")
+        with pytest.raises(duckdb.BinderException):
+            handler.handle_output(build_output_context(), table, frame, connection)
+
+        assert connection.execute("SELECT * FROM revenue").fetchall() == [(100, 5)]
+
+
 @pytest.fixture
 def io_managers(tmp_path):
     return [

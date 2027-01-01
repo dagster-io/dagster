@@ -51,15 +51,19 @@ class DuckDBPandasTypeHandler(DbTypeHandler[pd.DataFrame]):
                 "Skipping DuckDB write for empty DataFrame. An empty table will not be created."
             )
         else:
-            connection.execute(
-                f"create table if not exists {table_slice.schema}.{table_slice.table} as select * from"
-                " obj;"
-            )
+            table = f"{table_slice.schema}.{table_slice.table}"
+            connection.execute(f"create table if not exists {table} as select * from obj;")
             if not connection.fetchall():
-                # table was not created, therefore already exists. Insert the data
-                connection.execute(
-                    f"insert into {table_slice.schema}.{table_slice.table} select * from obj"
-                )
+                # DuckDB inserts by position. Only realign a permutation of the existing
+                # columns so a missing column still raises instead of being filled with NULL.
+                columns = connection.table(table).columns
+                if (
+                    columns != list(obj.columns)
+                    and obj.columns.is_unique
+                    and set(columns) == set(obj.columns)
+                ):
+                    obj = obj[columns]
+                connection.execute(f"insert into {table} select * from obj")
 
         context.add_output_metadata(
             {
