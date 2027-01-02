@@ -70,6 +70,7 @@ class DuckDBResource(ConfigurableResource):
             max_retries=10,
         )
 
-        yield conn
-
-        conn.close()
+        try:
+            yield conn
+        finally:
+            conn.close()
