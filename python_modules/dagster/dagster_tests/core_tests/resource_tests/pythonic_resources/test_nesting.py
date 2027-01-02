@@ -1151,3 +1151,24 @@ def test_nested_resources_with_default_set_in_configure_at_launch() -> None:
         }
     ).success
     assert completed["yes"]
+
+
+def test_resource_dependency_with_default_value() -> None:
+    class InnerResource(dg.ConfigurableResource):
+        value: int = 1
+
+    class OuterResource(dg.ConfigurableResource):
+        inner: dg.ResourceDependency[InnerResource] = InnerResource()
+
+        def get_value(self) -> int:
+            return self.inner.value
+
+    assert OuterResource().get_value() == 1
+    assert OuterResource(inner=InnerResource(value=2)).get_value() == 2
+
+    @dg.sensor(job_name="__ASSET_JOB")
+    def my_sensor(outer: OuterResource):
+        yield dg.SkipReason(str(outer.get_value()))
+
+    with dg.build_sensor_context(resources={"outer": OuterResource()}) as context:
+        assert [result.skip_message for result in my_sensor(context)] == ["1"]
