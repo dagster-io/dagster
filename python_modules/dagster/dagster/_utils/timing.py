@@ -42,5 +42,7 @@ def time_execution_scope() -> Iterator[TimerResult]:
         )
     """
     timer_result = TimerResult()
-    yield timer_result
-    timer_result.end_time = seven.time_fn()
+    try:
+        yield timer_result
+    finally:
+        timer_result.end_time = seven.time_fn()
