@@ -10,6 +10,16 @@ K2 = TypeVar("K2")
 V2 = TypeVar("V2")
 
 
+def _detach_containers(value: object) -> object:
+    if isinstance(value, dict):
+        return {k: _detach_containers(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_detach_containers(v) for v in value]
+    if isinstance(value, set):
+        return {_detach_containers(v) for v in value}
+    return value
+
+
 def _deep_merge_dicts(
     onto_dict: dict[K, V], from_dict: Mapping[K2, V2]
 ) -> dict[K | K2, V | V2 | dict[object, object]]:
@@ -19,14 +29,14 @@ def _deep_merge_dicts(
     _onto_dict = cast("dict[K | K2, V | V2 | dict[object, object]]", onto_dict)
     for from_key, from_value in from_dict.items():
         if from_key not in onto_dict:
-            _onto_dict[from_key] = from_value
+            _onto_dict[from_key] = _detach_containers(from_value)
         else:
             onto_value = _onto_dict[from_key]
 
             if isinstance(from_value, dict) and isinstance(onto_value, dict):
                 _onto_dict[from_key] = _deep_merge_dicts(onto_value, from_value)  # ty: ignore[invalid-argument-type]
             else:
-                _onto_dict[from_key] = from_value  # smash
+                _onto_dict[from_key] = _detach_containers(from_value)  # smash
 
     return _onto_dict
 
