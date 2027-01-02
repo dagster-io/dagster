@@ -4,8 +4,13 @@ from dagster import AssetKey, TableColumn, TableSchema, asset, build_init_resour
 from dagster._core.definitions.materialize import materialize_to_memory
 from dagster._core.definitions.metadata import MetadataValue
 from dagster._core.definitions.source_asset import SourceAsset
+from dagster._core.errors import DagsterInvalidDefinitionError
 from dagster._core.events import StepMaterializationData
 from dagster_airbyte import AirbyteCloudResource, airbyte_resource, build_airbyte_assets
+from dagster_airbyte.asset_defs import (
+    _build_airbyte_asset_defn_metadata,
+    _build_airbyte_assets_from_metadata,
+)
 
 from dagster_airbyte_tests.utils import get_sample_connection_json, get_sample_job_json
 
@@ -92,7 +97,7 @@ def test_assets(schema_prefix, monkeypatch):
 
 
 @responses.activate
-@pytest.mark.parametrize("schema_prefix", ["", "the_prefix_"])
+@pytest.mark.parametrize("schema_prefix", ["", "the_prefix_", "with-hyphen_"])
 @pytest.mark.parametrize("source_asset", [None, "my_source_asset_key"])
 def test_assets_with_normalization(schema_prefix, source_asset):
     ab_resource = airbyte_resource(
@@ -183,6 +188,35 @@ def test_assets_with_normalization(schema_prefix, source_asset):
 
     # No metadata for normalized materializations, for now
     assert not materializations[3].metadata
+
+
+def test_cached_assets_with_hyphenated_table_names() -> None:
+    table = "crm-deals"
+    derived_table = "crm-deals_owners"
+    schema = TableSchema(columns=[TableColumn(name="id", type="int")])
+    cached_data = _build_airbyte_asset_defn_metadata(
+        connection_id="12345",
+        destination_tables=[table],
+        destination_raw_table_names_by_table={},
+        destination_database=None,
+        destination_schema=None,
+        table_to_asset_key_fn=AssetKey,
+        normalization_tables={table: {derived_table}},
+        schema_by_table_name={table: schema},
+    )
+
+    assets_def = _build_airbyte_assets_from_metadata(cached_data, resource_defs=None)
+    assert assets_def.keys_by_output_name == {
+        "crm_deals": AssetKey(table),
+        "crm_deals_owners": AssetKey(derived_table),
+    }
+    assert assets_def.asset_deps[AssetKey(derived_table)] == {AssetKey(table)}
+    assert assets_def.metadata_by_key[AssetKey(table)]["dagster/column_schema"] == schema
+
+
+def test_hyphenated_tables_with_conflicting_output_names() -> None:
+    with pytest.raises(DagsterInvalidDefinitionError, match="unique Dagster output names"):
+        build_airbyte_assets("12345", ["crm-deals", "crm_deals"])
 
 
 def test_assets_cloud() -> None:
