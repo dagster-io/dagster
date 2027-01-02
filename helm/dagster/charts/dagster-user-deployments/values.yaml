@@ -187,6 +187,10 @@ deployments:
     # https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
     deploymentStrategy: {}
 
+    # Number of old ReplicaSets to keep for rollback. When unset, Kubernetes keeps 10. See:
+    # https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#revision-history-limit
+    # revisionHistoryLimit: ~
+
     service:
       annotations: {}
 
