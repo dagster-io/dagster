@@ -141,11 +141,13 @@ class SnowflakeResource(ConfigurableResource, IAttachDifferentObjectToOpContext,
     private_key: str | None = Field(
         default=None,
         description=(
-            "Raw private key to use. See the `Snowflake documentation"
+            "Private key for Snowflake key-pair authentication. For the default Python connector"
+            " and SQLAlchemy, supply the full PEM text, including the header and footer, or"
+            " base64-encode the complete PEM file to preserve it in a single-line configuration."
+            " If your key is in DER format, convert it to PEM before providing it here."
+            " Alternatively, set ``private_key_path`` to the PEM file. Set"
+            " ``private_key_password`` if the key is encrypted. See the `Snowflake documentation"
             " <https://docs.snowflake.com/en/user-guide/key-pair-auth.html>`__ for details."
-            " Alternately, set private_key_path and private_key_password. To avoid issues with"
-            " newlines in the keys, you can optionally base64 encode the key. You can retrieve"
-            " the base64 encoded key with this shell command: ``cat rsa_key.p8 | base64``"
         ),
     )
 
