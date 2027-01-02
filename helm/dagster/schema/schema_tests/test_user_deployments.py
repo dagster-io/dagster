@@ -1046,6 +1046,42 @@ def test_user_deployment_replica_count_rejects_zero():
         )
 
 
+def test_user_deployment_revision_history_limit_default(template: HelmTemplate):
+    deployment = create_simple_user_deployment("foo")
+    helm_values = DagsterHelmValues.construct(
+        dagsterUserDeployments=UserDeployments.construct(deployments=[deployment])
+    )
+
+    [user_deployment] = template.render(helm_values)
+    # Left unset, so Kubernetes applies its own default.
+    assert user_deployment.spec.revision_history_limit is None
+
+
+@pytest.mark.parametrize("revision_history_limit", [0, 3])
+def test_user_deployment_revision_history_limit(
+    template: HelmTemplate, revision_history_limit: int
+):
+    deployment = create_simple_user_deployment("foo")
+    deployment.revisionHistoryLimit = revision_history_limit
+    helm_values = DagsterHelmValues.construct(
+        dagsterUserDeployments=UserDeployments.construct(deployments=[deployment])
+    )
+
+    [user_deployment] = template.render(helm_values)
+    assert user_deployment.spec.revision_history_limit == revision_history_limit
+
+
+def test_user_deployment_revision_history_limit_rejects_negative(template: HelmTemplate):
+    deployment = create_simple_user_deployment("foo")
+    deployment.revisionHistoryLimit = -1
+    helm_values = DagsterHelmValues.construct(
+        dagsterUserDeployments=UserDeployments.construct(deployments=[deployment])
+    )
+
+    with pytest.raises(subprocess.CalledProcessError):
+        template.render(helm_values)
+
+
 def test_user_deployment_image(template: HelmTemplate):
     deployment = create_simple_user_deployment("foo")
     helm_values = DagsterHelmValues.construct(

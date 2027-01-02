@@ -44,6 +44,7 @@ class UserDeployment(BaseModel):
     ) = None
     sidecarContainers: list[kubernetes.Container] | None = None
     deploymentStrategy: kubernetes.DeploymentStrategy | None = None
+    revisionHistoryLimit: int | None = Field(default=None, ge=0)
 
 
 class UserDeployments(BaseModel):

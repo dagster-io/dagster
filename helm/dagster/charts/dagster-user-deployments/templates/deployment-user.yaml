@@ -18,6 +18,9 @@ metadata:
   annotations: {{ $deployment.annotations | toYaml | nindent 4 }}
 spec:
   replicas: {{ $deployment.replicaCount | default 1 }}
+  {{- if not (kindIs "invalid" $deployment.revisionHistoryLimit) }}
+  revisionHistoryLimit: {{ $deployment.revisionHistoryLimit }}
+  {{- end }}
   {{- if $deployment.deploymentStrategy }}
   strategy:
     {{- toYaml $deployment.deploymentStrategy | nindent 4 }}
