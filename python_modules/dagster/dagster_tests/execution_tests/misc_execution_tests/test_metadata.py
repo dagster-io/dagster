@@ -348,10 +348,15 @@ def test_bool_metadata_value():
     assert entry_map["second_bool"] == dg.BoolMetadataValue
 
 
-def test_snapshot_arbitrary_metadata():
+@pytest.mark.parametrize(
+    "value",
+    [[object()], [dg.AssetKey("bar")], {"nested": dg.AssetKey("bar")}],
+    ids=["object", "record-in-list", "record-in-dict"],
+)
+def test_snapshot_arbitrary_metadata(value):
     # Asset decorator accepts arbitrary metadata. Need to ensure this doesn't throw an error when a
     # snap is created.
-    @dg.asset(metadata={"my_key": [object()]})
+    @dg.asset(metadata={"my_key": value})
     def foo_asset():
         pass
 
