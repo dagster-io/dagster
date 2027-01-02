@@ -51,3 +51,4 @@ class Webserver(BaseModel, extra="forbid"):
     initContainerResources: kubernetes.Resources | None = None
     extraContainers: list[kubernetes.Container] | None = None
     extraPrependedInitContainers: list[kubernetes.InitContainer] | None = None
+    deploymentStrategy: kubernetes.DeploymentStrategy | None = None

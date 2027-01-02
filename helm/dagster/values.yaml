@@ -237,6 +237,19 @@ dagsterWebserver:
   startupProbe:
     enabled: false
 
+  # Strategy to follow when replacing old webserver pods with new pods. When empty, Kubernetes
+  # uses its default RollingUpdate strategy. See:
+  # https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
+  #
+  # Example: replace up to half of the webserver replicas at once during a rollout.
+  #
+  # deploymentStrategy:
+  #   type: RollingUpdate
+  #   rollingUpdate:
+  #     maxSurge: 50%
+  #     maxUnavailable: 0
+  deploymentStrategy: {}
+
 ####################################################################################################
 # Compute Log Manager: Configuration for the compute log manager.
 #

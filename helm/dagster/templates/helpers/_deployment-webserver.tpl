@@ -17,6 +17,10 @@ metadata:
     {{- end }}
 spec:
   replicas: {{ $_.Values.dagsterWebserver.replicaCount }}
+  {{- with $_.Values.dagsterWebserver.deploymentStrategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "dagster.selectorLabels" . | nindent 6 }}

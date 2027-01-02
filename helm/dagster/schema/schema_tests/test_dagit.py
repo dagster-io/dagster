@@ -347,6 +347,51 @@ def test_webserver_labels(deployment_template: HelmTemplate):
     assert set(pod_labels.items()).issubset(deployment.spec.template.metadata.labels.items())
 
 
+# Parametrizing "webserver_field" here tests backcompat. `dagit` was the old field name.
+# This parametrization can be removed in 2.0.
+@pytest.mark.parametrize("webserver_field", ["dagsterWebserver", "dagit"])
+@pytest.mark.parametrize(
+    "strategy, expected",
+    [
+        (None, None),
+        ({}, None),
+        (
+            {
+                "type": "RollingUpdate",
+                "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0},
+            },
+            {
+                "type": "RollingUpdate",
+                "rolling_update": {"max_surge": 1, "max_unavailable": 0},
+            },
+        ),
+        (
+            {"type": "Recreate"},
+            {"type": "Recreate", "rolling_update": None},
+        ),
+    ],
+)
+def test_webserver_deployment_strategy(
+    deployment_template: HelmTemplate,
+    webserver_field: str,
+    strategy: dict | None,
+    expected: dict | None,
+):
+    webserver = Webserver.construct(enableReadOnly=True)
+    if strategy is not None:
+        webserver.deploymentStrategy = kubernetes.DeploymentStrategy.model_construct(**strategy)
+    helm_values = DagsterHelmValues.construct(**{webserver_field: webserver})
+
+    deployments = deployment_template.render(helm_values)
+
+    # Both the webserver and the read-only webserver deployments use the strategy.
+    assert len(deployments) == 2
+    assert [deployment.to_dict()["spec"]["strategy"] for deployment in deployments] == [
+        expected,
+        expected,
+    ]
+
+
 def test_webserver_volumes(deployment_template: HelmTemplate):
     volumes = [
         {"name": "test-volume", "configMap": {"name": "test-volume-configmap"}},
