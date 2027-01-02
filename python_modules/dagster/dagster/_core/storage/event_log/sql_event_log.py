@@ -120,6 +120,26 @@ DEFAULT_MAX_LIMIT_EVENT_RECORDS = 10000
 # how many keys a caller validates at once.
 DYNAMIC_PARTITION_MEMBERSHIP_CHUNK_SIZE = 1000
 
+# The latest freshness state change event for each requested asset key. Each lateral subquery stops
+# at its first row, so the (asset_key, dagster_event_type, id) index satisfies the lookup with one
+# backward index scan and one heap fetch per key, instead of reading every freshness event stored
+# for the key. This is raw SQL because SQLAlchemy 1.3, which the storage test matrix still covers,
+# cannot express a table-valued `unnest(...) AS requested_keys(asset_key)`.
+_POSTGRES_LATEST_FRESHNESS_EVENT_QUERY = db.text(
+    f"""
+SELECT latest_event.event
+FROM unnest(CAST(:asset_keys AS VARCHAR[])) AS requested_keys(asset_key)
+CROSS JOIN LATERAL (
+    SELECT {SqlEventLogStorageTable.name}.event
+    FROM {SqlEventLogStorageTable.name}
+    WHERE {SqlEventLogStorageTable.name}.asset_key = requested_keys.asset_key
+    AND {SqlEventLogStorageTable.name}.dagster_event_type = :dagster_event_type
+    ORDER BY {SqlEventLogStorageTable.name}.id DESC
+    LIMIT 1
+) AS latest_event
+"""
+)
+
 
 def get_max_event_records_limit() -> int:
     max_value = os.getenv("MAX_LIMIT_GET_EVENT_RECORDS")
@@ -1405,35 +1425,52 @@ class SqlEventLogStorage(EventLogStorage):
     def get_freshness_state_records(
         self, keys: Sequence[AssetKey]
     ) -> Mapping[AssetKey, FreshnessStateRecord]:
-        latest_event_id_subquery = db_subquery(
-            db_select(
-                [
-                    SqlEventLogStorageTable.c.asset_key,
-                    db.func.max(SqlEventLogStorageTable.c.id).label("id"),
-                ]
-            )
-            .where(
-                db.and_(
-                    SqlEventLogStorageTable.c.asset_key.in_(
-                        [asset_key.to_string() for asset_key in keys]
-                    ),
-                    SqlEventLogStorageTable.c.dagster_event_type
-                    == DagsterEventType.FRESHNESS_STATE_CHANGE.value,
-                )
-            )
-            .group_by(SqlEventLogStorageTable.c.asset_key)
-        )
-        latest_event_query = db_select([SqlEventLogStorageTable.c.event]).select_from(
-            latest_event_id_subquery.join(
-                SqlEventLogStorageTable,
-                db.and_(
-                    SqlEventLogStorageTable.c.asset_key == latest_event_id_subquery.c.asset_key,
-                    SqlEventLogStorageTable.c.id == latest_event_id_subquery.c.id,
-                ),
-            )
-        )
+        if not keys:
+            return {}
+
+        # IN ignores duplicates, but unnest would issue another lookup for each one.
+        asset_key_strings = list(dict.fromkeys(asset_key.to_string() for asset_key in keys))
 
         with self.index_connection() as conn:
+            if conn.dialect.name == "postgresql":
+                # Postgres has no loose index scan, so the GROUP BY max(id) query below reads every
+                # freshness event stored for the requested keys. The lateral form instead does one
+                # bounded index scan per key, so the work scales with the number of keys rather
+                # than the number of stored events.
+                latest_event_query = _POSTGRES_LATEST_FRESHNESS_EVENT_QUERY.bindparams(
+                    db.bindparam("asset_keys", value=asset_key_strings),
+                    db.bindparam(
+                        "dagster_event_type", value=DagsterEventType.FRESHNESS_STATE_CHANGE.value
+                    ),
+                )
+            else:
+                latest_event_id_subquery = db_subquery(
+                    db_select(
+                        [
+                            SqlEventLogStorageTable.c.asset_key,
+                            db.func.max(SqlEventLogStorageTable.c.id).label("id"),
+                        ]
+                    )
+                    .where(
+                        db.and_(
+                            SqlEventLogStorageTable.c.asset_key.in_(asset_key_strings),
+                            SqlEventLogStorageTable.c.dagster_event_type
+                            == DagsterEventType.FRESHNESS_STATE_CHANGE.value,
+                        )
+                    )
+                    .group_by(SqlEventLogStorageTable.c.asset_key)
+                )
+                latest_event_query = db_select([SqlEventLogStorageTable.c.event]).select_from(
+                    latest_event_id_subquery.join(
+                        SqlEventLogStorageTable,
+                        db.and_(
+                            SqlEventLogStorageTable.c.asset_key
+                            == latest_event_id_subquery.c.asset_key,
+                            SqlEventLogStorageTable.c.id == latest_event_id_subquery.c.id,
+                        ),
+                    )
+                )
+
             rows = db_fetch_mappings(conn, latest_event_query)
 
         entries = [deserialize_value(row["event"], EventLogEntry) for row in rows]

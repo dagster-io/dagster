@@ -43,6 +43,7 @@ from dagster._core.definitions.events import (
     AssetMaterializationFailureReason,
     AssetMaterializationFailureType,
 )
+from dagster._core.definitions.freshness import FreshnessState, FreshnessStateChange
 from dagster._core.definitions.job_base import InMemoryJob
 from dagster._core.definitions.partitions.context import partition_loading_context
 from dagster._core.definitions.partitions.snap import PartitionsSnap
@@ -4775,6 +4776,53 @@ class TestEventLogStorage:
             )
             == 1
         )
+
+    def test_get_freshness_state_records(self, storage: EventLogStorage):
+        asset_key = dg.AssetKey("asset_one")
+        other_asset_key = dg.AssetKey("asset_two")
+
+        for key, new_state, timestamp in [
+            (asset_key, FreshnessState.UNKNOWN, 1.0),
+            (asset_key, FreshnessState.FAIL, 2.0),
+            (other_asset_key, FreshnessState.WARN, 3.0),
+            (asset_key, FreshnessState.PASS, 4.0),
+            (other_asset_key, FreshnessState.FAIL, 5.0),
+            (asset_key, FreshnessState.WARN, 6.0),
+        ]:
+            storage.store_event(
+                dg.EventLogEntry(
+                    error_info=None,
+                    level="debug",
+                    user_message="",
+                    run_id=RUNLESS_RUN_ID,
+                    timestamp=timestamp,
+                    dagster_event=DagsterEvent(
+                        DagsterEventType.FRESHNESS_STATE_CHANGE.value,
+                        "nonce",
+                        event_specific_data=FreshnessStateChange(
+                            key=key,
+                            previous_state=FreshnessState.UNKNOWN,
+                            new_state=new_state,
+                            state_change_timestamp=timestamp,
+                        ),
+                    ),
+                )
+            )
+
+        assert storage.get_freshness_state_records([]) == {}
+        records = storage.get_freshness_state_records(
+            [asset_key, dg.AssetKey("never_seen"), other_asset_key, asset_key]
+        )
+
+        # only the most recent freshness state change is returned for each requested key
+        assert set(records.keys()) == {asset_key, other_asset_key}
+        assert records[asset_key].freshness_state == FreshnessState.WARN
+        assert records[asset_key].updated_at.timestamp() == 6.0
+        assert records[other_asset_key].freshness_state == FreshnessState.FAIL
+        assert records[other_asset_key].updated_at.timestamp() == 5.0
+
+        # keys without any freshness state changes are omitted
+        assert storage.get_freshness_state_records([dg.AssetKey("never_seen")]) == {}
 
     def test_get_asset_records(
         self,
