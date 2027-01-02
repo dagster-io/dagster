@@ -303,11 +303,25 @@ class TestGetAuthType:
             (None, "client_secret", None, None, None),
             (None, None, "azure_client_id", None, None),
             (None, None, None, "azure_client_secret", None),
+            (None, None, None, None, "azure_tenant_id"),
+            (None, None, "azure_client_id", "azure_client_secret", None),
+            (None, None, "azure_client_id", None, "azure_tenant_id"),
+            (None, None, None, "azure_client_secret", "azure_tenant_id"),
         ],
     )
     def test_bad_combinations(self, input_params):
         with pytest.raises(ValueError):
             WorkspaceClientFactory._assert_valid_credentials_combos(*input_params)  # noqa: SLF001
+        with pytest.raises(ValueError):
+            WorkspaceClientFactory(
+                host=HOST,
+                token=None,
+                oauth_client_id=input_params[0],
+                oauth_client_secret=input_params[1],
+                azure_client_id=input_params[2],
+                azure_client_secret=input_params[3],
+                azure_tenant_id=input_params[4],
+            )
 
 
 class TestDatabricksClientHasCredentials:
