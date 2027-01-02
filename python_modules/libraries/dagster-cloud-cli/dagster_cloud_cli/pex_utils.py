@@ -122,7 +122,7 @@ def build_upload_pex(
             if filepath is not None
         ]
         if not paths:
-            raise ui.error("No built files for {build.location.name}.")
+            raise ui.error(f"No built files for {build.location.name}.")
         print_built_pex_details(build)
         ui.print(f"Uploading Python executable for {build.location.name}.")
         pex_builder.pex_registry.upload_files(url, api_token, paths)
