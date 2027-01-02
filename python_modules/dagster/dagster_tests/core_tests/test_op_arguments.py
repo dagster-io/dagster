@@ -61,15 +61,31 @@ def test_op_input_arguments():
 
     with pytest.raises(
         dg.DagsterInvalidDefinitionError,
-        match=(
-            r'"context" is not a valid name in Dagster. It conflicts with a Dagster or python '
-            "reserved keyword."
-        ),
+        match='"context" must be the first parameter',
     ):
 
         @dg.op
         def _context_after_inputs(x, context):
             pass
+
+    with pytest.raises(
+        dg.DagsterInvalidDefinitionError,
+        match='"context" must be the first parameter',
+    ):
+
+        @dg.asset
+        def _asset_context_after_inputs(x, context):
+            pass
+
+    for composition_decorator in (dg.graph, dg.graph_asset, dg.job):
+        with pytest.raises(
+            dg.DagsterInvalidDefinitionError,
+            match="don't receive a context",
+        ):
+
+            @composition_decorator
+            def _composition_with_context(context):
+                pass
 
     @dg.op(ins={"_": dg.In()})
     def _underscore_after_input_arg(x, _):

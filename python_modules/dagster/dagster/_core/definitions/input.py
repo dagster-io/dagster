@@ -102,6 +102,13 @@ class InputDefinition:
         input_manager_key: str | None = None,
         # when adding new params, make sure to update combine_with_inferred and with_dagster_type below
     ):
+        if name == "context":
+            raise DagsterInvalidDefinitionError(
+                '"context" is not a valid input name. In an op or asset function, "context" must be'
+                " the first parameter. Functions that compose ops, such as those decorated with"
+                " @graph, @graph_asset, @graph_multi_asset or @job, don't receive a context: use it"
+                " in the ops they call instead."
+            )
         self._name = check_valid_name(name, allow_list=["config"])
 
         self._type_not_set = dagster_type is None
