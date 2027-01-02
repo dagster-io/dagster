@@ -454,7 +454,16 @@ def _emit_orchestration_inactive_warning() -> None:
 def _get_mock() -> "MagicMock":
     from unittest.mock import MagicMock
 
-    return MagicMock()
+    mock = MagicMock()
+    mock.__enter__.return_value = mock
+
+    def _reset_instance(*_args: Any, **_kwargs: Any) -> None:
+        if PipesContext._instance is mock:  # noqa: SLF001
+            PipesContext._instance = None  # noqa: SLF001
+
+    mock.__exit__.side_effect = _reset_instance
+    mock.close.side_effect = _reset_instance
+    return mock
 
 
 class _PipesLogger(logging.Logger):
@@ -1634,7 +1643,9 @@ def open_dagster_pipes(
         PipesContext: The initialized context.
     """
     if PipesContext.is_initialized():
-        return PipesContext.get()
+        context = PipesContext.get()
+        if not (isinstance(context, PipesContext) and context.is_closed):
+            return context
 
     params_loader = params_loader or PipesEnvVarParamsLoader()
     if params_loader.is_dagster_pipes_process():
@@ -1722,9 +1733,15 @@ class PipesContext:
         """
         if not self._closed:
             payload = {"exception": exc} if exc else {}
-            self._message_channel.write_message(_make_message("closed", payload))
-            self._io_stack.close()
-            self._closed = True
+            try:
+                self._message_channel.write_message(_make_message("closed", payload))
+            finally:
+                self._closed = True
+                if PipesContext._instance is self:
+                    PipesContext._instance = None
+                self._io_stack.close()
+        elif PipesContext._instance is self:
+            PipesContext._instance = None
 
     @property
     def is_closed(self) -> bool:
