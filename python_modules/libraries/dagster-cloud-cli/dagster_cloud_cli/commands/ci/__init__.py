@@ -40,6 +40,7 @@ from dagster_cloud_cli.config_utils import (
 from dagster_cloud_cli.core import git_repo_context, pex_builder
 from dagster_cloud_cli.core.artifacts import (
     download_organization_artifact,
+    normalize_artifact_key_path,
     upload_organization_artifact,
 )
 from dagster_cloud_cli.core.pex_builder import (
@@ -1388,7 +1389,7 @@ def manage_state_command(
         project = cast("DbtProject", project)
         if project.state_path:
             download_path = project.state_path.joinpath("manifest.json")
-            key = f"{key_prefix}{os.fspath(download_path)}"
+            key = normalize_artifact_key_path(download_path, key_prefix=key_prefix)
             if is_branch:
                 ui.print(f"Downloading {source_deployment} manifest for branch deployment.")
                 os.makedirs(project.state_path, exist_ok=True)

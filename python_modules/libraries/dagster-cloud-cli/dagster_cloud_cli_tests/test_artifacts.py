@@ -1,9 +1,11 @@
 import json
 import logging
+import os
 import threading
 from collections import defaultdict, deque
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -153,6 +155,53 @@ def test_download_artifact_raises_http_error_when_retries_run_out(server, tmp_pa
 
     assert SECRET not in str(exc_info.value)
     assert server.paths_requested() == ["/gen_artifact_get", "/bucket/key", "/bucket/key"]
+
+
+def test_normalize_artifact_key_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    key = artifacts.normalize_artifact_key_path(
+        tmp_path / "dagster" / ".." / "dbt" / "analytics" / "prod-state" / "manifest.json",
+        key_prefix="org-scoped/",
+    )
+    expected = (
+        f"org-scoped/{os.fspath(tmp_path / 'dbt' / 'analytics' / 'prod-state' / 'manifest.json')}"
+    )
+    assert key == expected
+    assert ".." not in key
+
+    # Clean relative keys stay relative across machines
+    assert (
+        artifacts.normalize_artifact_key_path(
+            Path("dbt/analytics/prod-state/manifest.json"),
+            key_prefix="prefix/",
+        )
+        == f"prefix/{os.fspath(Path('dbt/analytics/prod-state/manifest.json'))}"
+    )
+    assert artifacts.normalize_artifact_key_path(
+        Path("dagster/../dbt/analytics/prod-state/manifest.json"),
+    ) == os.fspath(Path("dbt/analytics/prod-state/manifest.json"))
+
+    # Leading '..' segments cannot be removed lexically, so fall back to resolve()
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "sub")
+    leading = artifacts.normalize_artifact_key_path(Path("../dbt/prod-state/manifest.json"))
+    assert ".." not in leading
+    assert leading == os.fspath((tmp_path / "dbt" / "prod-state" / "manifest.json").resolve())
+
+    # Symlinks crossed by '..' must resolve against the symlink target, not the link parent
+    other_child = tmp_path / "other" / "child"
+    other_child.mkdir(parents=True)
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    (repo_dir / "link").symlink_to(other_child)
+    via_symlink = artifacts.normalize_artifact_key_path(
+        repo_dir / "link" / ".." / "dbt" / "analytics" / "prod-state" / "manifest.json",
+        key_prefix="org-scoped/",
+    )
+    expected_other = (
+        tmp_path / "other" / "dbt" / "analytics" / "prod-state" / "manifest.json"
+    ).resolve()
+    assert via_symlink == f"org-scoped/{os.fspath(expected_other)}"
+    assert os.fspath(repo_dir / "dbt") not in via_symlink
 
 
 # ##### HELPERS
