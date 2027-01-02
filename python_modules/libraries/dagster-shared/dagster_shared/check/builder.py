@@ -1,9 +1,10 @@
 import collections.abc
+import dis
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from types import UnionType
+from types import CodeType, UnionType
 from typing import (
     Annotated,
     Any,
@@ -140,9 +141,34 @@ class EvalContext(NamedTuple):
 
     def compile_fn(self, body: str, fn_name: str) -> Callable:
         local_ns = {}
+        code = compile(body, "<string>", "exec")
+        # Only retain the names the generated code actually references in its
+        # globals. The merged namespace can contain every local from the
+        # defining/calling frames (see capture_from_frame/update_from_frame),
+        # and using it wholesale as __globals__ would keep unrelated caller
+        # locals alive for the lifetime of the compiled function.
+        referenced_names = set()
+        code_stack = [code]
+        while code_stack:
+            current = code_stack.pop()
+            for instruction in dis.get_instructions(current):
+                if instruction.opname in (
+                    "LOAD_GLOBAL",
+                    "LOAD_NAME",
+                    "STORE_GLOBAL",
+                    "DELETE_GLOBAL",
+                ):
+                    referenced_names.add(instruction.argval)
+            code_stack.extend(
+                const for const in current.co_consts if isinstance(const, CodeType)
+            )
+        merged_ns = self.get_merged_ns()
+        globals_ns = {
+            name: merged_ns[name] for name in referenced_names if name in merged_ns
+        }
         exec(
-            body,
-            self.get_merged_ns(),
+            code,
+            globals_ns,
             local_ns,
         )
         return local_ns[fn_name]
