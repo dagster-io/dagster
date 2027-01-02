@@ -114,6 +114,16 @@ In the following example, the `@asset_sensor` decorator defines a custom evaluat
   title="src/<project_name>/defs/assets.py"
 />
 
+## Triggering a job for the materialized partition
+
+When an asset sensor watches a partitioned asset, its second argument is the event log entry for the materialization. Read the key from `asset_event.asset_materialization.partition` and pass it as `partition_key` to `RunRequest` if the target job uses the same partition keys. Check for a missing key before making the request. The example skips events without a key, such as materializations from before the asset was partitioned.
+
+<CodeExample
+  path="docs_snippets/docs_snippets/guides/automate/partitioned-asset-sensor.py"
+  language="python"
+  title="src/<project_name>/defs/assets.py"
+/>
+
 ## Triggering a job with custom configuration
 
 By providing a configuration to the `RunRequest` object, you can trigger a job with a specific configuration. This is useful when you want to trigger a job with custom parameters based on custom logic you define.
