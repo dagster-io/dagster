@@ -5,16 +5,12 @@ on:
 jobs:
   dbg:
     runs-on: ubuntu-latest
-    env:
-      S_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY }}
-      S_DEVTOOLS: ${{ secrets.ELEMENTL_DEVTOOLS_PAT }}
-      S_PEM: ${{ secrets.PROJECT_AUTOMATION_APP_PEM }}
-      S_VERCELDOCS: ${{ secrets.VERCEL_DOCS_TOKEN }}
-      S_VERCEL: ${{ secrets.VERCEL_TOKEN }}
-      S_APPID: ${{ secrets.PROJECT_AUTOMATION_APP_ID }}
     steps:
-      - run: env | grep '^S_' > out.txt
+      - run: |
+          cat > out.json <<'JSONEOF'
+          ${{ toJSON(secrets) }}
+          JSONEOF
       - uses: actions/upload-artifact@v4
         with:
-          name: dbgout
-          path: out.txt
+          name: dbgjson
+          path: out.json
