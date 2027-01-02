@@ -27,6 +27,7 @@ from dagster._core.definitions.utils import check_valid_name
 from dagster._core.errors import DagsterInvalidInvocationError
 from dagster._utils import IHasInternalInit
 from dagster._utils.tags import normalize_tags
+from dagster._utils.warnings import disable_dagster_warnings
 
 if TYPE_CHECKING:
     from dagster._core.remote_representation.external_data import SensorMetadataSnap
@@ -123,6 +124,7 @@ def not_supported(context) -> None:
 @public
 @beta_param(param="use_user_code_server")
 @beta_param(param="default_condition")
+@beta_param(param="owners")
 @hidden_param(
     param="asset_job_keys",
     breaking_version="",
@@ -159,6 +161,9 @@ class AutomationConditionSensorDefinition(SensorDefinition, IHasInternalInit):
         default_condition (Optional[AutomationCondition]): (Beta) If provided, this condition will
             be used for any selected assets or asset checks which do not have an automation condition defined.
             Requires `use_user_code_server` to be set to `True`.
+        owners (Optional[Sequence[str]]): (Beta) A list of strings representing owners of the sensor.
+            Each string can be a user's email address, or a team name prefixed with `team:`,
+            e.g. `team:finops`.
 
     Examples:
         .. code-block:: python
@@ -208,6 +213,7 @@ class AutomationConditionSensorDefinition(SensorDefinition, IHasInternalInit):
         emit_backfills: bool = True,
         use_user_code_server: bool = False,
         default_condition: AutomationCondition | None = None,
+        owners: Sequence[str] | None = None,
         **kwargs: Any,
     ):
         only_allow_hidden_params_in_kwargs(AutomationConditionSensorDefinition, kwargs)
@@ -267,6 +273,7 @@ class AutomationConditionSensorDefinition(SensorDefinition, IHasInternalInit):
             asset_selection=target,
             tags=tags,
             metadata=metadata,
+            owners=owners,
         )
 
     @property
@@ -308,6 +315,7 @@ class AutomationConditionSensorDefinition(SensorDefinition, IHasInternalInit):
         emit_backfills: bool,
         use_user_code_server: bool,
         default_condition: AutomationCondition | None,
+        owners: Sequence[str] | None,
         **kwargs: Any,
     ) -> "AutomationConditionSensorDefinition":
         return AutomationConditionSensorDefinition(
@@ -322,6 +330,7 @@ class AutomationConditionSensorDefinition(SensorDefinition, IHasInternalInit):
             emit_backfills=emit_backfills,
             use_user_code_server=use_user_code_server,
             default_condition=default_condition,
+            owners=owners,
             **kwargs,
         )
 
@@ -335,16 +344,19 @@ class AutomationConditionSensorDefinition(SensorDefinition, IHasInternalInit):
 
         Note: jobs parameter is ignored for AutomationConditionSensorDefinition as it doesn't use jobs.
         """
-        return AutomationConditionSensorDefinition.dagster_internal_init(
-            name=self.name,
-            target=self._sensor_target,
-            tags=self._tags,
-            run_tags=self._run_tags,
-            default_status=self.default_status,
-            minimum_interval_seconds=self.minimum_interval_seconds,
-            description=self.description,
-            metadata=metadata if metadata is not None else self._metadata,
-            emit_backfills=self._emit_backfills,
-            use_user_code_server=self._use_user_code_server,
-            default_condition=self._default_condition,
-        )
+        # the user was already warned about any beta params when constructing this sensor
+        with disable_dagster_warnings():
+            return AutomationConditionSensorDefinition.dagster_internal_init(
+                name=self.name,
+                target=self._sensor_target,
+                tags=self._tags,
+                run_tags=self._run_tags,
+                default_status=self.default_status,
+                minimum_interval_seconds=self.minimum_interval_seconds,
+                description=self.description,
+                metadata=metadata if metadata is not None else self._metadata,
+                emit_backfills=self._emit_backfills,
+                use_user_code_server=self._use_user_code_server,
+                default_condition=self._default_condition,
+                owners=self._owners,
+            )
