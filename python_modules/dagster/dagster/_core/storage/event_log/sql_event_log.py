@@ -1428,7 +1428,8 @@ class SqlEventLogStorage(EventLogStorage):
         if not keys:
             return {}
 
-        asset_key_strings = [asset_key.to_string() for asset_key in keys]
+        # IN ignores duplicates, but unnest would issue another lookup for each one.
+        asset_key_strings = list(dict.fromkeys(asset_key.to_string() for asset_key in keys))
 
         with self.index_connection() as conn:
             if conn.dialect.name == "postgresql":

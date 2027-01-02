@@ -4809,7 +4809,10 @@ class TestEventLogStorage:
                 )
             )
 
-        records = storage.get_freshness_state_records([asset_key, other_asset_key])
+        assert storage.get_freshness_state_records([]) == {}
+        records = storage.get_freshness_state_records(
+            [asset_key, dg.AssetKey("never_seen"), other_asset_key, asset_key]
+        )
 
         # only the most recent freshness state change is returned for each requested key
         assert set(records.keys()) == {asset_key, other_asset_key}
