@@ -21,6 +21,7 @@ from dagster._core.storage.event_log import (
 from dagster._core.storage.event_log.base import EventLogCursor
 from dagster._core.storage.event_log.migration import ASSET_KEY_INDEX_COLS
 from dagster._core.storage.event_log.polling_event_watcher import SqlPollingEventWatcher
+from dagster._core.storage.event_log.schema import ConcurrencyLimitsTable
 from dagster._core.storage.sql import (
     AlembicVersion,
     check_alembic_revision,
@@ -338,6 +339,19 @@ class PostgresEventLogStorage(SqlEventLogStorage, ConfigurableClass):
                 )
                 .on_conflict_do_nothing(),
             )
+
+    def _upsert_default_limit_row(self, conn, concurrency_key: str, default_limit: int) -> None:
+        # A failed insert aborts the transaction on Postgres, so the base class's update after an
+        # IntegrityError would fail too.
+        conn.execute(
+            postgresql.insert(ConcurrencyLimitsTable)
+            .values(concurrency_key=concurrency_key, limit=default_limit, using_default_limit=True)
+            .on_conflict_do_update(
+                index_elements=[ConcurrencyLimitsTable.c.concurrency_key],
+                set_={"limit": default_limit},
+                where=ConcurrencyLimitsTable.c.limit != default_limit,
+            )
+        )
 
     def _connect(self) -> ContextManager[Connection]:
         return create_pg_connection(self._engine)
