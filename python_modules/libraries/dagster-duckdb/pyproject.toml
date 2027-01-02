@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/libraries/dagster-duckb"
+Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/libraries/dagster-duckdb"
 
 [project.optional-dependencies]
 pandas = [

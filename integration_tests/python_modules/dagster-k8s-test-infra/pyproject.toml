@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/dagster-io/dagster/tree/master/python_modules/libraries/dagster-k8s-test-infra"
+Homepage = "https://github.com/dagster-io/dagster/tree/master/integration_tests/python_modules/dagster-k8s-test-infra"
 
 [dependency-groups]
 test = [

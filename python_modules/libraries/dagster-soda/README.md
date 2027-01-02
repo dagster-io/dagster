@@ -58,4 +58,4 @@ attributes:
 
 ## Documentation
 
-The docs for **dagster-soda** can be found [here](https://docs.dagster.io/integrations/libraries/soda/dagster-soda).
+The docs for **dagster-soda** can be found [here](https://docs.dagster.io/integrations/libraries/soda).
