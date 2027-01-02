@@ -717,15 +717,24 @@ class DirectOpExecutionContext(OpExecutionContext, BaseDirectExecutionContext):
         output_name = check.opt_str_param(output_name, "output_name")
         mapping_key = check.opt_str_param(mapping_key, "mapping_key")
 
-        if output_name is None and len(self.op_def.output_defs) == 1:
-            output_def = self.op_def.output_defs[0]
-            output_name = output_def.name
-        elif output_name is None:
-            raise DagsterInvariantViolationError(
-                "Attempted to log metadata without providing output_name, but multiple outputs"
-                " exist. Please provide an output_name to the invocation of"
-                " `context.add_output_metadata`."
-            )
+        if output_name is None:
+            output_defs = self.op_def.output_defs
+            if len(output_defs) > 1 and self.has_assets_def:
+                check_output_names = self.assets_def.node_check_specs_by_output_name.keys()
+                output_defs = [
+                    output_def
+                    for output_def in output_defs
+                    if output_def.name not in check_output_names
+                ]
+            if len(output_defs) == 1:
+                output_def = output_defs[0]
+                output_name = output_def.name
+            else:
+                raise DagsterInvariantViolationError(
+                    "Attempted to log metadata without providing output_name, but multiple outputs"
+                    " exist. Please provide an output_name to the invocation of"
+                    " `context.add_output_metadata`."
+                )
         else:
             output_def = self.op_def.output_def_named(output_name)
 
