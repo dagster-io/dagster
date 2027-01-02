@@ -20,7 +20,7 @@ from dagster._core.pipes.client import (
 from dagster._core.pipes.utils import PipesEnvContextInjector, PipesSession, open_pipes_session
 
 from dagster_aws.emr.emr import EMR_CLUSTER_TERMINATED_STATES
-from dagster_aws.pipes.clients.utils import emr_inject_pipes_env_vars
+from dagster_aws.pipes.clients.utils import WaiterConfig, emr_inject_pipes_env_vars
 from dagster_aws.pipes.message_readers import (
     PipesS3LogReader,
     PipesS3MessageReader,
@@ -93,20 +93,28 @@ class PipesEMRClient(PipesClient, TreatAsResourceParam):
         context: OpExecutionContext | AssetExecutionContext,
         run_job_flow_params: "RunJobFlowInputTypeDef",
         extras: dict[str, Any] | None = None,
+        waiter_config: WaiterConfig | None = None,
     ) -> PipesClientCompletedInvocation:
         """Run a job on AWS EMR, enriched with the pipes protocol.
 
-        Starts a new EMR cluster for each invocation.
+        Starts a new EMR cluster for each invocation and waits for it to terminate. A cluster with
+        ``KeepJobFlowAliveWhenNoSteps`` enabled does not terminate when its steps finish, so set
+        ``AutoTerminationPolicy`` as well, or limit the wait with ``waiter_config``.
 
         Args:
             context (Union[OpExecutionContext, AssetExecutionContext]): The context of the currently executing Dagster op or asset.
             run_job_flow_params (Optional[dict]): Parameters for the ``run_job_flow`` boto3 EMR client call.
                 See `Boto3 EMR API Documentation <https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/emr.html>`_
             extras (Optional[Dict[str, Any]]): Additional information to pass to the Pipes session in the external process.
+            waiter_config (Optional[WaiterConfig]): Optional waiter configuration to use. Defaults to 70 days (Delay: 30, MaxAttempts: 200000).
+                Applies separately to waiting for the cluster to start and waiting for it to terminate.
+                The cluster is not terminated when the wait times out.
 
         Returns:
             PipesClientCompletedInvocation: Wrapper containing results reported by the external process.
         """
+        waiter_config = {"Delay": 30, "MaxAttempts": 200000, **(waiter_config or {})}
+
         with open_pipes_session(
             context=context,
             message_reader=self.message_reader,
@@ -116,8 +124,16 @@ class PipesEMRClient(PipesClient, TreatAsResourceParam):
             run_job_flow_params = self._enrich_params(session, run_job_flow_params)
             start_response = self._start(context, session, run_job_flow_params)
             try:
+                if (
+                    run_job_flow_params["Instances"].get("KeepJobFlowAliveWhenNoSteps")
+                    and "AutoTerminationPolicy" not in run_job_flow_params
+                ):
+                    context.log.warning(
+                        "[pipes] KeepJobFlowAliveWhenNoSteps is enabled without an AutoTerminationPolicy. "
+                        "The EMR cluster will keep running after its steps finish, and Dagster will wait until it is terminated."
+                    )
                 self._add_log_readers(context, start_response)
-                wait_response = self._wait_for_completion(context, start_response)
+                wait_response = self._wait_for_completion(context, start_response, waiter_config)
                 self._read_application_logs(context, session, wait_response)
                 return PipesClientCompletedInvocation(
                     session, metadata=self._extract_dagster_metadata(wait_response)
@@ -168,12 +184,17 @@ class PipesEMRClient(PipesClient, TreatAsResourceParam):
         self,
         context: OpExecutionContext | AssetExecutionContext,
         response: "RunJobFlowOutputTypeDef",
+        waiter_config: WaiterConfig,
     ) -> "DescribeClusterOutputTypeDef":
         cluster_id = response["JobFlowId"]
-        self._client.get_waiter("cluster_running").wait(ClusterId=cluster_id)
+        self._client.get_waiter("cluster_running").wait(
+            ClusterId=cluster_id, WaiterConfig=waiter_config
+        )
         context.log.info(f"[pipes] EMR cluster {cluster_id} running")
         # now wait for the job to complete
-        self._client.get_waiter("cluster_terminated").wait(ClusterId=cluster_id)
+        self._client.get_waiter("cluster_terminated").wait(
+            ClusterId=cluster_id, WaiterConfig=waiter_config
+        )
 
         cluster = self._client.describe_cluster(ClusterId=cluster_id)
 

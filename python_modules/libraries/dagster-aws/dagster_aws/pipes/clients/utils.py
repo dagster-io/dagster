@@ -149,8 +149,8 @@ class WaiterConfig(TypedDict):
     """A WaiterConfig representing the configuration of the waiter.
 
     Args:
-        Delay (NotRequired[int]): The amount of time in seconds to wait between attempts. Defaults to 6.
-        MaxAttempts (NotRequired[int]): The maximum number of attempts to be made. Defaults to 1000000
+        Delay (NotRequired[int]): The amount of time in seconds to wait between attempts. Defaults to 6 (30 for PipesEMRClient).
+        MaxAttempts (NotRequired[int]): The maximum number of attempts to be made. Defaults to 1000000 (200000 for PipesEMRClient).
             By default the waiter is configured to wait up to 70 days (waiter_delay*waiter_max_attempts).
             See `Boto3 API Documentation <https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/ecs/waiter/TasksStopped.html>`_
     """
