@@ -151,6 +151,14 @@ class IDBLRUCache<T> {
     this.syncToDB();
   }
 
+  /**
+   * Writes any pending change now instead of waiting for the debounce. Callers that are about to
+   * lose the page (pagehide) use this; the write is still best-effort.
+   */
+  async flush(): Promise<void> {
+    await this.syncToDB.flush();
+  }
+
   async close(): Promise<void> {
     // Only close a connection that was open when close() was called, not one a later read opens.
     const dbPromise = this.dbPromise;
