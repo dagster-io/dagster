@@ -54,6 +54,34 @@ def test_stream_stdout_yields_strict_json_as_events(tmp_path: Path, line: str, e
     assert list(invocation._stream_stdout()) == [expected]  # noqa: SLF001
 
 
+def _test_result_line(level: str, status: str) -> str:
+    return json.dumps(
+        {
+            "info": {"name": "LogTestResult", "level": level, "msg": f"{status} my_test"},
+            "data": {"status": status},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "error_messages"),
+    [
+        # dbt Core logs a failed test at error level, the dbt Fusion engine at info.
+        (_test_result_line("error", "fail"), ["fail my_test"]),
+        (_test_result_line("info", "fail"), ["fail my_test"]),
+        (_test_result_line("info", "pass"), []),
+        (_test_result_line("warn", "warn"), []),
+    ],
+)
+def test_stream_stdout_collects_failed_test_results_as_errors(
+    tmp_path: Path, line: str, error_messages: list[str]
+):
+    invocation = _invocation_printing([line], tmp_path)
+
+    assert list(invocation._stream_stdout()) == [json.loads(line)]  # noqa: SLF001
+    assert invocation._error_messages == error_messages  # noqa: SLF001
+
+
 def _jinja_log_line(msg: str) -> str:
     return json.dumps(
         {
