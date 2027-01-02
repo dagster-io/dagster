@@ -131,3 +131,44 @@ def get_sync_run_data():
 
 def get_sync_trigger_data():
     return {"status": "success", "data": {"sync_run_id": 94}}
+
+
+TEST_ACTIVATION_ID = "glimmering_donkey"
+
+
+def get_v2_sync_data():
+    sync_data = get_sync_data()
+    data = dict(sync_data["data"])
+    data["activation_id"] = TEST_ACTIVATION_ID
+    data["source_attributes"] = {
+        "object": {
+            "type": "table",
+            "table_name": "users",
+            "table_schema": "public",
+            "table_catalog": "analytics",
+        }
+    }
+    data["destination_attributes"] = {"object": "user", "lead_union_insert_to": None}
+    return {"status": "success", "data": data}
+
+
+def get_v2_activation_data():
+    return {
+        "status": "success",
+        "data": {
+            "id": TEST_ACTIVATION_ID,
+            "name": "Braze",
+            "group_id": "abundant_giraffe",
+            "source": {"id": 15, "name": "Snowflake - xxxxxxx.us-east-1", "type": "snowflake"},
+            "destination": {
+                "id": 12,
+                "created_at": "2026-10-20T02:51:07.546Z",
+                "last_test_succeeded": True,
+                "last_tested_at": "2026-10-20T02:51:07.546Z",
+                "type": "braze",
+                "is_file_system_destination": False,
+                "connection_details": {"instance_url": "https://rest.iad-03.braze.com"},
+                "last_test_results": {"steps": []},
+            },
+        },
+    }

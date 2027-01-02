@@ -19,7 +19,7 @@ from dagster_shared import check
 from dagster_shared.serdes.serdes import deserialize_value
 
 from dagster_census.components.census_scaffolder import CensusComponentScaffolder
-from dagster_census.resources import CensusResource
+from dagster_census.resources import CensusApiVersion, CensusResource
 from dagster_census.translator import (
     CensusMetadataSet,
     CensusSync,
@@ -64,6 +64,7 @@ class CensusResourceArgs(dg.Resolvable, dg.Model):
     """The fields are analogous to the fields at `CensusResource`."""
 
     api_key: Annotated[str, pydantic.Field(...)]
+    api_version: Annotated[CensusApiVersion, pydantic.Field(None)]
     request_max_retries: Annotated[int, pydantic.Field(None)]
     request_retry_delay: Annotated[float, pydantic.Field(None)]
     request_timeout: Annotated[int, pydantic.Field(None)]

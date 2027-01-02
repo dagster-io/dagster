@@ -17,6 +17,8 @@ class CensusSync:
     source_id: int
     destination_id: int
     mappings: list[dict[str, Any]]
+    # Only set for syncs loaded from version 2 of the Census API.
+    activation_id: str | None = None
 
 
 @whitelist_for_serdes
