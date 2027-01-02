@@ -137,6 +137,18 @@ def _parse_selection_args(
     return select_resources, exclude_resources
 
 
+def _to_selector_criterion(item: str) -> str | dict[str, list[str]]:
+    """Turn one CLI selection item into a YAML selector criterion.
+
+    On the command line dbt splits an item on commas into an intersection, but in a YAML
+    selector it reads a string as a single criterion. Spell a comma intersection out as an
+    ``intersection`` so it selects the same nodes in the generated selector.
+    """
+    if "," not in item:
+        return item
+    return {"intersection": [part for part in item.split(",") if part]}
+
+
 DUPLICATE_ASSET_KEY_ERROR_MESSAGE = (
     "The following dbt resources are configured with identical Dagster asset keys."
     " Please ensure that each dbt resource generates a unique Dagster asset key."
@@ -642,10 +654,13 @@ def get_updated_cli_invocation_params_for_context(
             # and optional exclude section nested inside the union
             # See: https://docs.getdbt.com/reference/node-selection/yaml-selectors
             # Note: exclude must be nested inside the union array, not a sibling key
-            union_items: list[Any] = list(select_resources)
-            union_items.extend(runtime_selects)
-            effective_excludes: list[str] = list(exclude_resources) if exclude_resources else []
-            effective_excludes.extend(runtime_excludes)
+            union_items: list[Any] = [
+                _to_selector_criterion(item) for item in [*select_resources, *runtime_selects]
+            ]
+            effective_excludes: list[Any] = [
+                _to_selector_criterion(item)
+                for item in [*(exclude_resources or []), *runtime_excludes]
+            ]
             if effective_excludes:
                 union_items.append({"exclude": effective_excludes})
 

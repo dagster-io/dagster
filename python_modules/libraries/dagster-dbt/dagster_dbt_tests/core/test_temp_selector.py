@@ -4,13 +4,15 @@ import json
 import shutil
 import subprocess
 import textwrap
+from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 import pytest
+from dagster import AssetExecutionContext, AssetKey, materialize
 from dagster._core.errors import DagsterExecutionInterruptedError
-from dagster_dbt import DbtCliResource
+from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
 from dagster_dbt.asset_utils import (
     _copy_project_for_selector,
     _parse_selection_args,
@@ -701,6 +703,61 @@ def test_runtime_exclude_folded_into_generated_selector(
         if event.asset_key is not None
     }
     assert AssetKey(["large_project", "model_0"]) not in materialized_asset_keys
+
+
+def test_runtime_exclude_intersection_folded_into_generated_selector(
+    large_dbt_project: tuple[Path, dict],
+) -> None:
+    """A runtime --exclude that is a comma intersection still excludes its nodes once it is
+    folded into the generated selector, where dbt reads a plain string as a single criterion.
+    """
+    project_dir, manifest = large_dbt_project
+    dbt_project = DbtProject(project_dir=str(project_dir))
+
+    captured_selectors: list[dict] = []
+    original_write_text = Path.write_text
+
+    def intercepting_write_text(self: Path, content: str, *args: Any, **kwargs: Any) -> int:
+        if self.name == "selectors.yml":
+            captured_selectors.append(safe_load_yaml(content))
+        return original_write_text(self, content, *args, **kwargs)
+
+    @dbt_assets(manifest=manifest, project=dbt_project)
+    def my_dbt_assets(context: AssetExecutionContext, dbt: DbtCliResource) -> Iterator[Any]:
+        yield from dbt.cli(
+            ["run", "--exclude", "fqn:large_project.model_0,resource_type:model"],
+            context=context,
+        ).stream()
+
+    # Leave one model out so the run is a subset (and goes through the generated selector),
+    # while keeping model_0 and model_1 in it.
+    subset = [key for key in my_dbt_assets.keys if key != AssetKey([f"model_{_NUM_MODELS - 1}"])]
+
+    with (
+        mock.patch("dagster_dbt.asset_utils._SELECTION_ARGS_THRESHOLD", 5),
+        mock.patch.object(Path, "write_text", intercepting_write_text),
+    ):
+        result = materialize(
+            [my_dbt_assets],
+            resources={"dbt": DbtCliResource(project_dir=str(project_dir))},
+            selection=subset,
+            raise_on_error=False,
+        )
+
+    assert result.success
+    assert captured_selectors, "A selector yaml should have been written."
+    exclude_item = captured_selectors[0]["selectors"][0]["definition"]["union"][-1]
+    assert exclude_item == {
+        "exclude": [{"intersection": ["fqn:large_project.model_0", "resource_type:model"]}]
+    }
+
+    materialized_asset_keys = {
+        event.asset_key
+        for event in result.get_asset_materialization_events()
+        if event.asset_key is not None
+    }
+    assert AssetKey(["model_0"]) not in materialized_asset_keys
+    assert AssetKey(["model_1"]) in materialized_asset_keys
 
 
 def test_runtime_select_folded_into_generated_selector(
