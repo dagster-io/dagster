@@ -1,6 +1,6 @@
 import base64
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple, Optional, cast
 
 import dagster._check as check
@@ -261,7 +261,7 @@ class MultiDimensionalPartitionKeyIterator:
     def __init__(
         self,
         context: PartitionLoadingContext,
-        partition_defs: list[PartitionDimensionDefinition],
+        partition_defs: Sequence[PartitionDimensionDefinition],
         cursor: MultiPartitionCursor,
         ascending: bool,
     ):
@@ -271,7 +271,7 @@ class MultiDimensionalPartitionKeyIterator:
             self._dimension_keys = self._initialize_dimension_keys(partition_defs)
             if cursor and cursor.last_seen_key:
                 self._last_seen_state = self._initialize_state_to_last_seen_key(
-                    self._dimension_keys, ascending, cursor.last_seen_key
+                    self._dimension_keys, cursor.last_seen_key
                 )
             else:
                 self._last_seen_state = None
@@ -324,10 +324,18 @@ class MultiDimensionalPartitionKeyIterator:
         )
         return MultiPartitionCursor(last_seen_key=last_partition_key)
 
-    def _initialize_dimension_keys(self, partition_defs):
-        dimension_keys = {}
+    def _initialize_dimension_keys(
+        self, partition_defs: Sequence[PartitionDimensionDefinition]
+    ) -> dict[str, list[str]]:
+        dimension_keys: dict[str, list[str]] = {}
         for dimension in partition_defs:
-            dimension_keys[dimension.name] = dimension.partitions_def.get_partition_keys()
+            # Mirror MultiPartitionsDefinition._get_partition_keys(), which filters out
+            # keys containing the multipartition delimiter ("|") via is_valid_key_format().
+            dimension_keys[dimension.name] = [
+                key
+                for key in dimension.partitions_def.get_partition_keys()
+                if MULTIPARTITION_KEY_DELIMITER not in key
+            ]
 
         return dimension_keys
 
@@ -341,23 +349,18 @@ class MultiDimensionalPartitionKeyIterator:
         return state
 
     def _initialize_state_to_last_seen_key(
-        self, dimension_keys, ascending: bool, last_seen_key: MultiPartitionKey
-    ):
-        state = {}
+        self,
+        dimension_keys: Mapping[str, Sequence[str]],
+        last_seen_key: MultiPartitionKey,
+    ) -> dict[str, int] | None:
+        state: dict[str, int] = {}
         for dim_name, results in dimension_keys.items():
-            if dim_name in last_seen_key.keys_by_dimension:
-                dimension_value = last_seen_key.keys_by_dimension[dim_name]
-                if dimension_value in results:
-                    # the cursor dimension value is in the set of valid values for that dimension
-                    state[dim_name] = results.index(dimension_value)
-                elif ascending:
-                    state[dim_name] = 0
-                else:
-                    state[dim_name] = len(results) - 1
-            elif ascending:
-                state[dim_name] = 0
-            else:
-                state[dim_name] = len(results) - 1
+            if dim_name not in last_seen_key.keys_by_dimension:
+                return None
+            dimension_value = last_seen_key.keys_by_dimension[dim_name]
+            if dimension_value not in results:
+                return None
+            state[dim_name] = results.index(dimension_value)
         return state
 
     def _is_state_invalid(self, state, dimension_keys):
@@ -366,7 +369,7 @@ class MultiDimensionalPartitionKeyIterator:
         )
 
     def _partition_key_from_state(self, state, dimension_keys) -> MultiPartitionKey | None:
-        if self._is_state_invalid(state, dimension_keys):
+        if state is None or self._is_state_invalid(state, dimension_keys):
             return None
 
         partition_tuple = {}
