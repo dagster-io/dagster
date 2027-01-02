@@ -985,6 +985,51 @@ class TestRunStorage:
             )
         ] == [one]
 
+    def test_fetch_records_by_timezone_aware_timestamps(self, storage: RunStorage) -> None:
+        assert storage
+        self._skip_in_memory(storage)
+
+        run_id = make_new_run_id()
+        storage.add_run(
+            create_dagster_run(
+                run_id=run_id, job_name="some_pipeline", status=DagsterRunStatus.STARTED
+            )
+        )
+        record = storage.get_run_records(filters=dg.RunsFilter(run_ids=[run_id]))[0]
+        created = record.create_timestamp
+        updated = record.update_timestamp
+
+        created_lo = created - timedelta(minutes=1)
+        created_hi = created + timedelta(minutes=1)
+        updated_lo = updated - timedelta(minutes=1)
+        updated_hi = updated + timedelta(minutes=1)
+
+        # Verify aware datetimes in non-UTC timezones (both positive and negative offsets)
+        # and naive UTC datetimes all match the same run.
+        for tz in (
+            timezone.utc,
+            timezone(timedelta(hours=3)),
+            timezone(timedelta(hours=-5)),
+            None,
+        ):
+            c_lo = created_lo.astimezone(tz) if tz is not None else created_lo.replace(tzinfo=None)
+            c_hi = created_hi.astimezone(tz) if tz is not None else created_hi.replace(tzinfo=None)
+            u_lo = updated_lo.astimezone(tz) if tz is not None else updated_lo.replace(tzinfo=None)
+            u_hi = updated_hi.astimezone(tz) if tz is not None else updated_hi.replace(tzinfo=None)
+
+            assert [
+                r.dagster_run.run_id
+                for r in storage.get_run_records(
+                    filters=dg.RunsFilter(created_after=c_lo, created_before=c_hi)
+                )
+            ] == [run_id]
+            assert [
+                r.dagster_run.run_id
+                for r in storage.get_run_records(
+                    filters=dg.RunsFilter(updated_after=u_lo, updated_before=u_hi)
+                )
+            ] == [run_id]
+
     def test_fetch_by_status_cursored(self, storage):
         assert storage
         one = make_new_run_id()

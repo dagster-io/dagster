@@ -4,7 +4,7 @@ import zlib
 from abc import abstractmethod
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, ContextManager, NamedTuple, cast  # noqa: UP035
 
@@ -86,6 +86,12 @@ from dagster._utils.merger import merge_dicts
 class SnapshotType(Enum):
     PIPELINE = "PIPELINE"
     EXECUTION_PLAN = "EXECUTION_PLAN"
+
+
+def _to_naive_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
 
 
 class SqlRunStorage(RunStorage):
@@ -366,23 +372,19 @@ class SqlRunStorage(RunStorage):
             query = query.where(RunsTable.c.snapshot_id == filters.snapshot_id)
 
         if filters.updated_after:
-            query = query.where(
-                RunsTable.c.update_timestamp > filters.updated_after.replace(tzinfo=None)
-            )
+            query = query.where(RunsTable.c.update_timestamp > _to_naive_utc(filters.updated_after))
 
         if filters.updated_before:
             query = query.where(
-                RunsTable.c.update_timestamp < filters.updated_before.replace(tzinfo=None)
+                RunsTable.c.update_timestamp < _to_naive_utc(filters.updated_before)
             )
 
         if filters.created_after:
-            query = query.where(
-                RunsTable.c.create_timestamp > filters.created_after.replace(tzinfo=None)
-            )
+            query = query.where(RunsTable.c.create_timestamp > _to_naive_utc(filters.created_after))
 
         if filters.created_before:
             query = query.where(
-                RunsTable.c.create_timestamp < filters.created_before.replace(tzinfo=None)
+                RunsTable.c.create_timestamp < _to_naive_utc(filters.created_before)
             )
 
         if filters.exclude_subruns:
