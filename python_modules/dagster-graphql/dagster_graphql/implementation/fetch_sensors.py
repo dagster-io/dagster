@@ -16,7 +16,7 @@ from dagster_graphql.implementation.loader import RepositoryScopedBatchLoader
 from dagster_graphql.implementation.utils import (
     UserFacingGraphQLError,
     assert_permission,
-    assert_permission_for_location,
+    assert_permission_for_sensor,
 )
 from dagster_graphql.schema.util import ResolveInfo
 
@@ -121,10 +121,10 @@ def stop_sensor(
 
     sensor = sensors.get(instigator_origin_id)
     if sensor:
-        assert_permission_for_location(
+        assert_permission_for_sensor(
             graphene_info,
             Permissions.EDIT_SENSOR,
-            sensor.selector.location_name,
+            sensor.sensor_selector,
         )
     else:
         assert_permission(

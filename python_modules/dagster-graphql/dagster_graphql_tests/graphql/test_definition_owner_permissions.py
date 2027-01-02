@@ -49,7 +49,11 @@ from dagster_graphql_tests.graphql.test_scheduler import (
     START_SCHEDULES_QUERY,
     STOP_SCHEDULES_QUERY,
 )
-from dagster_graphql_tests.graphql.test_sensors import GET_SENSOR_STATUS_QUERY, START_SENSORS_QUERY
+from dagster_graphql_tests.graphql.test_sensors import (
+    GET_SENSOR_STATUS_QUERY,
+    START_SENSORS_QUERY,
+    STOP_SENSORS_QUERY,
+)
 
 warnings.filterwarnings("ignore", category=BetaWarning, message=r"Parameter `owners` .*")
 
@@ -406,6 +410,24 @@ class BaseDefinitionOwnerPermissionsTestSuite(ABC):
             remote_origin_id=stored_state.instigator_origin_id,
             selector_id=stored_state.selector_id,
         ).to_string()
+
+    def _create_started_sensor_state(self, context, sensor_name: str):
+        selector = infer_sensor_selector(context, sensor_name)
+        sensor = context.get_sensor(SensorSelector.from_graphql_input(selector))
+        stored_state = context.instance.start_sensor(sensor)
+        return CompoundID(
+            remote_origin_id=stored_state.instigator_origin_id,
+            selector_id=stored_state.selector_id,
+        ).to_string()
+
+    def graphql_stop_sensor(self, context, sensor_id: str):
+        result = execute_dagster_graphql(
+            context,
+            STOP_SENSORS_QUERY,
+            variables={"id": sensor_id},
+        )
+        assert result.data
+        return result.data["stopSensor"]["__typename"]
 
     def graphql_start_sensor(self, context, sensor_name: str):
         selector = infer_sensor_selector(context, sensor_name)
@@ -794,6 +816,16 @@ class BaseDefinitionOwnerPermissionsTestSuite(ABC):
             self.graphql_update_sensor_cursor(graphql_context, "unowned_sensor")
             == "UnauthorizedError"
         )
+
+    def test_stop_sensor_permissions(self, graphql_context: WorkspaceRequestContext):
+        sensor_a_id = self._create_started_sensor_state(graphql_context, "owned_sensor")
+        sensor_b_id = self._create_started_sensor_state(graphql_context, "unowned_sensor")
+        _, has_stop_a, _ = self.graphql_get_sensor_permissions(graphql_context, "owned_sensor")
+        assert has_stop_a
+        _, has_stop_b, _ = self.graphql_get_sensor_permissions(graphql_context, "unowned_sensor")
+        assert not has_stop_b
+        assert self.graphql_stop_sensor(graphql_context, sensor_a_id) == "StopSensorMutationResult"
+        assert self.graphql_stop_sensor(graphql_context, sensor_b_id) == "UnauthorizedError"
 
     def test_run_deletion_permissions(self, graphql_context: WorkspaceRequestContext):
         run_a = self._create_run(graphql_context, "owned_job")
