@@ -4,7 +4,7 @@ import zlib
 from abc import abstractmethod
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, ContextManager, NamedTuple, cast  # noqa: UP035
 
@@ -86,6 +86,15 @@ from dagster._utils.merger import merge_dicts
 class SnapshotType(Enum):
     PIPELINE = "PIPELINE"
     EXECUTION_PLAN = "EXECUTION_PLAN"
+
+
+def _to_naive_utc(value: datetime) -> datetime:
+    """Convert an aware datetime to naive UTC for comparison against the
+    naive UTC timestamps stored in the runs table. Naive values are
+    assumed to already be UTC and are returned unchanged."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 class SqlRunStorage(RunStorage):
@@ -367,22 +376,22 @@ class SqlRunStorage(RunStorage):
 
         if filters.updated_after:
             query = query.where(
-                RunsTable.c.update_timestamp > filters.updated_after.replace(tzinfo=None)
+                RunsTable.c.update_timestamp > _to_naive_utc(filters.updated_after)
             )
 
         if filters.updated_before:
             query = query.where(
-                RunsTable.c.update_timestamp < filters.updated_before.replace(tzinfo=None)
+                RunsTable.c.update_timestamp < _to_naive_utc(filters.updated_before)
             )
 
         if filters.created_after:
             query = query.where(
-                RunsTable.c.create_timestamp > filters.created_after.replace(tzinfo=None)
+                RunsTable.c.create_timestamp > _to_naive_utc(filters.created_after)
             )
 
         if filters.created_before:
             query = query.where(
-                RunsTable.c.create_timestamp < filters.created_before.replace(tzinfo=None)
+                RunsTable.c.create_timestamp < _to_naive_utc(filters.created_before)
             )
 
         if filters.exclude_subruns:
@@ -1015,9 +1024,9 @@ class SqlRunStorage(RunStorage):
                 BulkActionsTable.c.status.in_([status.value for status in filters.statuses])
             )
         if filters and filters.created_after:
-            query = query.where(BulkActionsTable.c.timestamp > filters.created_after)
+            query = query.where(BulkActionsTable.c.timestamp > _to_naive_utc(filters.created_after))
         if filters and filters.created_before:
-            query = query.where(BulkActionsTable.c.timestamp < filters.created_before)
+            query = query.where(BulkActionsTable.c.timestamp < _to_naive_utc(filters.created_before))
         if filters and filters.backfill_ids:
             query = query.where(BulkActionsTable.c.key.in_(filters.backfill_ids))
         if filters and filters.selector_id:

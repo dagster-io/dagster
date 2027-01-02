@@ -645,8 +645,11 @@ class RunsFilter(IHaveNew):
         tags (Optional[Dict[str, Union[str, List[str]]]]):
             A dictionary of run tags to query by. All tags specified here must be present for a given run to pass the filter.
         snapshot_id (Optional[str]): The ID of the job snapshot to query for. Intended for internal use.
-        updated_after (Optional[DateTime]): Filter by runs that were last updated before this datetime.
+        updated_after (Optional[DateTime]): Filter by runs that were last updated after this datetime.
+        updated_before (Optional[DateTime]): Filter by runs that were last updated before this datetime.
+        created_after (Optional[DateTime]): Filter by runs that were created after this datetime.
         created_before (Optional[DateTime]): Filter by runs that were created before this datetime.
+        Datetimes may be timezone-aware (converted to UTC) or naive (treated as UTC).
         exclude_subruns (Optional[bool]): If true, runs that were launched to backfill historical data will be excluded from results.
     """
 
